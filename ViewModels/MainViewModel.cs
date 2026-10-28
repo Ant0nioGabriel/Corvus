@@ -8,6 +8,20 @@ namespace Duskveil.ViewModels;
 public partial class MainViewModel : ViewModelBase
 {
     private readonly AudioMonitorService _audioMonitorService = new();
+    private double _audioGain = 1.0;
+    public double AudioGain
+    {
+        get => _audioGain;
+        set
+        {
+            var clampedValue = Math.Clamp(value, 1.0, 4.0);
+
+            if (SetProperty(ref _audioGain, clampedValue))
+            {
+                _audioMonitorService.Gain = (float)clampedValue;
+            }
+        }
+    }
 
     private string _audioDevicesText =
         "Clique para listar os dispositivos de áudio.";

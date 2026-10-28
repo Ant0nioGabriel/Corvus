@@ -112,6 +112,12 @@
                 <TextBlock Text="{Binding AudioMonitorStatusText}"
                            TextWrapping="Wrap"
                            HorizontalAlignment="Center"/>
+                <TextBlock Text="Ganho do retorno"
+                           HorizontalAlignment="Center"/>
+                <Slider Value="{Binding AudioGain, Mode=TwoWay}" Minimum="1" Maximum="4" SmallChange="0.1" LargeChange="0.5"
+                         Width="280"/>
+                <TextBlock Text="{Binding AudioGain, StringFormat='{}{0:0.0}x'}"
+                           HorizontalAlignment="Center"/>
             </StackPanel>
         </Grid>
         

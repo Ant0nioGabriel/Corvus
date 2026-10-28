@@ -1,6 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
 using PortAudioSharp;
+using System.Threading;
 
 namespace Duskveil.Audio;
 
@@ -8,6 +9,14 @@ public sealed class AudioMonitorService : IDisposable
 {
     private Stream? _stream;
     private bool _initialized;
+
+    private float _gain = 1f;
+
+    public float Gain
+    {
+        get => Volatile.Read(ref _gain);
+        set => Volatile.Write(ref _gain, Math.Clamp(value, 1f, 4f));
+    }
 
     public bool IsRunning => _stream?.IsActive ?? false;
 
@@ -81,6 +90,14 @@ public sealed class AudioMonitorService : IDisposable
                 else
                 {
                     Marshal.Copy(input, samples, 0, sampleCount);
+                }
+
+                var gain = Gain;
+
+                for (var sampleIndex = 0; sampleIndex < sampleCount; sampleIndex++)
+                {
+                    samples[sampleIndex] =
+                        Math.Clamp(samples[sampleIndex] * gain, -1f, 1f);
                 }
 
                 Marshal.Copy(samples, 0, output, sampleCount);
