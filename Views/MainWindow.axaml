@@ -1,0 +1,113 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Duskveil.ViewModels"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        mc:Ignorable="d" d:DesignWidth="1100" d:DesignHeight="650"
+        x:Class="Duskveil.Views.MainWindow"
+        x:DataType="vm:MainViewModel"
+        Title="Duskveil"
+        Width="1100" Height="650"
+        Background="#0a0a0c"
+        Icon="/Assets/DuskveilIcon.ico">
+
+    <Design.DataContext>
+        <vm:MainViewModel/>
+    </Design.DataContext>
+
+    <Window.Styles>
+        <Style Selector="Button">
+            <Setter Property="CornerRadius" Value="4"/>
+            <Setter Property="Cursor" Value="Hand"/>
+        </Style>
+    </Window.Styles>
+
+    <!-- Layout Principal dividido em Colunas -->
+    <Grid ColumnDefinitions="70, 260, *">
+        
+        <!-- Coluna 1: Servidores / Home (Esquerda) -->
+        <Border Grid.Column="0" Background="#050507" BorderBrush="#1a1622" BorderThickness="0,0,1,0">
+            <StackPanel Margin="10" Spacing="12">
+                <!-- Botão com a imagem do castelo em formato circular -->
+                <Button Width="48" Height="48" CornerRadius="24" Background="#2b113a" 
+                        HorizontalAlignment="Center" VerticalAlignment="Center"
+                        BorderBrush="#5c247d" BorderThickness="1" Padding="0">
+                    <Border Width="46" Height="46" CornerRadius="23" ClipToBounds="True">
+                        <Image Source="/Assets/Duskveil%20icon.jpg" Width="46" Height="46" Stretch="UniformToFill"/>
+                    </Border>
+                </Button>
+                <Separator Background="#1a1622" Height="1" Margin="5"/>
+            </StackPanel>
+        </Border>
+
+        <!-- Coluna 2: Canais + Painel de Voz Inferior -->
+        <Grid Grid.Column="1" RowDefinitions="*, Auto" Background="#0e0e12">
+            
+            <!-- Lista de Canais (Topo) -->
+            <StackPanel Grid.Row="0" Margin="15" Spacing="10">
+                <TextBlock Text="CANAIS SOMBRIOS" Foreground="#7a6f8a" FontWeight="Bold" FontSize="11" LetterSpacing="1"/>
+                <Button Content="🕯️ Catacumba Geral (0/4)" Background="Transparent" Foreground="#c9c5d0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"/>
+                <Button Content="🥀 Cripta dos Jogos" Background="Transparent" Foreground="#6b6378" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"/>
+            </StackPanel>
+
+            <!-- PAINEL DE VOZ E CONTROLES (Rodapé da Coluna 2) -->
+            <Border Grid.Row="1" Background="#09090c" BorderBrush="#1a1622" BorderThickness="0,1,0,0" Padding="10">
+                <StackPanel Spacing="8">
+                    
+                    <!-- Status de Voz Conectada -->
+                    <Grid ColumnDefinitions="*, Auto">
+                        <StackPanel Grid.Column="0" Orientation="Vertical">
+                            <TextBlock Text="Voz Conectada" Foreground="#23a55a" FontWeight="Bold" FontSize="12"/>
+                            <TextBlock Text="🦇 Catacumba Geral" Foreground="#949ba4" FontSize="11"/>
+                        </StackPanel>
+                        <Button Grid.Column="1" Content="📞" Background="Transparent" Foreground="#f23f43" FontSize="14" Width="28" Height="28" HorizontalAlignment="Right"/>
+                    </Grid>
+
+                    <!-- Barra de Controles (Mic, Fone, Tela) -->
+                    <Grid ColumnDefinitions="*, *, *" Height="34">
+                        <!-- Mic Dinâmico -->
+                        <Button Grid.Column="0" Content="🎙️" 
+                                Background="{Binding MicBackground}" 
+                                Foreground="{Binding MicForeground}" 
+                                Command="{Binding ToggleMicrophoneCommand}"
+                                HorizontalAlignment="Stretch" VerticalAlignment="Stretch" 
+                                HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                BorderBrush="#5c1d24" BorderThickness="1" Margin="0,0,3,0"/>
+                        
+                        <!-- Fone Ensurdecido -->
+                        <Button Grid.Column="1" Content="🎧" Background="#3b1419" Foreground="#f23f43" 
+                                HorizontalAlignment="Stretch" VerticalAlignment="Stretch" 
+                                HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                BorderBrush="#5c1d24" BorderThickness="1" Margin="1,0,2,0"/>
+                        
+                        <!-- Compartilhar Tela -->
+                        <Button Grid.Column="2" Content="🖥️" Background="#2b113a" Foreground="#d8b4fe" 
+                                HorizontalAlignment="Stretch" VerticalAlignment="Stretch" 
+                                HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                BorderBrush="#5c247d" BorderThickness="1" Margin="3,0,0,0"/>
+                    </Grid>
+
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- Coluna 3: Área Principal -->
+        <Grid Grid.Column="2" Background="#121116">
+            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="15">
+                <Button Content=" Detectar dispositivos de áudio" Command="{Binding ListAudioDevicesCommand}" 
+                        Background="#2b113a" Foreground="#d8b4fe" FontSize="14" FontWeight="SemiBold"
+                        BorderBrush="#5c247d" BorderThickness="1" Padding="12,8" HorizontalAlignment="Center" />
+                <TextBlock Text="Bem-vindo às Sombras, Mestre." 
+                           Foreground="#e2dcEC" FontSize="22" FontWeight="SemiBold"
+                           HorizontalAlignment="Center"/>
+                <TextBlock Text="{Binding AudioDevicesText}" 
+                           Foreground="#e2dcEC" TextWrapping="Wrap"
+                           HorizontalAlignment="Center"/>                           
+                <TextBlock Text="Aguardando conexão P2P no véu da noite..." 
+                           Foreground="#6b6378" FontSize="13"
+                           HorizontalAlignment="Center"/>
+            </StackPanel>
+        </Grid>
+        
+    </Grid>
+</Window>
