@@ -106,6 +106,12 @@
                 <TextBlock Text="Aguardando conexão P2P no véu da noite..." 
                            Foreground="#6b6378" FontSize="13"
                            HorizontalAlignment="Center"/>
+                <Button Content="Iniciar / parar retorno da voz" Command="{Binding ToggleAudioMonitorCommand}"
+                        Background="#3b1419" Foreground="#f23f43" FontSize="14" FontWeight="SemiBold"
+                        BorderBrush="#5c1d24" BorderThickness="1" Padding="12,8" HorizontalAlignment="Center" />
+                <TextBlock Text="{Binding AudioMonitorStatusText}"
+                           TextWrapping="Wrap"
+                           HorizontalAlignment="Center"/>
             </StackPanel>
         </Grid>
         

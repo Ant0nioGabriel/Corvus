@@ -1,20 +1,31 @@
+using System;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using System;
 using Duskveil.Audio;
 
 namespace Duskveil.ViewModels;
 
 public partial class MainViewModel : ViewModelBase
 {
-    private string _audioDevicesText =
-    "Clique para listar os dispositivos de áudio.";
+    private readonly AudioMonitorService _audioMonitorService = new();
 
-public string AudioDevicesText
-{
-    get => _audioDevicesText;
-    set => SetProperty(ref _audioDevicesText, value);
-}
+    private string _audioDevicesText =
+        "Clique para listar os dispositivos de áudio.";
+
+    public string AudioDevicesText
+    {
+        get => _audioDevicesText;
+        set => SetProperty(ref _audioDevicesText, value);
+    }
+
+    private string _audioMonitorStatus = "Monitoramento desligado.";
+
+    public string AudioMonitorStatusText
+    {
+        get => _audioMonitorStatus;
+        set => SetProperty(ref _audioMonitorStatus, value);
+    }
+
     [ObservableProperty]
     private bool _isMuted = true;
 
@@ -32,15 +43,37 @@ public string AudioDevicesText
     {
         try
         {
-             var devices = AudioDeviceService.ListDevices();
+            var devices = AudioDeviceService.ListDevices();
 
-        AudioDevicesText = devices.Count == 0
-            ? "Nenhum dispositivo de áudio encontrado."
-            : string.Join("\n", devices);
+            AudioDevicesText = devices.Count == 0
+                ? "Nenhum dispositivo de áudio encontrado."
+                : string.Join("\n", devices);
         }
         catch (Exception ex)
         {
             AudioDevicesText = $"Falha ao listar dispositivos: {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
+    private void ToggleAudioMonitor()
+    {
+        try
+        {
+            if (_audioMonitorService.IsRunning)
+            {
+                _audioMonitorService.Stop();
+                AudioMonitorStatusText = "Monitoramento parado.";
+            }
+            else
+            {
+                _audioMonitorService.Start();
+                AudioMonitorStatusText = "Retorno ativo. Fale para testar.";
+            }
+        }
+        catch (Exception ex)
+        {
+            AudioMonitorStatusText = $"Falha no áudio: {ex.Message}";
         }
     }
 
