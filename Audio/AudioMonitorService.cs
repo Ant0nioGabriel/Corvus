@@ -2,6 +2,7 @@ using System;
 using System.Runtime.InteropServices;
 using PortAudioSharp;
 using System.Threading;
+using RNNoise.NET;
 
 namespace Duskveil.Audio;
 
@@ -9,9 +10,8 @@ public sealed class AudioMonitorService : IDisposable
 {
     private Stream? _stream;
     private bool _initialized;
-
-    private float _gain = 1f;
-
+    private Denoiser? _denoiser;
+    private float _gain = 2f;
     public float Gain
     {
         get => Volatile.Read(ref _gain);
@@ -20,38 +20,40 @@ public sealed class AudioMonitorService : IDisposable
 
     public bool IsRunning => _stream?.IsActive ?? false;
 
-    public void Start()
+    public void Start(int inputDeviceIndex, int outputDeviceIndex)
     {
-        if (_stream is not null)
-        {
-            return;
-        }
-
         PortAudio.Initialize();
         _initialized = true;
 
         try
         {
-            var inputDevice = PortAudio.DefaultInputDevice;
-            var outputDevice = PortAudio.DefaultOutputDevice;
-
-            if (inputDevice == PortAudio.NoDevice ||
-                outputDevice == PortAudio.NoDevice)
+            if (inputDeviceIndex == PortAudio.NoDevice ||
+                outputDeviceIndex == PortAudio.NoDevice)
             {
                 throw new InvalidOperationException(
-                    "Dispositivo padrão de entrada ou saída não encontrado.");
+                    "Selecione uma entrada e uma saída de áudio.");
             }
 
-            const int channels = 2;
-            const uint framesPerBuffer = 512;
+            var inputInfo = PortAudio.GetDeviceInfo(inputDeviceIndex);
+            var outputInfo = PortAudio.GetDeviceInfo(outputDeviceIndex);
+            const int inputChannels = 1;
 
-            var inputInfo = PortAudio.GetDeviceInfo(inputDevice);
-            var outputInfo = PortAudio.GetDeviceInfo(outputDevice);
+            var outputChannels = Math.Min(2, outputInfo.maxOutputChannels);
+
+            if (inputInfo.maxInputChannels < inputChannels || outputChannels == 0)
+            {
+                throw new InvalidOperationException(
+                    "Os dispositivos selecionados não têm canais compatíveis.");
+            }
+
+            const uint framesPerBuffer = 480;
+            const double sampleRate = 48000;
+            _denoiser = new Denoiser();
 
             var inputParameters = new StreamParameters
             {
-                device = inputDevice,
-                channelCount = channels,
+                device = inputDeviceIndex,
+                channelCount = inputChannels,
                 sampleFormat = SampleFormat.Float32,
                 suggestedLatency = inputInfo.defaultLowInputLatency,
                 hostApiSpecificStreamInfo = IntPtr.Zero
@@ -59,14 +61,15 @@ public sealed class AudioMonitorService : IDisposable
 
             var outputParameters = new StreamParameters
             {
-                device = outputDevice,
-                channelCount = channels,
+                device = outputDeviceIndex,
+                channelCount = outputChannels,
                 sampleFormat = SampleFormat.Float32,
                 suggestedLatency = outputInfo.defaultLowOutputLatency,
                 hostApiSpecificStreamInfo = IntPtr.Zero
             };
 
-            var samples = new float[(int)framesPerBuffer * channels];
+            var inputSamples = new float[(int)framesPerBuffer * inputChannels];
+            var outputSamples = new float[(int)framesPerBuffer * outputChannels];
 
             Stream.Callback callback = (
                 IntPtr input,
@@ -76,38 +79,57 @@ public sealed class AudioMonitorService : IDisposable
                 StreamCallbackFlags statusFlags,
                 IntPtr userData) =>
             {
-                var sampleCount = (int)frameCount * channels;
+                var frameSamples = (int)frameCount;
 
-                if (output == IntPtr.Zero || sampleCount > samples.Length)
+                if (output == IntPtr.Zero ||
+                    frameSamples != inputSamples.Length ||
+                    _denoiser is null)
                 {
                     return StreamCallbackResult.Abort;
                 }
 
                 if (input == IntPtr.Zero)
                 {
-                    Array.Clear(samples, 0, sampleCount);
+                    Array.Clear(inputSamples, 0, frameSamples);
                 }
                 else
                 {
-                    Marshal.Copy(input, samples, 0, sampleCount);
+                    Marshal.Copy(input, inputSamples, 0, frameSamples);
+                }
+
+                var processedSamples = _denoiser.Denoise(
+                    inputSamples.AsSpan(0, frameSamples),
+                    finish: false);
+
+                if (processedSamples != frameSamples)
+                {
+                    return StreamCallbackResult.Abort;
                 }
 
                 var gain = Gain;
 
-                for (var sampleIndex = 0; sampleIndex < sampleCount; sampleIndex++)
+                for (var frame = 0; frame < frameSamples; frame++)
                 {
-                    samples[sampleIndex] =
-                        Math.Clamp(samples[sampleIndex] * gain, -1f, 1f);
+                    var sample = Math.Clamp(inputSamples[frame] * gain, -1f, 1f);
+
+                    for (var channel = 0; channel < outputChannels; channel++)
+                    {
+                        outputSamples[frame * outputChannels + channel] = sample;
+                    }
                 }
 
-                Marshal.Copy(samples, 0, output, sampleCount);
+                Marshal.Copy(
+                    outputSamples,
+                    0,
+                    output,
+                    frameSamples * outputChannels);
                 return StreamCallbackResult.Continue;
             };
 
             _stream = new Stream(
                 inputParameters,
                 outputParameters,
-                inputInfo.defaultSampleRate,
+                sampleRate,
                 framesPerBuffer,
                 StreamFlags.ClipOff,
                 callback,
@@ -119,6 +141,8 @@ public sealed class AudioMonitorService : IDisposable
         {
             _stream?.Dispose();
             _stream = null;
+            _denoiser?.Dispose();
+            _denoiser = null;
             PortAudio.Terminate();
             _initialized = false;
             throw;
@@ -143,6 +167,9 @@ public sealed class AudioMonitorService : IDisposable
         }
         finally
         {
+            _denoiser?.Dispose();
+            _denoiser = null;
+
             stream.Dispose();
             _stream = null;
 

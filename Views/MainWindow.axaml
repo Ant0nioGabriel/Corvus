@@ -6,6 +6,7 @@
         mc:Ignorable="d" d:DesignWidth="1100" d:DesignHeight="650"
         x:Class="Duskveil.Views.MainWindow"
         x:DataType="vm:MainViewModel"
+        xmlns:models="using:Duskveil.Models"
         Title="Duskveil"
         Width="1100" Height="650"
         Background="#0a0a0c"
@@ -96,7 +97,8 @@
             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="15">
                 <Button Content=" Detectar dispositivos de áudio" Command="{Binding ListAudioDevicesCommand}" 
                         Background="#2b113a" Foreground="#d8b4fe" FontSize="14" FontWeight="SemiBold"
-                        BorderBrush="#5c247d" BorderThickness="1" Padding="12,8" HorizontalAlignment="Center" />
+                    BorderBrush="#5c247d" BorderThickness="1" Padding="12,8" HorizontalAlignment="Center"
+                    IsVisible="{Binding ShowDetectButton}" />
                 <TextBlock Text="Bem-vindo às Sombras, Mestre." 
                            Foreground="#e2dcEC" FontSize="22" FontWeight="SemiBold"
                            HorizontalAlignment="Center"/>
@@ -106,7 +108,7 @@
                 <TextBlock Text="Aguardando conexão P2P no véu da noite..." 
                            Foreground="#6b6378" FontSize="13"
                            HorizontalAlignment="Center"/>
-                <Button Content="Iniciar / parar retorno da voz" Command="{Binding ToggleAudioMonitorCommand}"
+                <Button Content="{Binding AudioMonitorButtonText}" Command="{Binding ToggleAudioMonitorCommand}"
                         Background="#3b1419" Foreground="#f23f43" FontSize="14" FontWeight="SemiBold"
                         BorderBrush="#5c1d24" BorderThickness="1" Padding="12,8" HorizontalAlignment="Center" />
                 <TextBlock Text="{Binding AudioMonitorStatusText}"
@@ -118,6 +120,29 @@
                          Width="280"/>
                 <TextBlock Text="{Binding AudioGain, StringFormat='{}{0:0.0}x'}"
                            HorizontalAlignment="Center"/>
+                <StackPanel IsVisible="{Binding ShowDeviceSelectors}" Spacing="8">
+                    <TextBlock Text="Microfone" HorizontalAlignment="Center"/>
+                    <ComboBox ItemsSource="{Binding InputDevices}"
+                              SelectedItem="{Binding SelectedInputDevice, Mode=TwoWay}"
+                              Width="320">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="models:AudioDeviceOption">
+                                <TextBlock Text="{Binding DisplayName}"/>
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+
+                    <TextBlock Text="Saída de áudio" HorizontalAlignment="Center"/>
+                    <ComboBox ItemsSource="{Binding OutputDevices}"
+                              SelectedItem="{Binding SelectedOutputDevice, Mode=TwoWay}"
+                              Width="320">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="models:AudioDeviceOption">
+                                <TextBlock Text="{Binding DisplayName}"/>
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                </StackPanel>
             </StackPanel>
         </Grid>
         

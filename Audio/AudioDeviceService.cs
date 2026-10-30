@@ -1,11 +1,12 @@
 using System.Collections.Generic;
+using Duskveil.Models;
 using PortAudioSharp;
 
 namespace Duskveil.Audio;
 
 public static class AudioDeviceService
 {
-    public static IReadOnlyList<string> ListDevices()
+    public static IReadOnlyList<AudioDeviceOption> ListDeviceOptions()
     {
         PortAudio.Initialize();
 
@@ -13,23 +14,43 @@ public static class AudioDeviceService
         {
             var defaultInput = PortAudio.DefaultInputDevice;
             var defaultOutput = PortAudio.DefaultOutputDevice;
-            var devices = new List<string>();
+            var defaultHostApis = new HashSet<int>();
+
+            if (defaultInput != PortAudio.NoDevice)
+            {
+                defaultHostApis.Add(PortAudio.GetDeviceInfo(defaultInput).hostApi);
+            }
+
+            if (defaultOutput != PortAudio.NoDevice)
+            {
+                defaultHostApis.Add(PortAudio.GetDeviceInfo(defaultOutput).hostApi);
+            }
+
+            var devices = new List<AudioDeviceOption>();
 
             for (var index = 0; index < PortAudio.DeviceCount; index++)
             {
                 var info = PortAudio.GetDeviceInfo(index);
 
-                if (info.maxInputChannels > 0)
+                if (info.maxInputChannels == 0 &&
+                    info.maxOutputChannels == 0)
                 {
-                    devices.Add(
-                        $"{(index == defaultInput ? "[padrão] " : "")}Entrada {index}: {info.name} ({info.maxInputChannels} canais)");
+                    continue;
                 }
 
-                if (info.maxOutputChannels > 0)
+                if (defaultHostApis.Count > 0 && !defaultHostApis.Contains(info.hostApi))
                 {
-                    devices.Add(
-                         $"{(index == defaultOutput ? "[padrão] " : "")}Saída {index}: {info.name} ({info.maxOutputChannels} canais)");
+                    continue;
                 }
+
+                devices.Add(new AudioDeviceOption(
+                    index,
+                    info.name,
+                    info.maxInputChannels,
+                    info.maxOutputChannels,
+                    info.defaultSampleRate,
+                    index == defaultInput,
+                    index == defaultOutput));
             }
 
             return devices;
@@ -38,5 +59,28 @@ public static class AudioDeviceService
         {
             PortAudio.Terminate();
         }
+    }
+
+    public static IReadOnlyList<string> ListDevices()
+    {
+        var options = ListDeviceOptions();
+        var devices = new List<string>();
+
+        foreach (var device in options)
+        {
+            if (device.MaxInputChannels > 0)
+            {
+                devices.Add(
+                    $"{(device.IsDefaultInput ? "[padrão] " : "")}Entrada {device.Index}: {device.Name} ({device.MaxInputChannels} canais, {device.DefaultSampleRate:0} Hz)");
+            }
+
+            if (device.MaxOutputChannels > 0)
+            {
+                devices.Add(
+                    $"{(device.IsDefaultOutput ? "[padrão] " : "")}Saída {device.Index}: {device.Name} ({device.MaxOutputChannels} canais, {device.DefaultSampleRate:0} Hz)");
+            }
+        }
+
+        return devices;
     }
 }
