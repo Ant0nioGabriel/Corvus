@@ -1,0 +1,12 @@
+services:
+  corvus-server:
+    build:
+      context: ./Corvus.Server
+      dockerfile: Dockerfile
+    container_name: corvus-server
+    restart: unless-stopped
+    environment:
+      - PORT=5050
+    ports:
+      - "5050:5050"
+

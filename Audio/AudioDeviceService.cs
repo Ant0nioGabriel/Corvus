@@ -1,8 +1,8 @@
 using System.Collections.Generic;
-using Duskveil.Models;
+using Corvus.Models;
 using PortAudioSharp;
 
-namespace Duskveil.Audio;
+namespace Corvus.Audio;
 
 public static class AudioDeviceService
 {

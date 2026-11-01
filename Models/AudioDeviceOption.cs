@@ -1,4 +1,4 @@
-namespace Duskveil.Models;
+namespace Corvus.Models;
 
 public sealed record AudioDeviceOption(
     int Index,

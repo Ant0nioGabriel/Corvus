@@ -4,7 +4,7 @@ using PortAudioSharp;
 using System.Threading;
 using RNNoise.NET;
 
-namespace Duskveil.Audio;
+namespace Corvus.Audio;
 
 public sealed class AudioMonitorService : IDisposable
 {
@@ -12,30 +12,43 @@ public sealed class AudioMonitorService : IDisposable
     private bool _initialized;
     private Denoiser? _denoiser;
     private float _gain = 2f;
+    private bool _noiseSuppressionEnabled = true;
+
+    public event Action<float>? LevelMeasured;
+
     public float Gain
     {
         get => Volatile.Read(ref _gain);
         set => Volatile.Write(ref _gain, Math.Clamp(value, 1f, 4f));
     }
 
+    public bool NoiseSuppressionEnabled
+    {
+        get => Volatile.Read(ref _noiseSuppressionEnabled);
+        set => Volatile.Write(ref _noiseSuppressionEnabled, value);
+    }
+
     public bool IsRunning => _stream?.IsActive ?? false;
 
-    public void Start(int inputDeviceIndex, int outputDeviceIndex)
+    public void Start(int? inputDeviceIndex = null, int? outputDeviceIndex = null)
     {
         PortAudio.Initialize();
         _initialized = true;
 
         try
         {
-            if (inputDeviceIndex == PortAudio.NoDevice ||
-                outputDeviceIndex == PortAudio.NoDevice)
+            var actualInput = inputDeviceIndex ?? PortAudio.DefaultInputDevice;
+            var actualOutput = outputDeviceIndex ?? PortAudio.DefaultOutputDevice;
+
+            if (actualInput == PortAudio.NoDevice ||
+                actualOutput == PortAudio.NoDevice)
             {
                 throw new InvalidOperationException(
                     "Selecione uma entrada e uma saída de áudio.");
             }
 
-            var inputInfo = PortAudio.GetDeviceInfo(inputDeviceIndex);
-            var outputInfo = PortAudio.GetDeviceInfo(outputDeviceIndex);
+            var inputInfo = PortAudio.GetDeviceInfo(actualInput);
+            var outputInfo = PortAudio.GetDeviceInfo(actualOutput);
             const int inputChannels = 1;
 
             var outputChannels = Math.Min(2, outputInfo.maxOutputChannels);
@@ -52,7 +65,7 @@ public sealed class AudioMonitorService : IDisposable
 
             var inputParameters = new StreamParameters
             {
-                device = inputDeviceIndex,
+                device = actualInput,
                 channelCount = inputChannels,
                 sampleFormat = SampleFormat.Float32,
                 suggestedLatency = inputInfo.defaultLowInputLatency,
@@ -61,7 +74,7 @@ public sealed class AudioMonitorService : IDisposable
 
             var outputParameters = new StreamParameters
             {
-                device = outputDeviceIndex,
+                device = actualOutput,
                 channelCount = outputChannels,
                 sampleFormat = SampleFormat.Float32,
                 suggestedLatency = outputInfo.defaultLowOutputLatency,
@@ -97,26 +110,37 @@ public sealed class AudioMonitorService : IDisposable
                     Marshal.Copy(input, inputSamples, 0, frameSamples);
                 }
 
-                var processedSamples = _denoiser.Denoise(
-                    inputSamples.AsSpan(0, frameSamples),
-                    finish: false);
-
-                if (processedSamples != frameSamples)
+                if (NoiseSuppressionEnabled)
                 {
-                    return StreamCallbackResult.Abort;
+                    var processedSamples = _denoiser.Denoise(
+                        inputSamples.AsSpan(0, frameSamples),
+                        finish: false);
+
+                    if (processedSamples != frameSamples)
+                    {
+                        return StreamCallbackResult.Abort;
+                    }
                 }
 
                 var gain = Gain;
+                var peak = 0f;
 
                 for (var frame = 0; frame < frameSamples; frame++)
                 {
                     var sample = Math.Clamp(inputSamples[frame] * gain, -1f, 1f);
+                    var abs = Math.Abs(sample);
+                    if (abs > peak)
+                    {
+                        peak = abs;
+                    }
 
                     for (var channel = 0; channel < outputChannels; channel++)
                     {
                         outputSamples[frame * outputChannels + channel] = sample;
                     }
                 }
+
+                LevelMeasured?.Invoke(peak);
 
                 Marshal.Copy(
                     outputSamples,
@@ -178,6 +202,7 @@ public sealed class AudioMonitorService : IDisposable
                 PortAudio.Terminate();
                 _initialized = false;
             }
+            LevelMeasured?.Invoke(0f);
         }
     }
 

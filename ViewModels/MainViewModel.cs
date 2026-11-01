@@ -2,16 +2,1382 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using Duskveil.Audio;
-using Duskveil.Models;
+using Avalonia.Media.Imaging;
+using Corvus.Audio;
+using Corvus.Models;
+using Corvus.Network;
+using Corvus.Services;
+using Corvus.Video;
 
-namespace Duskveil.ViewModels;
+namespace Corvus.ViewModels;
 
-public partial class MainViewModel : ViewModelBase
+public partial class MainViewModel : ViewModelBase, IDisposable
 {
     private readonly AudioMonitorService _audioMonitorService = new();
+    private readonly StreamAudioService _streamAudioService = new();
+    private readonly VoiceChatService _voiceChatService = new();
+    private readonly VoiceNoteService _voiceNoteService = new();
+    private readonly CameraCaptureService _cameraService = new();
+    private readonly ScreenShareService _screenShareService = new();
+    private readonly CorvusNetworkClient _networkClient = new();
+    private bool _isRestartingScreenShare;
+    private string _activeChannelName = "Catacumba Geral";
+
+    public ObservableCollection<RoomMember> CatacumbaMembers { get; } = new();
+    public ObservableCollection<RoomMember> CriptaMembers { get; } = new();
+    public ObservableCollection<RoomMember> AllServerMembers { get; } = new();
+    public ObservableCollection<VoiceChannelGroup> CustomChannels { get; } = new();
+    public ObservableCollection<ServerNode> Servers { get; } = new();
+    public ObservableCollection<ChatMessage> ChatMessages { get; } = new();
+    public ObservableCollection<FriendItem> FriendsList { get; } = new()
+    {
+        new FriendItem("Noctis", "Jogando Minecraft", true, "Amigo"),
+        new FriendItem("Vesper", "Disponível nas Sombras", true, "Amigo")
+    };
+
+    [ObservableProperty]
+    private bool _isFriendsViewVisible;
+
+    [ObservableProperty]
+    private string _newFriendUsername = "";
+
+    [ObservableProperty]
+    private string? _activeDmTargetUser;
+
+    [ObservableProperty]
+    private bool _isCameraEnabled;
+
+    [ObservableProperty]
+    private WriteableBitmap? _currentCameraFrame;
+
+    [ObservableProperty]
+    private string _cameraButtonBackground = "#1e1f22";
+
+    [ObservableProperty]
+    private string _cameraButtonForeground = "#b5bac1";
+
+    [ObservableProperty]
+    private bool _isRecordingVoiceNote;
+
+    [ObservableProperty]
+    private string _voiceNoteButtonText = "🎙️";
+
+    [ObservableProperty]
+    private string _voiceNoteButtonBackground = "#313338";
+
+    [ObservableProperty]
+    private string _currentServerName = "CORVUS PLAYS";
+
+    [ObservableProperty]
+    private string _onlineMembersHeader = "Disponível — 0";
+
+    [ObservableProperty]
+    private string _activeTextChannel = "geral";
+
+    [ObservableProperty]
+    private string _chatPlaceholderText = "Conversar em #geral";
+
+    [ObservableProperty]
+    private string _geralTextChannelBackground = "#2b2d31";
+
+    [ObservableProperty]
+    private string _geralTextChannelForeground = "#ffffff";
+
+    [ObservableProperty]
+    private string _musgaTextChannelBackground = "Transparent";
+
+    [ObservableProperty]
+    private string _musgaTextChannelForeground = "#949ba4";
+
+    [ObservableProperty]
+    private bool _isServerModalOpen;
+
+    [ObservableProperty]
+    private bool _isServerStep1;
+
+    [ObservableProperty]
+    private bool _isServerStep2;
+
+    [ObservableProperty]
+    private bool _isServerStep3;
+
+    [ObservableProperty]
+    private bool _isServerStepJoin;
+
+    [ObservableProperty]
+    private Bitmap? _newServerIconPreview;
+
+    [ObservableProperty]
+    private bool _hasNewServerIcon;
+
+    [ObservableProperty]
+    private bool _isAudioSettingsModalOpen;
+
+    [ObservableProperty]
+    private bool _isConnectedToServer;
+
+    [ObservableProperty]
+    private string _userStatusText = "Online";
+
+    [ObservableProperty]
+    private bool _isCurrentUserAdmin = true;
+
+    [ObservableProperty]
+    private string _currentUserRoleText = "👑 Mestre (Admin)";
+
+    [ObservableProperty]
+    private bool _isAddServerPopupOpen;
+
+    [ObservableProperty]
+    private string _newServerName = "";
+
+    [ObservableProperty]
+    private string _newServerAddress = "localhost:5050";
+
+    [ObservableProperty]
+    private bool _isCreateChannelBoxVisible;
+
+    [ObservableProperty]
+    private string _newChannelName = "";
+
+    [ObservableProperty]
+    private string _chatInputText = "";
+
+    [ObservableProperty]
+    private string _chatHeaderTitle = "geral";
+
+    [ObservableProperty]
+    private string _searchQuery = "";
+
+    [ObservableProperty]
+    private string _serverAddress = "localhost:5050";
+
+    [ObservableProperty]
+    private string _username = "Mestre";
+
+    [ObservableProperty]
+    private string _serverConnectionStatus = "Offline (Servidor desconectado)";
+
+    [ObservableProperty]
+    private string _connectButtonText = "🔗 Conectar";
+
+    [ObservableProperty]
+    private string _currentVoiceChannel = "🦇 Catacumba Geral";
+
+    [ObservableProperty]
+    private string _catacumbaChannelTitle = "🕯️ Catacumba Geral (0/4)";
+
+    [ObservableProperty]
+    private string _criptaChannelTitle = "🥀 Cripta dos Jogos (0/4)";
+
+    [ObservableProperty]
+    private Bitmap? _remoteScreenFrame;
+
+    [ObservableProperty]
+    private bool _isSomeoneStreamingInChannel;
+
+    [ObservableProperty]
+    private bool _showWatchStreamInvite;
+
+    [ObservableProperty]
+    private bool _isWatchingRemoteStream;
+
+    [ObservableProperty]
+    private string _remoteStreamerLabel = "Transmissão ao vivo disponível na sala";
+
+    [ObservableProperty]
+    private bool _isRemoteStreamMuted;
+
+    [ObservableProperty]
+    private string _remoteStreamMuteButtonText = "🔊";
+
+    [ObservableProperty]
+    private string _remoteStreamMuteBackground = "#232428";
+
+    private double _remoteStreamVolumePercent = 100.0;
+
+    public double RemoteStreamVolumePercent
+    {
+        get => _remoteStreamVolumePercent;
+        set
+        {
+            var clamped = Math.Clamp(value, 0.0, 200.0);
+            if (SetProperty(ref _remoteStreamVolumePercent, clamped))
+            {
+                _streamAudioService.ViewerVolume = (float)(clamped / 100.0);
+            }
+        }
+    }
+
+    public ObservableCollection<ScreenResolutionOption> ResolutionOptions { get; } = new()
+    {
+        new ScreenResolutionOption("720p", 1280, 720),
+        new ScreenResolutionOption("1080p", 1920, 1080),
+        new ScreenResolutionOption("1440p", 2560, 1440),
+        new ScreenResolutionOption("Fonte (Nativa)", 0, 0)
+    };
+
+    public ObservableCollection<int> FpsOptions { get; } = new()
+    {
+        15,
+        30,
+        60,
+        120
+    };
+
+    public ObservableCollection<ScreenCaptureSource> AvailableCaptureSources { get; } = new();
+
+    private ScreenCaptureSource? _selectedCaptureSource;
+
+    private ScreenResolutionOption _selectedResolution = null!;
+
+    public ScreenResolutionOption SelectedResolution
+    {
+        get => _selectedResolution;
+        set
+        {
+            if (SetProperty(ref _selectedResolution, value))
+            {
+                UpdateStreamPresetSummary();
+                if (IsScreenSharing)
+                {
+                    _ = RestartScreenShareForConfigChangeAsync();
+                }
+            }
+        }
+    }
+
+    private int _selectedFps = 30;
+
+    public int SelectedFps
+    {
+        get => _selectedFps;
+        set
+        {
+            if (SetProperty(ref _selectedFps, value))
+            {
+                UpdateStreamPresetSummary();
+                if (IsScreenSharing)
+                {
+                    _ = RestartScreenShareForConfigChangeAsync();
+                }
+            }
+        }
+    }
+
+    [ObservableProperty]
+    private WriteableBitmap? _currentScreenFrame;
+
+    [ObservableProperty]
+    private bool _isScreenSharing;
+
+    [ObservableProperty]
+    private bool _isScreenSharePanelVisible;
+
+    [ObservableProperty]
+    private bool _isStreamSettingsPopupOpen;
+
+    [ObservableProperty]
+    private bool _isGamesPreset = true;
+
+    [ObservableProperty]
+    private bool _isClearTextPreset;
+
+    [ObservableProperty]
+    private bool _isCustomStreamPreset;
+
+    private bool _muteStreamAudio;
+
+    public bool MuteStreamAudio
+    {
+        get => _muteStreamAudio;
+        set
+        {
+            if (SetProperty(ref _muteStreamAudio, value))
+            {
+                _streamAudioService.MuteOutgoingStreamAudio = value;
+            }
+        }
+    }
+
+    [ObservableProperty]
+    private string _appsTabBackground = "#2b2d31";
+
+    [ObservableProperty]
+    private string _screensTabBackground = "Transparent";
+
+    [ObservableProperty]
+    private string _sdButtonBackground = "#313338";
+
+    [ObservableProperty]
+    private string _hdButtonBackground = "Transparent";
+
+    [ObservableProperty]
+    private string _streamPresetTitle = "Jogos";
+
+    [ObservableProperty]
+    private string _streamPresetSubtitle = "Vídeo mais suave  •  720p  •  30fps";
+
+    [ObservableProperty]
+    private string _screenShareBackground = "#1e1f22";
+
+    [ObservableProperty]
+    private string _screenShareForeground = "#b5bac1";
+
+    [ObservableProperty]
+    private string _screenShareButtonText = "🖥️ Iniciar transmissão";
+
+    [ObservableProperty]
+    private string _screenShareBadgeText = "CAPTURA LOCAL";
+
+    private bool _showingAppsTab = true;
+    private string _screenShareStatusText = "Captura de tela desativada.";
+
+    public string ScreenShareStatusText
+    {
+        get => _screenShareStatusText;
+        set => SetProperty(ref _screenShareStatusText, value);
+    }
+
+    public MainViewModel()
+    {
+        _selectedResolution = ResolutionOptions[0];
+        _screenShareService.ShouldEncodeNetworkFrame = () => _networkClient.CanSendVideoFrame();
+        _screenShareService.FrameCaptured += OnFrameCaptured;
+        _screenShareService.EncodedJpegPacketReady += _networkClient.TrySendEncodedVideoPacket;
+        _screenShareService.CaptureFailed += OnScreenShareFailed;
+
+        _streamAudioService.AudioPacketCaptured += _networkClient.TrySendAudioPacket;
+        _voiceChatService.VoicePacketCaptured += _networkClient.TrySendVoicePacket;
+        _cameraService.FrameCaptured += frame => CurrentCameraFrame = frame;
+        _voiceChatService.SpeakingStateChanged += isSpeaking =>
+        {
+            _ = _networkClient.SetSpeakingStatusAsync(isSpeaking);
+        };
+        _audioMonitorService.LevelMeasured += level =>
+        {
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                MicTestMeterWidth = Math.Clamp(level * 136.0, 0.0, 136.0);
+            });
+        };
+
+        _networkClient.ServerMetadataUpdated += OnServerMetadataUpdated;
+        _networkClient.ChatMessageReceived += msg => ChatMessages.Add(msg);
+        _networkClient.RoomStateUpdated += OnRoomStateUpdated;
+        _networkClient.RemoteScreenFrameReceived += OnRemoteFrameReceived;
+        _networkClient.RemoteStreamAudioReceived += OnRemoteAudioReceived;
+        _networkClient.RemoteVoiceReceived += OnRemoteVoiceReceived;
+        _networkClient.ConnectionStatusChanged += status =>
+        {
+            ServerConnectionStatus = status;
+            if (!_networkClient.IsConnected)
+            {
+                IsConnectedToServer = false;
+                UserStatusText = "Online";
+                ConnectButtonText = "🔗 Conectar";
+                _voiceChatService.StopCapture();
+                _voiceChatService.StopPlayback();
+            }
+        };
+
+        var savedSettings = CorvusSettingsService.Load();
+        Username = savedSettings.Username;
+        ServerAddress = savedSettings.ServerAddress;
+        IsNoiseSuppressionEnabled = savedSettings.IsNoiseSuppressionEnabled;
+        AudioGain = savedSettings.AudioGain;
+
+        _ = AutoConnectOnStartupAsync();
+    }
+
+    private async Task AutoConnectOnStartupAsync()
+    {
+        await Task.Delay(350);
+        if (_networkClient.IsConnected)
+        {
+            return;
+        }
+
+        try
+        {
+            await ConnectToServerInternalAsync();
+        }
+        catch
+        {
+            // Se estiver apontando para localhost:5050 e o servidor local não estiver aberto,
+            // tenta iniciar o Corvus.Server em segundo plano (sem janela) automaticamente.
+            if (ServerAddress.StartsWith("localhost", StringComparison.OrdinalIgnoreCase) ||
+                ServerAddress.StartsWith("127.0.0.1", StringComparison.OrdinalIgnoreCase))
+            {
+                TryStartLocalServerInBackground();
+                await Task.Delay(1800);
+                try
+                {
+                    await ConnectToServerInternalAsync();
+                }
+                catch
+                {
+                }
+            }
+        }
+    }
+
+    private static void TryStartLocalServerInBackground()
+    {
+        try
+        {
+            var baseDir = AppContext.BaseDirectory;
+            var candidateExe = System.IO.Path.GetFullPath(
+                System.IO.Path.Combine(baseDir, "..", "..", "..", "..", "Corvus.Server", "bin", "Debug", "net10.0", "Corvus.Server.exe"));
+
+            if (System.IO.File.Exists(candidateExe))
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = candidateExe,
+                    CreateNoWindow = true,
+                    UseShellExecute = false,
+                    WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden
+                });
+            }
+        }
+        catch
+        {
+        }
+    }
+
+    private async Task ConnectToServerInternalAsync()
+    {
+        ServerConnectionStatus = "Conectando...";
+        await _networkClient.ConnectAsync(ServerAddress, Username);
+        IsConnectedToServer = true;
+        UserStatusText = "Voz conectada";
+        ConnectButtonText = "❌ Desconectar";
+        _voiceChatService.IsMuted = IsMuted;
+        _voiceChatService.IsDeafened = IsDeafened;
+        _voiceChatService.Gain = (float)AudioGain;
+        _voiceChatService.StartCapture(SelectedInputDevice?.Index);
+    }
+
+    [RelayCommand]
+    private async Task SaveProfileSettings()
+    {
+        CorvusSettingsService.Save(new CorvusUserSettings
+        {
+            Username = Username.Trim(),
+            ServerAddress = ServerAddress.Trim(),
+            IsNoiseSuppressionEnabled = IsNoiseSuppressionEnabled,
+            AudioGain = AudioGain
+        });
+
+        try
+        {
+            if (_networkClient.IsConnected)
+            {
+                await _networkClient.DisconnectAsync();
+            }
+            await ConnectToServerInternalAsync();
+        }
+        catch (Exception ex)
+        {
+            IsConnectedToServer = false;
+            ServerConnectionStatus = $"Falha ao conectar: {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
+    private async Task ToggleServerConnection()
+    {
+        try
+        {
+            if (_networkClient.IsConnected)
+            {
+                await StopWatchingRemoteStream();
+                _voiceChatService.StopCapture();
+                _voiceChatService.StopPlayback();
+                await _networkClient.DisconnectAsync();
+                IsConnectedToServer = false;
+                UserStatusText = "Online";
+                ConnectButtonText = "🔗 Conectar";
+                ServerConnectionStatus = "Desconectado.";
+                IsSomeoneStreamingInChannel = false;
+                ShowWatchStreamInvite = false;
+            }
+            else
+            {
+                ServerConnectionStatus = "Conectando...";
+                await _networkClient.ConnectAsync(ServerAddress, Username);
+                IsConnectedToServer = true;
+                UserStatusText = "Voz conectada";
+                ConnectButtonText = "❌ Desconectar";
+                _voiceChatService.IsMuted = IsMuted;
+                _voiceChatService.IsDeafened = IsDeafened;
+                _voiceChatService.Gain = (float)AudioGain;
+                _voiceChatService.StartCapture(SelectedInputDevice?.Index);
+            }
+        }
+        catch (Exception ex)
+        {
+            IsConnectedToServer = false;
+            UserStatusText = "Online";
+            ConnectButtonText = "🔗 Conectar";
+            ServerConnectionStatus = $"Falha ao conectar: {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
+    private void SelectGeralTextChannel()
+    {
+        IsFriendsViewVisible = false;
+        ActiveDmTargetUser = null;
+        ActiveTextChannel = "geral";
+        ChatHeaderTitle = "geral";
+        ChatPlaceholderText = "Conversar em #geral";
+        GeralTextChannelBackground = "#2b2d31";
+        GeralTextChannelForeground = "#ffffff";
+        MusgaTextChannelBackground = "Transparent";
+        MusgaTextChannelForeground = "#949ba4";
+    }
+
+    [RelayCommand]
+    private void SelectMusgaTextChannel()
+    {
+        IsFriendsViewVisible = false;
+        ActiveDmTargetUser = null;
+        ActiveTextChannel = "musga";
+        ChatHeaderTitle = "musga";
+        ChatPlaceholderText = "Conversar em #musga";
+        GeralTextChannelBackground = "Transparent";
+        GeralTextChannelForeground = "#949ba4";
+        MusgaTextChannelBackground = "#2b2d31";
+        MusgaTextChannelForeground = "#ffffff";
+    }
+
+    [RelayCommand]
+    private void OpenFriendsView()
+    {
+        IsFriendsViewVisible = true;
+    }
+
+    [RelayCommand]
+    private void AddFriend()
+    {
+        var name = NewFriendUsername.Trim();
+        if (string.IsNullOrEmpty(name))
+        {
+            return;
+        }
+
+        if (!FriendsList.Any(f => f.Username.Equals(name, StringComparison.OrdinalIgnoreCase)))
+        {
+            var isOnline = AllServerMembers.Any(m => m.Username.Equals(name, StringComparison.OrdinalIgnoreCase));
+            FriendsList.Add(new FriendItem(name, isOnline ? "Online no servidor" : "Adicionado aos Amigos", isOnline));
+        }
+
+        NewFriendUsername = "";
+    }
+
+    [RelayCommand]
+    private void StartDirectMessage(FriendItem? friend)
+    {
+        if (friend is null)
+        {
+            return;
+        }
+
+        IsFriendsViewVisible = false;
+        ActiveDmTargetUser = friend.Username;
+        ChatHeaderTitle = $"@{friend.Username}";
+        ChatPlaceholderText = $"Conversar com @{friend.Username}";
+        GeralTextChannelBackground = "Transparent";
+        GeralTextChannelForeground = "#949ba4";
+        MusgaTextChannelBackground = "Transparent";
+        MusgaTextChannelForeground = "#949ba4";
+    }
+
+    [RelayCommand]
+    private async Task ToggleCamera()
+    {
+        if (IsCameraEnabled)
+        {
+            await _cameraService.StopAsync();
+            IsCameraEnabled = false;
+            CurrentCameraFrame = null;
+            CameraButtonBackground = "#1e1f22";
+            CameraButtonForeground = "#b5bac1";
+        }
+        else
+        {
+            _cameraService.Start(Username);
+            IsCameraEnabled = true;
+            CameraButtonBackground = "#23a55a";
+            CameraButtonForeground = "#ffffff";
+        }
+    }
+
+    [RelayCommand]
+    private async Task ToggleRecordVoiceNote()
+    {
+        if (!IsRecordingVoiceNote)
+        {
+            _voiceNoteService.StartRecording(SelectedInputDevice?.Index);
+            if (_voiceNoteService.IsRecording)
+            {
+                IsRecordingVoiceNote = true;
+                VoiceNoteButtonText = "⏹️ Enviar áudio";
+                VoiceNoteButtonBackground = "#f23f43";
+            }
+            return;
+        }
+
+        var (pcmBytes, duration) = _voiceNoteService.StopRecording();
+        IsRecordingVoiceNote = false;
+        VoiceNoteButtonText = "🎙️";
+        VoiceNoteButtonBackground = "#313338";
+
+        if (pcmBytes.Length == 0)
+        {
+            return;
+        }
+
+        if (_networkClient.IsConnected)
+        {
+            await _networkClient.SendChatMessageAsync(
+                content: "",
+                voiceBase64: Convert.ToBase64String(pcmBytes),
+                voiceDuration: duration,
+                targetUser: ActiveDmTargetUser);
+        }
+        else
+        {
+            ChatMessages.Add(new ChatMessage(
+                Username,
+                CurrentUserRoleText,
+                _activeChannelName,
+                "",
+                DateTime.Now.ToString("HH:mm"),
+                VoiceNoteBytes: pcmBytes,
+                VoiceNoteDuration: duration));
+        }
+    }
+
+    [RelayCommand]
+    private void PlayVoiceNoteMessage(ChatMessage? message)
+    {
+        if (message?.VoiceNoteBytes is { Length: > 0 } bytes)
+        {
+            VoiceNoteService.PlayVoiceNote(bytes);
+        }
+    }
+
+    public async Task SendAttachmentAsync(string fileName, byte[] fileBytes, bool isImage)
+    {
+        var sizeText = fileBytes.Length >= 1024 * 1024
+            ? $"{fileBytes.Length / (1024.0 * 1024.0):0.00} MB"
+            : $"{fileBytes.Length / 1024.0:0.00} KB";
+
+        if (_networkClient.IsConnected)
+        {
+            await _networkClient.SendChatMessageAsync(
+                content: ChatInputText.Trim(),
+                imageBase64: isImage ? Convert.ToBase64String(fileBytes) : null,
+                fileName: fileName,
+                fileSizeText: sizeText,
+                targetUser: ActiveDmTargetUser);
+            ChatInputText = "";
+        }
+        else
+        {
+            Bitmap? bmp = null;
+            if (isImage)
+            {
+                using var ms = new System.IO.MemoryStream(fileBytes);
+                bmp = new Bitmap(ms);
+            }
+
+            ChatMessages.Add(new ChatMessage(
+                Username,
+                CurrentUserRoleText,
+                _activeChannelName,
+                ChatInputText.Trim(),
+                DateTime.Now.ToString("HH:mm"),
+                AttachmentImage: bmp,
+                FileName: fileName,
+                FileSizeText: sizeText));
+            ChatInputText = "";
+        }
+    }
+
+    [RelayCommand]
+    private async Task JoinCatacumba()
+    {
+        _activeChannelName = "Catacumba Geral";
+        CurrentVoiceChannel = $"Catacumba Geral / {CurrentServerName}";
+        await StopWatchingRemoteStream();
+        await _networkClient.JoinChannelAsync("Catacumba Geral");
+    }
+
+    [RelayCommand]
+    private async Task JoinCripta()
+    {
+        _activeChannelName = "Cripta dos Jogos";
+        CurrentVoiceChannel = $"Cripta dos Jogos / {CurrentServerName}";
+        await StopWatchingRemoteStream();
+        await _networkClient.JoinChannelAsync("Cripta dos Jogos");
+    }
+
+    [RelayCommand]
+    private async Task JoinCustomChannel(VoiceChannelGroup? channel)
+    {
+        if (channel is null)
+        {
+            return;
+        }
+
+        _activeChannelName = channel.Name;
+        CurrentVoiceChannel = $"{channel.Name} / {CurrentServerName}";
+        await StopWatchingRemoteStream();
+        await _networkClient.JoinChannelAsync(channel.Name);
+    }
+
+    private void SetServerModalStep(int step)
+    {
+        IsServerModalOpen = step > 0;
+        IsServerStep1 = step == 1;
+        IsServerStep2 = step == 2;
+        IsServerStep3 = step == 3;
+        IsServerStepJoin = step == 4;
+    }
+
+    [RelayCommand]
+    private void ToggleAddServerPopup()
+    {
+        if (IsServerModalOpen)
+        {
+            SetServerModalStep(0);
+            return;
+        }
+
+        NewServerName = $"Servidor de {Username}";
+        NewServerIconPreview = null;
+        HasNewServerIcon = false;
+        SetServerModalStep(1);
+    }
+
+    [RelayCommand]
+    private void CloseServerModal()
+    {
+        SetServerModalStep(0);
+    }
+
+    [RelayCommand]
+    private void GoToServerStep2()
+    {
+        SetServerModalStep(2);
+    }
+
+    [RelayCommand]
+    private void GoToServerStep3()
+    {
+        SetServerModalStep(3);
+    }
+
+    [RelayCommand]
+    private void GoToJoinServerStep()
+    {
+        SetServerModalStep(4);
+    }
+
+    [RelayCommand]
+    private void BackServerModalStep()
+    {
+        if (IsServerStep3)
+        {
+            SetServerModalStep(2);
+        }
+        else
+        {
+            SetServerModalStep(1);
+        }
+    }
+
+    public void SetNewServerIcon(Bitmap bitmap)
+    {
+        NewServerIconPreview = bitmap;
+        HasNewServerIcon = true;
+    }
+
+    [RelayCommand]
+    private async Task CreateServer()
+    {
+        var name = string.IsNullOrWhiteSpace(NewServerName)
+            ? $"Servidor de {Username}"
+            : NewServerName.Trim();
+        var addr = string.IsNullOrWhiteSpace(NewServerAddress)
+            ? "localhost:5050"
+            : NewServerAddress.Trim();
+
+        var initials = string.Concat(
+            name.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                .Take(2)
+                .Select(w => char.ToUpperInvariant(w[0])));
+        if (string.IsNullOrEmpty(initials))
+        {
+            initials = "CV";
+        }
+
+        var node = new ServerNode(name, addr, initials, NewServerIconPreview);
+        Servers.Add(node);
+        CurrentServerName = name.ToUpperInvariant();
+        SetServerModalStep(0);
+        await SelectServer(node);
+    }
+
+    [RelayCommand]
+    private async Task SelectPrimaryServer()
+    {
+        IsFriendsViewVisible = false;
+        ActiveDmTargetUser = null;
+        CurrentServerName = "CORVUS PLAYS";
+        ServerAddress = "localhost:5050";
+        if (!_networkClient.IsConnected)
+        {
+            await ToggleServerConnection();
+        }
+    }
+
+    [RelayCommand]
+    private async Task SelectServer(ServerNode? server)
+    {
+        if (server is null)
+        {
+            return;
+        }
+
+        IsFriendsViewVisible = false;
+        ActiveDmTargetUser = null;
+        CurrentServerName = server.Name.ToUpperInvariant();
+        ServerAddress = server.Address;
+        if (_networkClient.IsConnected)
+        {
+            await ToggleServerConnection();
+        }
+        await ToggleServerConnection();
+    }
+
+    [RelayCommand]
+    private void ToggleCreateChannelBox()
+    {
+        IsCreateChannelBoxVisible = !IsCreateChannelBoxVisible;
+    }
+
+    [RelayCommand]
+    private async Task CreateNewChannel()
+    {
+        var name = NewChannelName.Trim();
+        if (string.IsNullOrEmpty(name))
+        {
+            return;
+        }
+
+        NewChannelName = "";
+        IsCreateChannelBoxVisible = false;
+
+        if (_networkClient.IsConnected)
+        {
+            await _networkClient.CreateChannelAsync(name);
+        }
+        else if (!CustomChannels.Any(c => c.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+        {
+            CustomChannels.Add(new VoiceChannelGroup { Name = name, Icon = "🌙" });
+        }
+    }
+
+    [RelayCommand]
+    private async Task PromoteOrDemoteMember(RoomMember? member)
+    {
+        if (member is null || !IsCurrentUserAdmin)
+        {
+            return;
+        }
+
+        await _networkClient.ToggleMemberRoleAsync(member.Id);
+    }
+
+    [RelayCommand]
+    private async Task KickMember(RoomMember? member)
+    {
+        if (member is null || !IsCurrentUserAdmin)
+        {
+            return;
+        }
+
+        await _networkClient.KickMemberAsync(member.Id);
+    }
+
+    [RelayCommand]
+    private async Task SendChatMessage()
+    {
+        var text = ChatInputText.Trim();
+        if (string.IsNullOrEmpty(text))
+        {
+            return;
+        }
+
+        ChatInputText = "";
+
+        if (_networkClient.IsConnected)
+        {
+            await _networkClient.SendChatMessageAsync(text, targetUser: ActiveDmTargetUser);
+        }
+        else
+        {
+            ChatMessages.Add(new ChatMessage(
+                Username,
+                CurrentUserRoleText,
+                _activeChannelName,
+                text,
+                DateTime.Now.ToString("HH:mm")));
+        }
+    }
+
+    private void OnServerMetadataUpdated(IReadOnlyList<string> serverChannels, string selfId, string selfRole)
+    {
+        IsCurrentUserAdmin = selfRole.Contains("Mestre", StringComparison.OrdinalIgnoreCase);
+        CurrentUserRoleText = IsCurrentUserAdmin ? "👑 Mestre (Admin)" : "🐦‍⬛ Acólito";
+
+        foreach (var chName in serverChannels)
+        {
+            if (chName == "Catacumba Geral" || chName == "Cripta dos Jogos")
+            {
+                continue;
+            }
+
+            if (!CustomChannels.Any(c => c.Name.Equals(chName, StringComparison.OrdinalIgnoreCase)))
+            {
+                CustomChannels.Add(new VoiceChannelGroup { Name = chName, Icon = "🌙" });
+            }
+        }
+    }
+
+    [RelayCommand]
+    private async Task WatchRemoteStream()
+    {
+        IsWatchingRemoteStream = true;
+        ShowWatchStreamInvite = false;
+        await _networkClient.SetWatchingStreamAsync(true);
+    }
+
+    [RelayCommand]
+    private async Task WatchMemberStream(RoomMember? member)
+    {
+        if (member is null || !member.IsStreaming || IsScreenSharing)
+        {
+            return;
+        }
+
+        await WatchRemoteStream();
+    }
+
+    [RelayCommand]
+    private async Task StopWatchingRemoteStream()
+    {
+        IsWatchingRemoteStream = false;
+        var oldFrame = RemoteScreenFrame;
+        RemoteScreenFrame = null;
+        oldFrame?.Dispose();
+        _streamAudioService.StopViewerPlayback();
+        ShowWatchStreamInvite = IsSomeoneStreamingInChannel && !IsScreenSharing;
+        await _networkClient.SetWatchingStreamAsync(false);
+    }
+
+    [RelayCommand]
+    private void ToggleRemoteStreamMute()
+    {
+        IsRemoteStreamMuted = !IsRemoteStreamMuted;
+        _streamAudioService.ViewerMuted = IsRemoteStreamMuted;
+
+        if (IsRemoteStreamMuted)
+        {
+            RemoteStreamMuteButtonText = "🔇 Mutado";
+            RemoteStreamMuteBackground = "#3b1419";
+        }
+        else
+        {
+            RemoteStreamMuteButtonText = "🔊 Som ativo";
+            RemoteStreamMuteBackground = "#232428";
+        }
+    }
+
+    private void OnRoomStateUpdated(IReadOnlyList<RoomMember> members)
+    {
+        CatacumbaMembers.Clear();
+        CriptaMembers.Clear();
+        AllServerMembers.Clear();
+        foreach (var custom in CustomChannels)
+        {
+            custom.Members.Clear();
+        }
+
+        foreach (var member in members)
+        {
+            AllServerMembers.Add(member);
+
+            if (member.Channel == "Cripta dos Jogos")
+            {
+                CriptaMembers.Add(member);
+            }
+            else if (member.Channel == "Catacumba Geral")
+            {
+                CatacumbaMembers.Add(member);
+            }
+            else
+            {
+                var customGroup = CustomChannels.FirstOrDefault(c =>
+                    c.Name.Equals(member.Channel, StringComparison.OrdinalIgnoreCase));
+                if (customGroup is null)
+                {
+                    customGroup = new VoiceChannelGroup { Name = member.Channel, Icon = "🔊" };
+                    CustomChannels.Add(customGroup);
+                }
+                customGroup.Members.Add(member);
+            }
+        }
+
+        OnlineMembersHeader = $"Disponível — {AllServerMembers.Count}";
+        CatacumbaChannelTitle = $"Catacumba Geral ({CatacumbaMembers.Count}/4)";
+        CriptaChannelTitle = $"Cripta dos Jogos ({CriptaMembers.Count}/4)";
+
+        var activeStreamer = members.FirstOrDefault(m =>
+            m.Channel == _activeChannelName && m.IsStreaming);
+
+        if (activeStreamer is not null && !IsScreenSharing)
+        {
+            IsSomeoneStreamingInChannel = true;
+            RemoteStreamerLabel = $"🔴 {activeStreamer.Username} está transmitindo a tela ao vivo";
+            ShowWatchStreamInvite = !IsWatchingRemoteStream;
+        }
+        else
+        {
+            IsSomeoneStreamingInChannel = false;
+            ShowWatchStreamInvite = false;
+            if (IsWatchingRemoteStream)
+            {
+                IsWatchingRemoteStream = false;
+                var oldFrame = RemoteScreenFrame;
+                RemoteScreenFrame = null;
+                oldFrame?.Dispose();
+                _streamAudioService.StopViewerPlayback();
+            }
+        }
+    }
+
+    private void OnRemoteFrameReceived(Bitmap frame)
+    {
+        if (!IsWatchingRemoteStream)
+        {
+            frame.Dispose();
+            return;
+        }
+
+        var previous = RemoteScreenFrame;
+        RemoteScreenFrame = frame;
+        previous?.Dispose();
+    }
+
+    private void OnRemoteAudioReceived(byte[] data, int offset, int count)
+    {
+        if (!IsWatchingRemoteStream || IsDeafened)
+        {
+            return;
+        }
+
+        _streamAudioService.PlayReceivedAudioPacket(data, offset, count);
+    }
+
+    private void OnRemoteVoiceReceived(byte[] data, int offset, int count)
+    {
+        _voiceChatService.PlayIncomingVoicePacket(data, offset, count);
+    }
+
+    [RelayCommand]
+    private void SelectApplicationsTab()
+    {
+        _showingAppsTab = true;
+        AppsTabBackground = "#2b2d31";
+        ScreensTabBackground = "Transparent";
+        RefreshCaptureSources();
+    }
+
+    [RelayCommand]
+    private void SelectScreensTab()
+    {
+        _showingAppsTab = false;
+        AppsTabBackground = "Transparent";
+        ScreensTabBackground = "#2b2d31";
+        RefreshCaptureSources();
+    }
+
+    [RelayCommand]
+    private void RefreshCaptureSources()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        AvailableCaptureSources.Clear();
+        var sources = _showingAppsTab
+            ? WindowEnumerationService.GetWindowSources()
+            : WindowEnumerationService.GetScreenSources();
+
+        foreach (var source in sources)
+        {
+            AvailableCaptureSources.Add(source);
+        }
+    }
+
+    [RelayCommand]
+    private void ToggleStreamSettingsPopup()
+    {
+        IsStreamSettingsPopupOpen = !IsStreamSettingsPopupOpen;
+    }
+
+    [RelayCommand]
+    private void SelectGamesPreset()
+    {
+        IsGamesPreset = true;
+        IsClearTextPreset = false;
+        IsCustomStreamPreset = false;
+        StreamPresetTitle = "Jogos";
+        SelectedResolution = ResolutionOptions[0]; // 720p
+        SelectedFps = 30;
+        SdButtonBackground = "#313338";
+        HdButtonBackground = "Transparent";
+        UpdateStreamPresetSummary();
+    }
+
+    [RelayCommand]
+    private void SelectClearTextPreset()
+    {
+        IsGamesPreset = false;
+        IsClearTextPreset = true;
+        IsCustomStreamPreset = false;
+        StreamPresetTitle = "Compartilhamento de tela";
+        SelectedResolution = ResolutionOptions[3]; // Fonte (Nativa)
+        SelectedFps = 15;
+        SdButtonBackground = "Transparent";
+        HdButtonBackground = "#313338";
+        UpdateStreamPresetSummary();
+    }
+
+    [RelayCommand]
+    private void SelectCustomPreset()
+    {
+        IsGamesPreset = false;
+        IsClearTextPreset = false;
+        IsCustomStreamPreset = true;
+        StreamPresetTitle = "Personalizada";
+        UpdateStreamPresetSummary();
+    }
+
+    [RelayCommand]
+    private void SelectSdPreset()
+    {
+        SelectGamesPreset();
+    }
+
+    [RelayCommand]
+    private void SelectHdPreset()
+    {
+        IsGamesPreset = false;
+        IsClearTextPreset = false;
+        IsCustomStreamPreset = true;
+        StreamPresetTitle = "Personalizada (HD)";
+        SelectedResolution = ResolutionOptions[1]; // 1080p
+        SelectedFps = 60;
+        SdButtonBackground = "Transparent";
+        HdButtonBackground = "#313338";
+        UpdateStreamPresetSummary();
+    }
+
+    private void UpdateStreamPresetSummary()
+    {
+        var resLabel = _selectedResolution?.DisplayName ?? "720p";
+        var modeDesc = IsGamesPreset
+            ? "Vídeo mais suave"
+            : IsClearTextPreset
+                ? "Texto mais claro"
+                : "Configuração manual";
+
+        StreamPresetSubtitle = $"{modeDesc}  •  {resLabel}  •  {_selectedFps}fps";
+    }
+
+    [RelayCommand]
+    private void SelectCaptureSource(ScreenCaptureSource? source)
+    {
+        if (source is null)
+        {
+            return;
+        }
+
+        _selectedCaptureSource = source;
+        IsStreamSettingsPopupOpen = false;
+        StartScreenShareInternal();
+    }
+
+    [RelayCommand]
+    private async Task ChangeCaptureSource()
+    {
+        if (_screenShareService.IsSharing)
+        {
+            await _screenShareService.StopAsync();
+        }
+
+        _streamAudioService.StopLoopbackCapture();
+        IsScreenSharing = false;
+        IsStreamSettingsPopupOpen = false;
+        CurrentScreenFrame = null;
+        ScreenShareBackground = "#1e1f22";
+        ScreenShareForeground = "#b5bac1";
+        _ = _networkClient.SetStreamingStatusAsync(false);
+        RefreshCaptureSources();
+        IsScreenSharePanelVisible = true;
+    }
+
+    [RelayCommand]
+    private async Task OpenOrStopScreenShare()
+    {
+        if (_screenShareService.IsSharing)
+        {
+            await ToggleScreenShare();
+            return;
+        }
+
+        IsScreenSharePanelVisible = !IsScreenSharePanelVisible;
+        IsStreamSettingsPopupOpen = false;
+        if (IsScreenSharePanelVisible)
+        {
+            RefreshCaptureSources();
+            ScreenShareStatusText = "Selecione um aplicativo ou tela para transmitir.";
+        }
+    }
+
+    [RelayCommand]
+    private async Task ToggleScreenShare()
+    {
+        if (_isRestartingScreenShare)
+        {
+            return;
+        }
+
+        try
+        {
+            if (_screenShareService.IsSharing)
+            {
+                await _screenShareService.StopAsync();
+                _streamAudioService.StopLoopbackCapture();
+                IsScreenSharing = false;
+                IsScreenSharePanelVisible = false;
+                IsStreamSettingsPopupOpen = false;
+                CurrentScreenFrame = null;
+                ScreenShareBackground = "#1e1f22";
+                ScreenShareForeground = "#b5bac1";
+                ScreenShareButtonText = "🖥️ Iniciar transmissão";
+                ScreenShareStatusText = "Captura de tela desativada.";
+                _ = _networkClient.SetStreamingStatusAsync(false);
+            }
+            else
+            {
+                _selectedCaptureSource ??= AvailableCaptureSources.FirstOrDefault();
+                StartScreenShareInternal();
+            }
+        }
+        catch (Exception exception)
+        {
+            _streamAudioService.StopLoopbackCapture();
+            IsScreenSharing = false;
+            CurrentScreenFrame = null;
+            ScreenShareBackground = "#1e1f22";
+            ScreenShareForeground = "#f23f43";
+            ScreenShareButtonText = "🖥️ Iniciar transmissão";
+            ScreenShareStatusText = $"Falha na captura: {exception.Message}";
+        }
+    }
+
+    private async Task RestartScreenShareForConfigChangeAsync()
+    {
+        if (_isRestartingScreenShare)
+        {
+            return;
+        }
+
+        _isRestartingScreenShare = true;
+        try
+        {
+            await _screenShareService.StopAsync();
+            StartScreenShareInternal();
+        }
+        catch (Exception exception)
+        {
+            _streamAudioService.StopLoopbackCapture();
+            IsScreenSharing = false;
+            CurrentScreenFrame = null;
+            ScreenShareBackground = "#1e1f22";
+            ScreenShareForeground = "#f23f43";
+            ScreenShareButtonText = "🖥️ Capturar tela";
+            ScreenShareStatusText = $"Falha ao aplicar configuração: {exception.Message}";
+        }
+        finally
+        {
+            _isRestartingScreenShare = false;
+        }
+    }
+
+    private void StartScreenShareInternal()
+    {
+        _screenShareService.Start(
+            targetFps: SelectedFps,
+            captureWidth: SelectedResolution.Width,
+            captureHeight: SelectedResolution.Height,
+            source: _selectedCaptureSource);
+
+        _streamAudioService.MuteOutgoingStreamAudio = MuteStreamAudio;
+        _streamAudioService.StartLoopbackCapture();
+
+        IsScreenSharing = true;
+        ShowWatchStreamInvite = false;
+        ScreenShareBackground = "#23a55a";
+        ScreenShareForeground = "#ffffff";
+        ScreenShareButtonText = "⏹️ Parar transmissão";
+        var targetTitle = _selectedCaptureSource?.Title ?? "Tela Principal";
+        ScreenShareBadgeText = $"AO VIVO • {targetTitle} • {SelectedFps} FPS";
+        ScreenShareStatusText = $"Transmitindo: {targetTitle} ({SelectedResolution.DisplayName} @ {SelectedFps} FPS)";
+        _ = _networkClient.SetStreamingStatusAsync(true);
+    }
+
+    private void OnScreenShareFailed(Exception exception)
+    {
+        _streamAudioService.StopLoopbackCapture();
+        IsScreenSharing = false;
+        CurrentScreenFrame = null;
+        ScreenShareBackground = "#1e1f22";
+        ScreenShareForeground = "#f23f43";
+        ScreenShareButtonText = "🖥️ Capturar tela";
+        ScreenShareStatusText = $"Falha na captura: {exception.Message}";
+        _ = _networkClient.SetStreamingStatusAsync(false);
+    }
+
+    private void OnFrameCaptured(WriteableBitmap frame, ScreenFrameMetrics metrics)
+    {
+        CurrentScreenFrame = frame;
+        var targetTitle = _selectedCaptureSource?.Title ?? "Tela";
+        ScreenShareBadgeText =
+            $"AO VIVO • {targetTitle} • {metrics.Width}x{metrics.Height} • {metrics.MeasuredFps:0.0} / {metrics.TargetFps} FPS";
+    }
 
     private ObservableCollection<AudioDeviceOption> _inputDevices = new();
 
@@ -55,6 +1421,10 @@ public partial class MainViewModel : ViewModelBase
             if (SetProperty(ref _selectedInputDevice, value))
             {
                 RestartMonitorForDeviceChange();
+                if (_networkClient.IsConnected && value is not null)
+                {
+                    _voiceChatService.StartCapture(value.Index);
+                }
             }
         }
     }
@@ -84,6 +1454,7 @@ public partial class MainViewModel : ViewModelBase
             if (SetProperty(ref _audioGain, clampedValue))
             {
                 _audioMonitorService.Gain = (float)clampedValue;
+                _voiceChatService.Gain = (float)clampedValue;
             }
         }
     }
@@ -117,13 +1488,49 @@ public partial class MainViewModel : ViewModelBase
     private bool _isMuted = true;
 
     [ObservableProperty]
-    private string _micBackground = "#3b1419";
+    private string _micBackground = "#2b191d";
 
     [ObservableProperty]
     private string _micForeground = "#f23f43";
 
     [ObservableProperty]
     private string _micStatusText = "Mutado";
+
+    [ObservableProperty]
+    private bool _isDeafened;
+
+    [ObservableProperty]
+    private string _deafenBackground = "#1e1f22";
+
+    [ObservableProperty]
+    private string _deafenForeground = "#b5bac1";
+
+    [ObservableProperty]
+    private bool _isNoiseSuppressionPopupOpen;
+
+    [ObservableProperty]
+    private string _noiseSuppressionButtonBackground = "Transparent";
+
+    [ObservableProperty]
+    private string _micTestButtonText = "Testar";
+
+    [ObservableProperty]
+    private double _micTestMeterWidth;
+
+    private bool _isNoiseSuppressionEnabled = true;
+
+    public bool IsNoiseSuppressionEnabled
+    {
+        get => _isNoiseSuppressionEnabled;
+        set
+        {
+            if (SetProperty(ref _isNoiseSuppressionEnabled, value))
+            {
+                _voiceChatService.NoiseSuppressionEnabled = value;
+                _audioMonitorService.NoiseSuppressionEnabled = value;
+            }
+        }
+    }
 
     [RelayCommand]
     private void ListAudioDevices()
@@ -194,28 +1601,39 @@ public partial class MainViewModel : ViewModelBase
             {
                 _audioMonitorService.Stop();
                 AudioMonitorButtonText = "Ativar";
+                MicTestButtonText = "Testar";
                 AudioMonitorStatusText = "Monitoramento parado.";
             }
             else
             {
-                if (SelectedInputDevice is null || SelectedOutputDevice is null)
-                {
-                    AudioMonitorStatusText =
-                        "Detecte e selecione os dispositivos primeiro.";
-                    return;
-                }
-
+                _audioMonitorService.NoiseSuppressionEnabled = IsNoiseSuppressionEnabled;
                 _audioMonitorService.Start(
-                    SelectedInputDevice.Index,
-                    SelectedOutputDevice.Index);
+                    SelectedInputDevice?.Index,
+                    SelectedOutputDevice?.Index);
                 AudioMonitorButtonText = "Desativar";
+                MicTestButtonText = "Parar";
                 AudioMonitorStatusText = "Retorno ativo. Fale para testar.";
             }
         }
         catch (Exception ex)
         {
+            AudioMonitorButtonText = "Ativar";
+            MicTestButtonText = "Testar";
             AudioMonitorStatusText = $"Falha no áudio: {ex.Message}";
         }
+    }
+
+    [RelayCommand]
+    private void ToggleNoiseSuppressionPopup()
+    {
+        IsNoiseSuppressionPopupOpen = !IsNoiseSuppressionPopupOpen;
+        NoiseSuppressionButtonBackground = IsNoiseSuppressionPopupOpen ? "#232428" : "Transparent";
+    }
+
+    [RelayCommand]
+    private void ToggleMicTest()
+    {
+        ToggleAudioMonitor();
     }
 
     private void RestartMonitorForDeviceChange()
@@ -253,18 +1671,67 @@ public partial class MainViewModel : ViewModelBase
     private void ToggleMicrophone()
     {
         IsMuted = !IsMuted;
+        _voiceChatService.IsMuted = IsMuted;
 
         if (IsMuted)
         {
-            MicBackground = "#3b1419";
+            MicBackground = "#2b191d";
             MicForeground = "#f23f43";
             MicStatusText = "Mutado";
         }
         else
         {
-            MicBackground = "#2b113a";
-            MicForeground = "#d8b4fe";
+            MicBackground = "#1e1f22";
+            MicForeground = "#b5bac1";
             MicStatusText = "Ativo";
         }
+    }
+
+    [RelayCommand]
+    private void ToggleDeafen()
+    {
+        IsDeafened = !IsDeafened;
+        _voiceChatService.IsDeafened = IsDeafened;
+
+        if (IsDeafened)
+        {
+            DeafenBackground = "#2b191d";
+            DeafenForeground = "#f23f43";
+            _streamAudioService.ViewerMuted = true;
+        }
+        else
+        {
+            DeafenBackground = "#1e1f22";
+            DeafenForeground = "#b5bac1";
+            _streamAudioService.ViewerMuted = IsRemoteStreamMuted;
+        }
+    }
+
+    [RelayCommand]
+    private void ToggleAudioSettings()
+    {
+        IsAudioSettingsModalOpen = !IsAudioSettingsModalOpen;
+
+        if (IsAudioSettingsModalOpen && !ShowDeviceSelectors)
+        {
+            ListAudioDevices();
+        }
+    }
+
+    [RelayCommand]
+    private void CloseAudioSettingsModal()
+    {
+        IsAudioSettingsModalOpen = false;
+    }
+
+    public void Dispose()
+    {
+        _networkClient.Dispose();
+        _voiceChatService.Dispose();
+        _voiceNoteService.Dispose();
+        _cameraService.Dispose();
+        _streamAudioService.Dispose();
+        _screenShareService.Dispose();
+        _audioMonitorService.Dispose();
     }
 }

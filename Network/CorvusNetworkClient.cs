@@ -1,0 +1,482 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using Avalonia.Media.Imaging;
+using Avalonia.Threading;
+using Corvus.Models;
+
+namespace Corvus.Network;
+
+public sealed class CorvusNetworkClient : IDisposable
+{
+    private ClientWebSocket? _ws;
+    private CancellationTokenSource? _cts;
+    private readonly SemaphoreSlim _sendLock = new(1, 1);
+    private int _isSendingVideoFrame;
+    private int _isSendingAudioPacket;
+    private int _isSendingVoicePacket;
+
+    public bool IsConnected => _ws?.State == WebSocketState.Open;
+
+    public bool CanSendVideoFrame() =>
+        IsConnected && Volatile.Read(ref _isSendingVideoFrame) == 0;
+
+    public event Action<IReadOnlyList<RoomMember>>? RoomStateUpdated;
+    public event Action<IReadOnlyList<string>, string, string>? ServerMetadataUpdated;
+    public event Action<ChatMessage>? ChatMessageReceived;
+    public event Action<Bitmap>? RemoteScreenFrameReceived;
+    public event Action<byte[], int, int>? RemoteStreamAudioReceived;
+    public event Action<byte[], int, int>? RemoteVoiceReceived;
+    public event Action<string>? ConnectionStatusChanged;
+
+    public async Task ConnectAsync(string serverAddress, string username)
+    {
+        await DisconnectAsync();
+
+        _ws = new ClientWebSocket();
+        _cts = new CancellationTokenSource();
+
+        var raw = serverAddress.Trim();
+        var useSecure = raw.StartsWith("wss://", StringComparison.OrdinalIgnoreCase) ||
+                        raw.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+
+        var cleanAddress = raw
+            .Replace("wss://", "", StringComparison.OrdinalIgnoreCase)
+            .Replace("ws://", "", StringComparison.OrdinalIgnoreCase)
+            .Replace("https://", "", StringComparison.OrdinalIgnoreCase)
+            .Replace("http://", "", StringComparison.OrdinalIgnoreCase)
+            .TrimEnd('/');
+
+        // Se for um domínio de nuvem (sem porta explícita e não for localhost), usa wss:// por padrão
+        if (!useSecure &&
+            !raw.StartsWith("ws://", StringComparison.OrdinalIgnoreCase) &&
+            !raw.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
+            !cleanAddress.Contains(':') &&
+            !cleanAddress.StartsWith("localhost", StringComparison.OrdinalIgnoreCase))
+        {
+            useSecure = true;
+        }
+
+        var scheme = useSecure ? "wss" : "ws";
+        var uri = new Uri($"{scheme}://{cleanAddress}/ws?user={Uri.EscapeDataString(username.Trim())}");
+        await _ws.ConnectAsync(uri, _cts.Token);
+
+        ConnectionStatusChanged?.Invoke($"Conectado a {cleanAddress}");
+        _ = Task.Run(() => ReceiveLoopAsync(_ws, _cts.Token));
+    }
+
+    public async Task DisconnectAsync()
+    {
+        var cts = _cts;
+        var ws = _ws;
+        _cts = null;
+        _ws = null;
+
+        if (cts is not null)
+        {
+            cts.Cancel();
+            cts.Dispose();
+        }
+
+        if (ws is not null)
+        {
+            try
+            {
+                if (ws.State == WebSocketState.Open)
+                {
+                    await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "Saindo", CancellationToken.None);
+                }
+            }
+            catch
+            {
+            }
+            finally
+            {
+                ws.Dispose();
+            }
+        }
+    }
+
+    public async Task JoinChannelAsync(string channelName)
+    {
+        var payload = JsonSerializer.Serialize(new
+        {
+            type = "join_channel",
+            channel = channelName
+        });
+        await SendTextAsync(payload);
+    }
+
+    public async Task SetStreamingStatusAsync(bool isStreaming)
+    {
+        var payload = JsonSerializer.Serialize(new
+        {
+            type = "stream_status",
+            isStreaming
+        });
+        await SendTextAsync(payload);
+    }
+
+    public async Task SetWatchingStreamAsync(bool watching)
+    {
+        var payload = JsonSerializer.Serialize(new
+        {
+            type = "watch_stream",
+            watching
+        });
+        await SendTextAsync(payload);
+    }
+
+    public async Task SetSpeakingStatusAsync(bool isSpeaking)
+    {
+        var payload = JsonSerializer.Serialize(new
+        {
+            type = "speaking_status",
+            isSpeaking
+        });
+        await SendTextAsync(payload);
+    }
+
+    public async Task SendChatMessageAsync(
+        string content,
+        string? imageBase64 = null,
+        string? fileName = null,
+        string? fileSizeText = null,
+        string? voiceBase64 = null,
+        string? voiceDuration = null,
+        string? targetUser = null)
+    {
+        var payload = JsonSerializer.Serialize(new
+        {
+            type = "chat_message",
+            content,
+            imageBase64,
+            fileName,
+            fileSizeText,
+            voiceBase64,
+            voiceDuration,
+            targetUser
+        });
+        await SendTextAsync(payload);
+    }
+
+    public async Task CreateChannelAsync(string channelName)
+    {
+        var payload = JsonSerializer.Serialize(new
+        {
+            type = "create_channel",
+            channelName
+        });
+        await SendTextAsync(payload);
+    }
+
+    public async Task ToggleMemberRoleAsync(string targetId)
+    {
+        var payload = JsonSerializer.Serialize(new
+        {
+            type = "toggle_role",
+            targetId
+        });
+        await SendTextAsync(payload);
+    }
+
+    public async Task KickMemberAsync(string targetId)
+    {
+        var payload = JsonSerializer.Serialize(new
+        {
+            type = "kick_member",
+            targetId
+        });
+        await SendTextAsync(payload);
+    }
+
+    public void TrySendEncodedVideoPacket(byte[] jpegPacket)
+    {
+        if (!IsConnected || Interlocked.CompareExchange(ref _isSendingVideoFrame, 1, 0) != 0)
+        {
+            return;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await SendBinaryAsync(jpegPacket);
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _isSendingVideoFrame, 0);
+            }
+        });
+    }
+
+    public void TrySendAudioPacket(byte[] audioPacket)
+    {
+        if (!IsConnected || Interlocked.CompareExchange(ref _isSendingAudioPacket, 1, 0) != 0)
+        {
+            return;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await SendBinaryAsync(audioPacket);
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _isSendingAudioPacket, 0);
+            }
+        });
+    }
+
+    public void TrySendVoicePacket(byte[] voicePacket)
+    {
+        if (!IsConnected || Interlocked.CompareExchange(ref _isSendingVoicePacket, 1, 0) != 0)
+        {
+            return;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await SendBinaryAsync(voicePacket);
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _isSendingVoicePacket, 0);
+            }
+        });
+    }
+
+    private async Task SendTextAsync(string json)
+    {
+        var ws = _ws;
+        if (ws is null || ws.State != WebSocketState.Open)
+        {
+            return;
+        }
+
+        var bytes = Encoding.UTF8.GetBytes(json);
+        await _sendLock.WaitAsync();
+        try
+        {
+            await ws.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, CancellationToken.None);
+        }
+        catch
+        {
+        }
+        finally
+        {
+            _sendLock.Release();
+        }
+    }
+
+    private async Task SendBinaryAsync(byte[] payload)
+    {
+        var ws = _ws;
+        if (ws is null || ws.State != WebSocketState.Open)
+        {
+            return;
+        }
+
+        await _sendLock.WaitAsync();
+        try
+        {
+            await ws.SendAsync(new ArraySegment<byte>(payload), WebSocketMessageType.Binary, true, CancellationToken.None);
+        }
+        catch
+        {
+        }
+        finally
+        {
+            _sendLock.Release();
+        }
+    }
+
+    private async Task ReceiveLoopAsync(ClientWebSocket ws, CancellationToken token)
+    {
+        var buffer = new byte[512 * 1024];
+
+        try
+        {
+            while (ws.State == WebSocketState.Open && !token.IsCancellationRequested)
+            {
+                using var ms = new MemoryStream();
+                WebSocketReceiveResult result;
+                do
+                {
+                    result = await ws.ReceiveAsync(new ArraySegment<byte>(buffer), token);
+                    if (result.MessageType == WebSocketMessageType.Close)
+                    {
+                        return;
+                    }
+                    ms.Write(buffer, 0, result.Count);
+                }
+                while (!result.EndOfMessage);
+
+                var data = ms.ToArray();
+                if (data.Length == 0)
+                {
+                    continue;
+                }
+
+                if (result.MessageType == WebSocketMessageType.Text)
+                {
+                    var json = Encoding.UTF8.GetString(data);
+                    HandleServerJson(json);
+                }
+                else if (result.MessageType == WebSocketMessageType.Binary && data.Length > 1)
+                {
+                    if (data[0] == 1)
+                    {
+                        // Decodifica o JPEG na thread de background para não travar a UI!
+                        using var imgStream = new MemoryStream(data, 1, data.Length - 1, writable: false);
+                        var bitmap = new Bitmap(imgStream);
+                        Dispatcher.UIThread.Post(() => RemoteScreenFrameReceived?.Invoke(bitmap));
+                    }
+                    else if (data[0] == 2)
+                    {
+                        // Pacote de áudio da transmissão
+                        RemoteStreamAudioReceived?.Invoke(data, 1, data.Length - 1);
+                    }
+                    else if (data[0] == 3)
+                    {
+                        // Pacote de voz do microfone com RNNoise
+                        RemoteVoiceReceived?.Invoke(data, 1, data.Length - 1);
+                    }
+                }
+            }
+        }
+        catch
+        {
+        }
+        finally
+        {
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                ConnectionStatusChanged?.Invoke("Desconectado do servidor.");
+                RoomStateUpdated?.Invoke(Array.Empty<RoomMember>());
+            });
+        }
+    }
+
+    private void HandleServerJson(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            var type = root.GetProperty("type").GetString();
+
+            if (type == "chat_message")
+            {
+                Bitmap? attachmentBmp = null;
+                if (root.TryGetProperty("imageBase64", out var imgProp) &&
+                    imgProp.ValueKind == JsonValueKind.String)
+                {
+                    var b64 = imgProp.GetString();
+                    if (!string.IsNullOrEmpty(b64))
+                    {
+                        var imgBytes = Convert.FromBase64String(b64);
+                        using var ms = new MemoryStream(imgBytes);
+                        attachmentBmp = new Bitmap(ms);
+                    }
+                }
+
+                byte[]? voiceBytes = null;
+                if (root.TryGetProperty("voiceBase64", out var vbProp) &&
+                    vbProp.ValueKind == JsonValueKind.String)
+                {
+                    var vb64 = vbProp.GetString();
+                    if (!string.IsNullOrEmpty(vb64))
+                    {
+                        voiceBytes = Convert.FromBase64String(vb64);
+                    }
+                }
+
+                var fileName = root.TryGetProperty("fileName", out var fnProp) && fnProp.ValueKind == JsonValueKind.String
+                    ? fnProp.GetString()
+                    : null;
+                var fileSizeText = root.TryGetProperty("fileSizeText", out var fsProp) && fsProp.ValueKind == JsonValueKind.String
+                    ? fsProp.GetString()
+                    : null;
+                var voiceDuration = root.TryGetProperty("voiceDuration", out var vdProp) && vdProp.ValueKind == JsonValueKind.String
+                    ? vdProp.GetString()
+                    : null;
+
+                var msg = new ChatMessage(
+                    root.GetProperty("sender").GetString() ?? "Sombra",
+                    root.GetProperty("role").GetString() ?? "Acólito",
+                    root.GetProperty("channel").GetString() ?? "Catacumba Geral",
+                    root.GetProperty("content").GetString() ?? "",
+                    root.GetProperty("timestamp").GetString() ?? "",
+                    attachmentBmp,
+                    fileName,
+                    fileSizeText,
+                    voiceBytes,
+                    voiceDuration);
+
+                Dispatcher.UIThread.Post(() => ChatMessageReceived?.Invoke(msg));
+                return;
+            }
+
+            if (type != "room_state")
+            {
+                return;
+            }
+
+            var selfId = root.TryGetProperty("selfId", out var idProp) ? idProp.GetString() ?? "" : "";
+            var selfRole = root.TryGetProperty("selfRole", out var roleProp) ? roleProp.GetString() ?? "Acólito" : "Acólito";
+
+            var channelList = new List<string>();
+            if (root.TryGetProperty("channels", out var chArray) && chArray.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var ch in chArray.EnumerateArray())
+                {
+                    var name = ch.GetString();
+                    if (!string.IsNullOrEmpty(name))
+                    {
+                        channelList.Add(name);
+                    }
+                }
+            }
+
+            var list = new List<RoomMember>();
+            foreach (var item in root.GetProperty("members").EnumerateArray())
+            {
+                var isSpeaking = item.TryGetProperty("isSpeaking", out var spk) && spk.GetBoolean();
+                list.Add(new RoomMember(
+                    item.GetProperty("id").GetString() ?? "",
+                    item.GetProperty("username").GetString() ?? "Sombra",
+                    item.GetProperty("role").GetString() ?? "Acólito",
+                    item.GetProperty("channel").GetString() ?? "Catacumba Geral",
+                    item.GetProperty("isStreaming").GetBoolean(),
+                    isSpeaking));
+            }
+
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (channelList.Count > 0)
+                {
+                    ServerMetadataUpdated?.Invoke(channelList, selfId, selfRole);
+                }
+                RoomStateUpdated?.Invoke(list);
+            });
+        }
+        catch
+        {
+        }
+    }
+
+    public void Dispose()
+    {
+        _ = DisconnectAsync();
+    }
+}
