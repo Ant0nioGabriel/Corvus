@@ -66,31 +66,31 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private string _voiceNoteButtonText = "🎙️";
 
     [ObservableProperty]
-    private string _voiceNoteButtonBackground = "#313338";
+    private string _voiceNoteButtonBackground = "#261224";
 
     [ObservableProperty]
-    private string _currentServerName = "CORVUS PLAYS";
+    private string _currentServerName = "SANTUÁRIO CORVUS";
 
     [ObservableProperty]
-    private string _onlineMembersHeader = "Disponível — 0";
+    private string _onlineMembersHeader = "🕯️ ALMAS PRESENTES — 0";
 
     [ObservableProperty]
-    private string _activeTextChannel = "geral";
+    private string _activeTextChannel = "salão-negro";
 
     [ObservableProperty]
-    private string _chatPlaceholderText = "Conversar em #geral";
+    private string _chatPlaceholderText = "Inscrever mensagem no † salão-negro...";
 
     [ObservableProperty]
-    private string _geralTextChannelBackground = "#2b2d31";
+    private string _geralTextChannelBackground = "#2a1228";
 
     [ObservableProperty]
-    private string _geralTextChannelForeground = "#ffffff";
+    private string _geralTextChannelForeground = "#f5d0fe";
 
     [ObservableProperty]
     private string _musgaTextChannelBackground = "Transparent";
 
     [ObservableProperty]
-    private string _musgaTextChannelForeground = "#949ba4";
+    private string _musgaTextChannelForeground = "#a89bb5";
 
     [ObservableProperty]
     private bool _isServerModalOpen;
@@ -147,7 +147,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private string _chatInputText = "";
 
     [ObservableProperty]
-    private string _chatHeaderTitle = "geral";
+    private string _chatHeaderTitle = "salão-negro";
 
     [ObservableProperty]
     private string _searchQuery = "";
@@ -534,13 +534,13 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     {
         IsFriendsViewVisible = false;
         ActiveDmTargetUser = null;
-        ActiveTextChannel = "geral";
-        ChatHeaderTitle = "geral";
-        ChatPlaceholderText = "Conversar em #geral";
-        GeralTextChannelBackground = "#2b2d31";
-        GeralTextChannelForeground = "#ffffff";
+        ActiveTextChannel = "salão-negro";
+        ChatHeaderTitle = "salão-negro";
+        ChatPlaceholderText = "Inscrever mensagem no † salão-negro...";
+        GeralTextChannelBackground = "#2a1228";
+        GeralTextChannelForeground = "#f5d0fe";
         MusgaTextChannelBackground = "Transparent";
-        MusgaTextChannelForeground = "#949ba4";
+        MusgaTextChannelForeground = "#a89bb5";
     }
 
     [RelayCommand]
@@ -548,13 +548,13 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     {
         IsFriendsViewVisible = false;
         ActiveDmTargetUser = null;
-        ActiveTextChannel = "musga";
-        ChatHeaderTitle = "musga";
-        ChatPlaceholderText = "Conversar em #musga";
+        ActiveTextChannel = "cânticos-noturnos";
+        ChatHeaderTitle = "cânticos-noturnos";
+        ChatPlaceholderText = "Entoar em † cânticos-noturnos...";
         GeralTextChannelBackground = "Transparent";
-        GeralTextChannelForeground = "#949ba4";
-        MusgaTextChannelBackground = "#2b2d31";
-        MusgaTextChannelForeground = "#ffffff";
+        GeralTextChannelForeground = "#a89bb5";
+        MusgaTextChannelBackground = "#2a1228";
+        MusgaTextChannelForeground = "#f5d0fe";
     }
 
     [RelayCommand]
@@ -815,10 +815,10 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private async Task CreateServer()
     {
         var name = string.IsNullOrWhiteSpace(NewServerName)
-            ? $"Servidor de {Username}"
+            ? $"Santuário de {Username}"
             : NewServerName.Trim();
         var addr = string.IsNullOrWhiteSpace(NewServerAddress)
-            ? "localhost:5050"
+            ? CorvusUserSettings.DefaultCloudServer
             : NewServerAddress.Trim();
 
         var initials = string.Concat(
@@ -842,8 +842,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     {
         IsFriendsViewVisible = false;
         ActiveDmTargetUser = null;
-        CurrentServerName = "CORVUS PLAYS";
-        ServerAddress = "localhost:5050";
+        CurrentServerName = "SANTUÁRIO CORVUS";
+        ServerAddress = CorvusUserSettings.DefaultCloudServer;
         if (!_networkClient.IsConnected)
         {
             await ToggleServerConnection();
@@ -1048,7 +1048,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             }
         }
 
-        OnlineMembersHeader = $"Disponível — {AllServerMembers.Count}";
+        OnlineMembersHeader = $"🕯️ ALMAS PRESENTES — {AllServerMembers.Count}";
         CatacumbaChannelTitle = $"Catacumba Geral ({CatacumbaMembers.Count}/4)";
         CriptaChannelTitle = $"Cripta dos Jogos ({CriptaMembers.Count}/4)";
 
