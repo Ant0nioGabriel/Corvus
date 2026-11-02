@@ -6,6 +6,6 @@ public sealed record FriendItem(
     bool IsOnline,
     string Role = "Amigo")
 {
-    public string StatusDotColor => IsOnline ? "#23a55a" : "#80848e";
+    public string StatusDotColor => IsOnline ? "#dc2626" : "#52525b";
 }
 

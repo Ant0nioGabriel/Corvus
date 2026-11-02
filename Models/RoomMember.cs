@@ -12,11 +12,11 @@ public sealed record RoomMember(
 
     public string RoleBadge => IsAdmin ? "👑" : "";
 
-    public string SpeakingBorderBrush => IsSpeaking ? "#23a55a" : "Transparent";
+    public string SpeakingBorderBrush => IsSpeaking ? "#ef4444" : "#27272a";
 
-    public string AvatarBackground => IsSpeaking ? "#143321" : "#232428";
+    public string AvatarBackground => IsSpeaking ? "#450a0a" : "#141417";
 
-    public string UsernameForeground => IsSpeaking ? "#ffffff" : "#c9c5d0";
+    public string UsernameForeground => IsSpeaking ? "#ffffff" : "#d4d4d8";
 
     public string ActivitySubtitle => IsStreaming
         ? $"🔴 Transmitindo em {Channel}"

@@ -54,10 +54,10 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private WriteableBitmap? _currentCameraFrame;
 
     [ObservableProperty]
-    private string _cameraButtonBackground = "#1e1f22";
+    private string _cameraButtonBackground = "#121214";
 
     [ObservableProperty]
-    private string _cameraButtonForeground = "#b5bac1";
+    private string _cameraButtonForeground = "#a1a1aa";
 
     [ObservableProperty]
     private bool _isRecordingVoiceNote;
@@ -66,31 +66,31 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private string _voiceNoteButtonText = "🎙️";
 
     [ObservableProperty]
-    private string _voiceNoteButtonBackground = "#261224";
+    private string _voiceNoteButtonBackground = "#18080a";
 
     [ObservableProperty]
-    private string _currentServerName = "SANTUÁRIO CORVUS";
+    private string _currentServerName = "CORVUS";
 
     [ObservableProperty]
-    private string _onlineMembersHeader = "🕯️ ALMAS PRESENTES — 0";
+    private string _onlineMembersHeader = "💀 MEMBROS ONLINE — 0";
 
     [ObservableProperty]
-    private string _activeTextChannel = "salão-negro";
+    private string _activeTextChannel = "geral";
 
     [ObservableProperty]
-    private string _chatPlaceholderText = "Inscrever mensagem no † salão-negro...";
+    private string _chatPlaceholderText = "Enviar mensagem em † geral...";
 
     [ObservableProperty]
-    private string _geralTextChannelBackground = "#2a1228";
+    private string _geralTextChannelBackground = "#24070a";
 
     [ObservableProperty]
-    private string _geralTextChannelForeground = "#f5d0fe";
+    private string _geralTextChannelForeground = "#f4f4f5";
 
     [ObservableProperty]
     private string _musgaTextChannelBackground = "Transparent";
 
     [ObservableProperty]
-    private string _musgaTextChannelForeground = "#a89bb5";
+    private string _musgaTextChannelForeground = "#a1a1aa";
 
     [ObservableProperty]
     private bool _isServerModalOpen;
@@ -147,7 +147,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private string _chatInputText = "";
 
     [ObservableProperty]
-    private string _chatHeaderTitle = "salão-negro";
+    private string _chatHeaderTitle = "geral";
 
     [ObservableProperty]
     private string _searchQuery = "";
@@ -304,13 +304,13 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     }
 
     [ObservableProperty]
-    private string _appsTabBackground = "#2b2d31";
+    private string _appsTabBackground = "#24070a";
 
     [ObservableProperty]
     private string _screensTabBackground = "Transparent";
 
     [ObservableProperty]
-    private string _sdButtonBackground = "#313338";
+    private string _sdButtonBackground = "#24070a";
 
     [ObservableProperty]
     private string _hdButtonBackground = "Transparent";
@@ -322,10 +322,10 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private string _streamPresetSubtitle = "Vídeo mais suave  •  720p  •  30fps";
 
     [ObservableProperty]
-    private string _screenShareBackground = "#1e1f22";
+    private string _screenShareBackground = "#121214";
 
     [ObservableProperty]
-    private string _screenShareForeground = "#b5bac1";
+    private string _screenShareForeground = "#a1a1aa";
 
     [ObservableProperty]
     private string _screenShareButtonText = "🖥️ Iniciar transmissão";
@@ -534,13 +534,13 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     {
         IsFriendsViewVisible = false;
         ActiveDmTargetUser = null;
-        ActiveTextChannel = "salão-negro";
-        ChatHeaderTitle = "salão-negro";
-        ChatPlaceholderText = "Inscrever mensagem no † salão-negro...";
-        GeralTextChannelBackground = "#2a1228";
-        GeralTextChannelForeground = "#f5d0fe";
+        ActiveTextChannel = "geral";
+        ChatHeaderTitle = "geral";
+        ChatPlaceholderText = "Enviar mensagem em † geral...";
+        GeralTextChannelBackground = "#24070a";
+        GeralTextChannelForeground = "#f4f4f5";
         MusgaTextChannelBackground = "Transparent";
-        MusgaTextChannelForeground = "#a89bb5";
+        MusgaTextChannelForeground = "#a1a1aa";
     }
 
     [RelayCommand]
@@ -548,13 +548,13 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     {
         IsFriendsViewVisible = false;
         ActiveDmTargetUser = null;
-        ActiveTextChannel = "cânticos-noturnos";
-        ChatHeaderTitle = "cânticos-noturnos";
-        ChatPlaceholderText = "Entoar em † cânticos-noturnos...";
+        ActiveTextChannel = "musga";
+        ChatHeaderTitle = "musga";
+        ChatPlaceholderText = "Enviar mensagem em † musga...";
         GeralTextChannelBackground = "Transparent";
-        GeralTextChannelForeground = "#a89bb5";
-        MusgaTextChannelBackground = "#2a1228";
-        MusgaTextChannelForeground = "#f5d0fe";
+        GeralTextChannelForeground = "#a1a1aa";
+        MusgaTextChannelBackground = "#24070a";
+        MusgaTextChannelForeground = "#f4f4f5";
     }
 
     [RelayCommand]
@@ -594,9 +594,9 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         ChatHeaderTitle = $"@{friend.Username}";
         ChatPlaceholderText = $"Conversar com @{friend.Username}";
         GeralTextChannelBackground = "Transparent";
-        GeralTextChannelForeground = "#949ba4";
+        GeralTextChannelForeground = "#a1a1aa";
         MusgaTextChannelBackground = "Transparent";
-        MusgaTextChannelForeground = "#949ba4";
+        MusgaTextChannelForeground = "#a1a1aa";
     }
 
     [RelayCommand]
@@ -607,14 +607,14 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             await _cameraService.StopAsync();
             IsCameraEnabled = false;
             CurrentCameraFrame = null;
-            CameraButtonBackground = "#1e1f22";
-            CameraButtonForeground = "#b5bac1";
+            CameraButtonBackground = "#121214";
+            CameraButtonForeground = "#a1a1aa";
         }
         else
         {
             _cameraService.Start(Username);
             IsCameraEnabled = true;
-            CameraButtonBackground = "#23a55a";
+            CameraButtonBackground = "#991b1b";
             CameraButtonForeground = "#ffffff";
         }
     }
@@ -629,7 +629,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             {
                 IsRecordingVoiceNote = true;
                 VoiceNoteButtonText = "⏹️ Enviar áudio";
-                VoiceNoteButtonBackground = "#f23f43";
+                VoiceNoteButtonBackground = "#dc2626";
             }
             return;
         }
@@ -637,7 +637,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         var (pcmBytes, duration) = _voiceNoteService.StopRecording();
         IsRecordingVoiceNote = false;
         VoiceNoteButtonText = "🎙️";
-        VoiceNoteButtonBackground = "#313338";
+        VoiceNoteButtonBackground = "#18080a";
 
         if (pcmBytes.Length == 0)
         {
@@ -842,7 +842,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     {
         IsFriendsViewVisible = false;
         ActiveDmTargetUser = null;
-        CurrentServerName = "SANTUÁRIO CORVUS";
+        CurrentServerName = "CORVUS";
         ServerAddress = CorvusUserSettings.DefaultCloudServer;
         if (!_networkClient.IsConnected)
         {
@@ -1048,7 +1048,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             }
         }
 
-        OnlineMembersHeader = $"🕯️ ALMAS PRESENTES — {AllServerMembers.Count}";
+        OnlineMembersHeader = $"💀 MEMBROS ONLINE — {AllServerMembers.Count}";
         CatacumbaChannelTitle = $"Catacumba Geral ({CatacumbaMembers.Count}/4)";
         CriptaChannelTitle = $"Cripta dos Jogos ({CriptaMembers.Count}/4)";
 
@@ -1108,7 +1108,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private void SelectApplicationsTab()
     {
         _showingAppsTab = true;
-        AppsTabBackground = "#2b2d31";
+        AppsTabBackground = "#24070a";
         ScreensTabBackground = "Transparent";
         RefreshCaptureSources();
     }
@@ -1118,7 +1118,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     {
         _showingAppsTab = false;
         AppsTabBackground = "Transparent";
-        ScreensTabBackground = "#2b2d31";
+        ScreensTabBackground = "#24070a";
         RefreshCaptureSources();
     }
 
@@ -1156,7 +1156,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         StreamPresetTitle = "Jogos";
         SelectedResolution = ResolutionOptions[0]; // 720p
         SelectedFps = 30;
-        SdButtonBackground = "#313338";
+        SdButtonBackground = "#24070a";
         HdButtonBackground = "Transparent";
         UpdateStreamPresetSummary();
     }
@@ -1171,7 +1171,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         SelectedResolution = ResolutionOptions[3]; // Fonte (Nativa)
         SelectedFps = 15;
         SdButtonBackground = "Transparent";
-        HdButtonBackground = "#313338";
+        HdButtonBackground = "#24070a";
         UpdateStreamPresetSummary();
     }
 
@@ -1201,7 +1201,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         SelectedResolution = ResolutionOptions[1]; // 1080p
         SelectedFps = 60;
         SdButtonBackground = "Transparent";
-        HdButtonBackground = "#313338";
+        HdButtonBackground = "#24070a";
         UpdateStreamPresetSummary();
     }
 
@@ -1242,8 +1242,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         IsScreenSharing = false;
         IsStreamSettingsPopupOpen = false;
         CurrentScreenFrame = null;
-        ScreenShareBackground = "#1e1f22";
-        ScreenShareForeground = "#b5bac1";
+        ScreenShareBackground = "#121214";
+        ScreenShareForeground = "#a1a1aa";
         _ = _networkClient.SetStreamingStatusAsync(false);
         RefreshCaptureSources();
         IsScreenSharePanelVisible = true;
@@ -1285,8 +1285,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 IsScreenSharePanelVisible = false;
                 IsStreamSettingsPopupOpen = false;
                 CurrentScreenFrame = null;
-                ScreenShareBackground = "#1e1f22";
-                ScreenShareForeground = "#b5bac1";
+                ScreenShareBackground = "#121214";
+                ScreenShareForeground = "#a1a1aa";
                 ScreenShareButtonText = "🖥️ Iniciar transmissão";
                 ScreenShareStatusText = "Captura de tela desativada.";
                 _ = _networkClient.SetStreamingStatusAsync(false);
@@ -1302,8 +1302,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             _streamAudioService.StopLoopbackCapture();
             IsScreenSharing = false;
             CurrentScreenFrame = null;
-            ScreenShareBackground = "#1e1f22";
-            ScreenShareForeground = "#f23f43";
+            ScreenShareBackground = "#121214";
+            ScreenShareForeground = "#ef4444";
             ScreenShareButtonText = "🖥️ Iniciar transmissão";
             ScreenShareStatusText = $"Falha na captura: {exception.Message}";
         }
@@ -1327,8 +1327,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             _streamAudioService.StopLoopbackCapture();
             IsScreenSharing = false;
             CurrentScreenFrame = null;
-            ScreenShareBackground = "#1e1f22";
-            ScreenShareForeground = "#f23f43";
+            ScreenShareBackground = "#121214";
+            ScreenShareForeground = "#ef4444";
             ScreenShareButtonText = "🖥️ Capturar tela";
             ScreenShareStatusText = $"Falha ao aplicar configuração: {exception.Message}";
         }
@@ -1351,7 +1351,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
         IsScreenSharing = true;
         ShowWatchStreamInvite = false;
-        ScreenShareBackground = "#23a55a";
+        ScreenShareBackground = "#991b1b";
         ScreenShareForeground = "#ffffff";
         ScreenShareButtonText = "⏹️ Parar transmissão";
         var targetTitle = _selectedCaptureSource?.Title ?? "Tela Principal";
@@ -1365,8 +1365,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _streamAudioService.StopLoopbackCapture();
         IsScreenSharing = false;
         CurrentScreenFrame = null;
-        ScreenShareBackground = "#1e1f22";
-        ScreenShareForeground = "#f23f43";
+        ScreenShareBackground = "#121214";
+        ScreenShareForeground = "#ef4444";
         ScreenShareButtonText = "🖥️ Capturar tela";
         ScreenShareStatusText = $"Falha na captura: {exception.Message}";
         _ = _networkClient.SetStreamingStatusAsync(false);
@@ -1489,10 +1489,10 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private bool _isMuted = true;
 
     [ObservableProperty]
-    private string _micBackground = "#2b191d";
+    private string _micBackground = "#2b090c";
 
     [ObservableProperty]
-    private string _micForeground = "#f23f43";
+    private string _micForeground = "#ef4444";
 
     [ObservableProperty]
     private string _micStatusText = "Mutado";
@@ -1501,10 +1501,10 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private bool _isDeafened;
 
     [ObservableProperty]
-    private string _deafenBackground = "#1e1f22";
+    private string _deafenBackground = "#121214";
 
     [ObservableProperty]
-    private string _deafenForeground = "#b5bac1";
+    private string _deafenForeground = "#a1a1aa";
 
     [ObservableProperty]
     private bool _isNoiseSuppressionPopupOpen;
@@ -1628,7 +1628,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private void ToggleNoiseSuppressionPopup()
     {
         IsNoiseSuppressionPopupOpen = !IsNoiseSuppressionPopupOpen;
-        NoiseSuppressionButtonBackground = IsNoiseSuppressionPopupOpen ? "#232428" : "Transparent";
+        NoiseSuppressionButtonBackground = IsNoiseSuppressionPopupOpen ? "#2b090c" : "Transparent";
     }
 
     [RelayCommand]
@@ -1676,14 +1676,14 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
         if (IsMuted)
         {
-            MicBackground = "#2b191d";
-            MicForeground = "#f23f43";
+            MicBackground = "#2b090c";
+            MicForeground = "#ef4444";
             MicStatusText = "Mutado";
         }
         else
         {
-            MicBackground = "#1e1f22";
-            MicForeground = "#b5bac1";
+            MicBackground = "#121214";
+            MicForeground = "#e4e4e7";
             MicStatusText = "Ativo";
         }
     }
@@ -1696,14 +1696,14 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
         if (IsDeafened)
         {
-            DeafenBackground = "#2b191d";
-            DeafenForeground = "#f23f43";
+            DeafenBackground = "#2b090c";
+            DeafenForeground = "#ef4444";
             _streamAudioService.ViewerMuted = true;
         }
         else
         {
-            DeafenBackground = "#1e1f22";
-            DeafenForeground = "#b5bac1";
+            DeafenBackground = "#121214";
+            DeafenForeground = "#e4e4e7";
             _streamAudioService.ViewerMuted = IsRemoteStreamMuted;
         }
     }
