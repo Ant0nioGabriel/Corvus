@@ -17,3 +17,4 @@ EXPOSE 10000
 
 COPY --from=build /app/publish .
 ENTRYPOINT ["dotnet", "Corvus.Server.dll"]
+

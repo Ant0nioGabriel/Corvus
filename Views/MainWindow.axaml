@@ -1394,7 +1394,7 @@
 
                         <StackPanel Spacing="6">
                             <TextBlock Text="ENDEREÇO DO SERVIDOR *" Foreground="#b5bac1" FontWeight="Bold" FontSize="11"/>
-                            <TextBox Text="{Binding NewServerAddress, Mode=TwoWay}" PlaceholderText="localhost:5050"/>
+                            <TextBox Text="{Binding NewServerAddress, Mode=TwoWay}" PlaceholderText="corvus-v51b.onrender.com"/>
                         </StackPanel>
 
                         <Grid ColumnDefinitions="Auto, *, Auto" Margin="0,12,0,0">
@@ -1444,7 +1444,7 @@
 
                                 <StackPanel Grid.Column="2" Spacing="4">
                                     <TextBlock Text="Endereço do Servidor (Cloud ou Local)" Foreground="#f2f3f5" FontWeight="SemiBold" FontSize="12"/>
-                                    <TextBox Text="{Binding ServerAddress, Mode=TwoWay}" PlaceholderText="corvus-server.onrender.com"/>
+                                    <TextBox Text="{Binding ServerAddress, Mode=TwoWay}" PlaceholderText="corvus-v51b.onrender.com"/>
                                 </StackPanel>
                             </Grid>
 

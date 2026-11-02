@@ -579,7 +579,8 @@ void SaveServerState()
 void StartCloudKeepAliveIfConfigured()
 {
     var externalUrl = Environment.GetEnvironmentVariable("RENDER_EXTERNAL_URL")
-                      ?? Environment.GetEnvironmentVariable("CORVUS_PUBLIC_URL");
+                      ?? Environment.GetEnvironmentVariable("CORVUS_PUBLIC_URL")
+                      ?? "https://corvus-v51b.onrender.com";
     if (string.IsNullOrWhiteSpace(externalUrl))
     {
         return;

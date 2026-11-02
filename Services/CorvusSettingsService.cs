@@ -6,8 +6,10 @@ namespace Corvus.Services;
 
 public sealed class CorvusUserSettings
 {
+    public const string DefaultCloudServer = "corvus-v51b.onrender.com";
+
     public string Username { get; set; } = "Mestre";
-    public string ServerAddress { get; set; } = "localhost:5050";
+    public string ServerAddress { get; set; } = DefaultCloudServer;
     public bool IsNoiseSuppressionEnabled { get; set; } = true;
     public double AudioGain { get; set; } = 2.0;
 }
@@ -36,10 +38,16 @@ public static class CorvusSettingsService
                     {
                         settings.Username = "Mestre";
                     }
-                    if (string.IsNullOrWhiteSpace(settings.ServerAddress))
+
+                    // Migra automaticamente configurações antigas de localhost:5050 para o servidor oficial na nuvem
+                    if (string.IsNullOrWhiteSpace(settings.ServerAddress) ||
+                        settings.ServerAddress.Equals("localhost:5050", StringComparison.OrdinalIgnoreCase))
                     {
-                        settings.ServerAddress = Environment.GetEnvironmentVariable("CORVUS_SERVER_URL") ?? "localhost:5050";
+                        settings.ServerAddress = Environment.GetEnvironmentVariable("CORVUS_SERVER_URL")
+                                                 ?? CorvusUserSettings.DefaultCloudServer;
+                        Save(settings);
                     }
+
                     return settings;
                 }
             }
@@ -52,7 +60,8 @@ public static class CorvusSettingsService
         var defaultSettings = new CorvusUserSettings
         {
             Username = "Mestre",
-            ServerAddress = Environment.GetEnvironmentVariable("CORVUS_SERVER_URL") ?? "localhost:5050",
+            ServerAddress = Environment.GetEnvironmentVariable("CORVUS_SERVER_URL")
+                            ?? CorvusUserSettings.DefaultCloudServer,
             IsNoiseSuppressionEnabled = true,
             AudioGain = 2.0
         };
@@ -74,4 +83,3 @@ public static class CorvusSettingsService
         }
     }
 }
-

@@ -6,7 +6,7 @@
 
 ## ☁️ Hospedar Servidor 24/7 na Nuvem (Para usar com o PC desligado)
 
-O projeto inclui o servidor oficial **[`Corvus.Server`](./Corvus.Server)** (uma *Selective Forwarding Unit — SFU* leve via WebSockets) que consome apenas `~30 MB` de RAM e já possui **persistência de canais e histórico de mensagens (`corvus-server-state.json`)** além de **auto-keep-alive** para planos gratuitos de nuvem.
+O projeto inclui o servidor oficial **[`Corvus.Server`](./Corvus.Server)** (uma *Selective Forwarding Unit — SFU* leve via WebSockets) hospedado 24/7 em **`https://corvus-v51b.onrender.com`**. O aplicativo já se conecta automaticamente a esse servidor ao abrir!
 
 ### Opção 1: Deploy Gratuito com 1 Clique no Render.com (Recomendado)
 
@@ -64,3 +64,4 @@ dotnet run --project Corvus.csproj
 ```bash
 dotnet run --project Corvus.Server/Corvus.Server.csproj
 ```
+

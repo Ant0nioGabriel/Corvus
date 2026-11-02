@@ -135,7 +135,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private string _newServerName = "";
 
     [ObservableProperty]
-    private string _newServerAddress = "localhost:5050";
+    private string _newServerAddress = CorvusUserSettings.DefaultCloudServer;
 
     [ObservableProperty]
     private bool _isCreateChannelBoxVisible;
@@ -153,7 +153,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private string _searchQuery = "";
 
     [ObservableProperty]
-    private string _serverAddress = "localhost:5050";
+    private string _serverAddress = CorvusUserSettings.DefaultCloudServer;
 
     [ObservableProperty]
     private string _username = "Mestre";
@@ -395,31 +395,31 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     private async Task AutoConnectOnStartupAsync()
     {
-        await Task.Delay(350);
+        await Task.Delay(300);
         if (_networkClient.IsConnected)
         {
             return;
         }
 
-        try
+        for (var attempt = 1; attempt <= 3; attempt++)
         {
-            await ConnectToServerInternalAsync();
-        }
-        catch
-        {
-            // Se estiver apontando para localhost:5050 e o servidor local não estiver aberto,
-            // tenta iniciar o Corvus.Server em segundo plano (sem janela) automaticamente.
-            if (ServerAddress.StartsWith("localhost", StringComparison.OrdinalIgnoreCase) ||
-                ServerAddress.StartsWith("127.0.0.1", StringComparison.OrdinalIgnoreCase))
+            try
             {
-                TryStartLocalServerInBackground();
-                await Task.Delay(1800);
-                try
+                await ConnectToServerInternalAsync();
+                return;
+            }
+            catch
+            {
+                if (ServerAddress.StartsWith("localhost", StringComparison.OrdinalIgnoreCase) ||
+                    ServerAddress.StartsWith("127.0.0.1", StringComparison.OrdinalIgnoreCase))
                 {
-                    await ConnectToServerInternalAsync();
+                    TryStartLocalServerInBackground();
+                    await Task.Delay(1800);
                 }
-                catch
+                else
                 {
+                    ServerConnectionStatus = $"Acordando servidor na nuvem (tentativa {attempt}/3)...";
+                    await Task.Delay(2500);
                 }
             }
         }
