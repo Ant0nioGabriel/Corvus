@@ -2,11 +2,7 @@ services:
   - type: web
     name: corvus-server
     runtime: docker
-    dockerfilePath: ./Corvus.Server/Dockerfile
-    dockerContext: ./Corvus.Server
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
     plan: free
     healthCheckPath: /health
-    envVars:
-      - key: PORT
-        value: 5050
-
