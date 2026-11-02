@@ -452,6 +452,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private async Task ConnectToServerInternalAsync()
     {
         ServerConnectionStatus = "Conectando...";
+        ChatMessages.Clear();
         await _networkClient.ConnectAsync(ServerAddress, Username);
         IsConnectedToServer = true;
         UserStatusText = "Voz conectada";

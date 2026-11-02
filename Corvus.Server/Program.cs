@@ -1,10 +1,12 @@
 using System.Collections.Concurrent;
+using System.Net.Http;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 
 var builder = WebApplication.CreateBuilder(args);
 var port = Environment.GetEnvironmentVariable("PORT") ?? "5050";
+var adminUser = Environment.GetEnvironmentVariable("CORVUS_ADMIN_USER") ?? "Mestre";
 builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
 
 var app = builder.Build();
@@ -13,11 +15,29 @@ app.UseWebSockets(new WebSocketOptions
     KeepAliveInterval = TimeSpan.FromSeconds(25)
 });
 
+var startedAtUtc = DateTime.UtcNow;
+var stateFilePath = Path.Combine(AppContext.BaseDirectory, "corvus-server-state.json");
+var stateLock = new object();
+
 var clients = new ConcurrentDictionary<string, ConnectedClient>();
 var channels = new List<string> { "Catacumba Geral", "Cripta dos Jogos" };
+var chatHistory = new List<StoredChatMessage>();
 var channelsLock = new object();
 
-app.MapGet("/", () => $"Corvus Server ativo na porta {port}!");
+LoadServerState();
+StartCloudKeepAliveIfConfigured();
+
+app.MapGet("/", () => Results.Ok(new
+{
+    server = "Corvus.Server (SFU WebSocket 24/7)",
+    status = "online",
+    port,
+    uptimeMinutes = Math.Round((DateTime.UtcNow - startedAtUtc).TotalMinutes, 1),
+    onlineUsers = clients.Count,
+    channels,
+    storedMessages = chatHistory.Count
+}));
+
 app.MapGet("/health", () => Results.Ok(new
 {
     status = "online",
@@ -36,8 +56,14 @@ app.Map("/ws", async context =>
 
     using var ws = await context.WebSockets.AcceptWebSocketAsync();
     var clientId = Guid.NewGuid().ToString("N")[..8];
-    var username = context.Request.Query["user"].FirstOrDefault() ?? $"Sombra-{clientId[..4]}";
-    var role = clients.IsEmpty ? "Mestre (Admin)" : "Acólito";
+    var username = context.Request.Query["user"].FirstOrDefault()?.Trim();
+    if (string.IsNullOrWhiteSpace(username))
+    {
+        username = $"Sombra-{clientId[..4]}";
+    }
+
+    var isAdmin = username.Equals(adminUser, StringComparison.OrdinalIgnoreCase) || clients.IsEmpty;
+    var role = isAdmin ? "Mestre (Admin)" : "Acólito";
 
     var client = new ConnectedClient
     {
@@ -50,7 +76,9 @@ app.Map("/ws", async context =>
 
     clients[clientId] = client;
     Console.WriteLine($"[+] {client.Username} ({client.Role}) entrou em '{client.Channel}'");
+
     await BroadcastRoomStateAsync();
+    await SendChatHistoryToClientAsync(client);
 
     var buffer = new byte[512 * 1024];
 
@@ -192,6 +220,7 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
 
                     if (added)
                     {
+                        SaveServerState();
                         Console.WriteLine($"[+] Canal '{newChannel}' criado por {sender.Username}");
                         await BroadcastRoomStateAsync();
                     }
@@ -302,6 +331,35 @@ async Task BroadcastChatMessageAsync(
     string? voiceDuration,
     string? targetUser)
 {
+    var timestamp = DateTime.Now.ToString("HH:mm");
+
+    // Salva no histórico persistente do servidor quando for mensagem pública de canal
+    if (string.IsNullOrEmpty(targetUser))
+    {
+        lock (stateLock)
+        {
+            chatHistory.Add(new StoredChatMessage
+            {
+                Sender = sender.Username,
+                Role = sender.Role,
+                Channel = sender.Channel,
+                Content = content,
+                ImageBase64 = imageBase64,
+                FileName = fileName,
+                FileSizeText = fileSizeText,
+                VoiceBase64 = voiceBase64,
+                VoiceDuration = voiceDuration,
+                Timestamp = timestamp
+            });
+
+            if (chatHistory.Count > 50)
+            {
+                chatHistory.RemoveAt(0);
+            }
+        }
+        SaveServerState();
+    }
+
     var msgObj = new
     {
         type = "chat_message",
@@ -315,7 +373,7 @@ async Task BroadcastChatMessageAsync(
         voiceBase64,
         voiceDuration,
         targetUser,
-        timestamp = DateTime.Now.ToString("HH:mm")
+        timestamp
     };
 
     var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(msgObj));
@@ -346,6 +404,57 @@ async Task BroadcastChatMessageAsync(
             {
                 client.SendLock.Release();
             }
+        }
+    }
+}
+
+async Task SendChatHistoryToClientAsync(ConnectedClient target)
+{
+    StoredChatMessage[] snapshot;
+    lock (stateLock)
+    {
+        snapshot = chatHistory.ToArray();
+    }
+
+    foreach (var item in snapshot)
+    {
+        if (target.Socket.State != WebSocketState.Open)
+        {
+            break;
+        }
+
+        var msgObj = new
+        {
+            type = "chat_message",
+            sender = item.Sender,
+            role = item.Role,
+            channel = item.Channel,
+            content = item.Content,
+            imageBase64 = item.ImageBase64,
+            fileName = item.FileName,
+            fileSizeText = item.FileSizeText,
+            voiceBase64 = item.VoiceBase64,
+            voiceDuration = item.VoiceDuration,
+            targetUser = (string?)null,
+            timestamp = item.Timestamp
+        };
+
+        var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(msgObj));
+        await target.SendLock.WaitAsync();
+        try
+        {
+            await target.Socket.SendAsync(
+                new ArraySegment<byte>(bytes),
+                WebSocketMessageType.Text,
+                true,
+                CancellationToken.None);
+        }
+        catch
+        {
+        }
+        finally
+        {
+            target.SendLock.Release();
         }
     }
 }
@@ -402,6 +511,98 @@ async Task BroadcastRoomStateAsync()
     }
 }
 
+void LoadServerState()
+{
+    try
+    {
+        if (!File.Exists(stateFilePath))
+        {
+            return;
+        }
+
+        var json = File.ReadAllText(stateFilePath);
+        var state = JsonSerializer.Deserialize<PersistedServerState>(json);
+        if (state is null)
+        {
+            return;
+        }
+
+        lock (channelsLock)
+        {
+            foreach (var ch in state.Channels)
+            {
+                if (!string.IsNullOrWhiteSpace(ch) &&
+                    !channels.Contains(ch, StringComparer.OrdinalIgnoreCase))
+                {
+                    channels.Add(ch);
+                }
+            }
+        }
+
+        lock (stateLock)
+        {
+            chatHistory.Clear();
+            chatHistory.AddRange(state.ChatHistory.TakeLast(50));
+        }
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine($"[!] Aviso ao carregar estado do servidor: {ex.Message}");
+    }
+}
+
+void SaveServerState()
+{
+    try
+    {
+        PersistedServerState snapshot;
+        lock (channelsLock)
+        {
+            lock (stateLock)
+            {
+                snapshot = new PersistedServerState
+                {
+                    Channels = channels.ToList(),
+                    ChatHistory = chatHistory.TakeLast(50).ToList()
+                };
+            }
+        }
+
+        var json = JsonSerializer.Serialize(snapshot, new JsonSerializerOptions { WriteIndented = true });
+        File.WriteAllText(stateFilePath, json);
+    }
+    catch
+    {
+    }
+}
+
+void StartCloudKeepAliveIfConfigured()
+{
+    var externalUrl = Environment.GetEnvironmentVariable("RENDER_EXTERNAL_URL")
+                      ?? Environment.GetEnvironmentVariable("CORVUS_PUBLIC_URL");
+    if (string.IsNullOrWhiteSpace(externalUrl))
+    {
+        return;
+    }
+
+    _ = Task.Run(async () =>
+    {
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+        var healthUrl = $"{externalUrl.TrimEnd('/')}/health";
+        while (true)
+        {
+            await Task.Delay(TimeSpan.FromMinutes(10));
+            try
+            {
+                await http.GetStringAsync(healthUrl);
+            }
+            catch
+            {
+            }
+        }
+    });
+}
+
 sealed class ConnectedClient
 {
     public required string Id { get; init; }
@@ -413,4 +614,24 @@ sealed class ConnectedClient
     public bool IsSpeaking { get; set; }
     public required WebSocket Socket { get; init; }
     public SemaphoreSlim SendLock { get; } = new(1, 1);
+}
+
+sealed class StoredChatMessage
+{
+    public string Sender { get; set; } = "";
+    public string Role { get; set; } = "";
+    public string Channel { get; set; } = "Catacumba Geral";
+    public string Content { get; set; } = "";
+    public string? ImageBase64 { get; set; }
+    public string? FileName { get; set; }
+    public string? FileSizeText { get; set; }
+    public string? VoiceBase64 { get; set; }
+    public string? VoiceDuration { get; set; }
+    public string Timestamp { get; set; } = "";
+}
+
+sealed class PersistedServerState
+{
+    public List<string> Channels { get; set; } = new();
+    public List<StoredChatMessage> ChatHistory { get; set; } = new();
 }
