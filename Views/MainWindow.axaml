@@ -17,47 +17,22 @@
     </Design.DataContext>
 
     <Window.Resources>
-        <!-- Caveira Vetorial Gótica para a Fileira da Cruz Gótica -->
+        <!-- Caveira Pixel Art (12x14) para a Fileira da Cruz Gótica — escala 3x, pixels nítidos -->
         <ControlTemplate x:Key="GothicSkullNode" TargetType="TemplatedControl">
-            <Grid Width="42" Height="46">
-                <!-- Crânio + Maçãs do Rosto + Mandíbula Denteada -->
-                <Path Fill="#1a0507" Stroke="#991b1b" StrokeThickness="1.2" Stretch="Uniform"
-                      Data="M12,1.5 C6.2,1.5 2,5.8 2,11.2 C2,13.9 3.1,16.2 4.8,17.7 L5.5,22.5 L8,22.5 L8,19.2 L9.3,19.2 L9.3,22.5 L11.5,22.5 L11.5,19.2 L12.5,19.2 L12.5,22.5 L14.7,22.5 L14.7,19.2 L16,19.2 L16,22.5 L18.5,22.5 L19.2,17.7 C20.9,16.2 22,13.9 22,11.2 C22,5.8 17.8,1.5 12,1.5 Z"/>
-                <!-- Órbitas Oculares + Cavidade Nasal Triangular -->
-                <Path Fill="#040404" Stroke="#dc2626" StrokeThickness="0.8" Stretch="Uniform"
-                      Width="25" Height="19" VerticalAlignment="Center" Margin="0,2,0,0"
-                      Data="M5,4 C3.2,4 2,5.3 2,7 C2,8.7 3.2,10 5,10 C6.8,10 8,8.7 8,7 C8,5.3 6.8,4 5,4 Z M15,4 C13.2,4 12,5.3 12,7 C12,8.7 13.2,10 15,10 C16.8,10 18,8.7 18,7 C18,5.3 16.8,4 15,4 Z M10,8.5 L8.2,13 L11.8,13 Z"/>
-                <!-- Cruz Gótica Gravada na Testa da Caveira -->
-                <Path Stroke="#dc2626" StrokeThickness="1.1" Stretch="Uniform"
-                      Width="8" Height="10" VerticalAlignment="Top" Margin="0,5,0,0"
-                      Data="M6,1 L6,11 M2,4.5 L10,4.5"/>
-            </Grid>
+            <Image Source="/Assets/PixelSkull.png" Width="36" Height="42" Stretch="Fill"
+                   RenderOptions.BitmapInterpolationMode="None"/>
         </ControlTemplate>
 
-        <!-- Caveira Central Coroada na Interseção da Cruz Gótica -->
+        <!-- Caveira Pixel Art Central (interseção da cruz) — escala 4x -->
         <ControlTemplate x:Key="GothicSkullCenterNode" TargetType="TemplatedControl">
-            <Grid Width="50" Height="54">
-                <Ellipse Width="50" Height="50" Stroke="#dc2626" StrokeThickness="1" Fill="#260609" Opacity="0.7"/>
-                <Path Fill="#2b070b" Stroke="#ef4444" StrokeThickness="1.4" Stretch="Uniform" Margin="3"
-                      Data="M12,1.5 C6.2,1.5 2,5.8 2,11.2 C2,13.9 3.1,16.2 4.8,17.7 L5.5,22.5 L8,22.5 L8,19.2 L9.3,19.2 L9.3,22.5 L11.5,22.5 L11.5,19.2 L12.5,19.2 L12.5,22.5 L14.7,22.5 L14.7,19.2 L16,19.2 L16,22.5 L18.5,22.5 L19.2,17.7 C20.9,16.2 22,13.9 22,11.2 C22,5.8 17.8,1.5 12,1.5 Z"/>
-                <Path Fill="#040404" Stroke="#ef4444" StrokeThickness="0.9" Stretch="Uniform"
-                      Width="28" Height="21" VerticalAlignment="Center" Margin="0,2,0,0"
-                      Data="M5,4 C3.2,4 2,5.3 2,7 C2,8.7 3.2,10 5,10 C6.8,10 8,8.7 8,7 C8,5.3 6.8,4 5,4 Z M15,4 C13.2,4 12,5.3 12,7 C12,8.7 13.2,10 15,10 C16.8,10 18,8.7 18,7 C18,5.3 16.8,4 15,4 Z M10,8.5 L8.2,13 L11.8,13 Z"/>
-                <Path Stroke="#ef4444" StrokeThickness="1.3" Stretch="Uniform"
-                      Width="9" Height="11" VerticalAlignment="Top" Margin="0,6,0,0"
-                      Data="M6,1 L6,11 M2,4.5 L10,4.5"/>
-            </Grid>
+            <Image Source="/Assets/PixelSkull.png" Width="48" Height="56" Stretch="Fill"
+                   RenderOptions.BitmapInterpolationMode="None"/>
         </ControlTemplate>
 
-        <!-- Caveira Grande Sutil para Marca d'Água de Fundo -->
+        <!-- Caveira Pixel Art Grande para Marca d'Água dos Cantos — escala 5x -->
         <ControlTemplate x:Key="GothicSkullWatermark" TargetType="TemplatedControl">
-            <Grid Width="72" Height="78" Opacity="0.45">
-                <Path Fill="#120305" Stroke="#5c1118" StrokeThickness="1.2" Stretch="Uniform"
-                      Data="M12,1.5 C6.2,1.5 2,5.8 2,11.2 C2,13.9 3.1,16.2 4.8,17.7 L5.5,22.5 L8,22.5 L8,19.2 L9.3,19.2 L9.3,22.5 L11.5,22.5 L11.5,19.2 L12.5,19.2 L12.5,22.5 L14.7,22.5 L14.7,19.2 L16,19.2 L16,22.5 L18.5,22.5 L19.2,17.7 C20.9,16.2 22,13.9 22,11.2 C22,5.8 17.8,1.5 12,1.5 Z"/>
-                <Path Fill="#040404" Stroke="#7f1d1d" StrokeThickness="0.8" Stretch="Uniform"
-                      Width="42" Height="32" VerticalAlignment="Center" Margin="0,3,0,0"
-                      Data="M5,4 C3.2,4 2,5.3 2,7 C2,8.7 3.2,10 5,10 C6.8,10 8,8.7 8,7 C8,5.3 6.8,4 5,4 Z M15,4 C13.2,4 12,5.3 12,7 C12,8.7 13.2,10 15,10 C16.8,10 18,8.7 18,7 C18,5.3 16.8,4 15,4 Z M10,8.5 L8.2,13 L11.8,13 Z"/>
-            </Grid>
+            <Image Source="/Assets/PixelSkull.png" Width="60" Height="70" Stretch="Fill" Opacity="0.7"
+                   RenderOptions.BitmapInterpolationMode="None"/>
         </ControlTemplate>
     </Window.Resources>
 
@@ -163,8 +138,6 @@
                 <StackPanel Grid.Row="1" VerticalAlignment="Bottom" HorizontalAlignment="Center"
                             Margin="0,0,0,18" Opacity="0.12" IsHitTestVisible="False" Spacing="6">
                     <TemplatedControl Template="{StaticResource GothicSkullNode}"/>
-                    <Path Fill="#7f1d1d" Width="22" Height="30" Stretch="Uniform" HorizontalAlignment="Center"
-                          Data="M10,0 L14,0 L14,8 L22,8 L22,12 L14,12 L14,28 L10,28 L10,12 L2,12 L2,8 L10,8 Z"/>
                 </StackPanel>
 
                 <!-- Topo da Coluna 1: Nome do Servidor + Botão Convite -->
@@ -764,36 +737,6 @@
 
                         <!-- PEÇA CENTRAL: CRUZ GÓTICA FORMADA POR FILEIRAS DE CAVEIRAS -->
                         <Grid HorizontalAlignment="Center" VerticalAlignment="Center" Width="380" Height="490">
-
-                            <!-- Halo / Rosácea Gótica na Interseção da Cruz -->
-                            <Ellipse Width="190" Height="190" Stroke="#5c1118" StrokeThickness="2"
-                                     HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,68,0,0"/>
-                            <Ellipse Width="158" Height="158" Stroke="#991b1b" StrokeThickness="1" StrokeDashArray="4,3"
-                                     HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,84,0,0"/>
-
-                            <!-- Moldura da Cruz de Catedral por trás das Fileiras de Caveiras -->
-                            <Border Width="62" Height="420" Background="#0c0204" BorderBrush="#5c1118" BorderThickness="1.5"
-                                    CornerRadius="4" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                            <Border Width="310" Height="62" Background="#0c0204" BorderBrush="#5c1118" BorderThickness="1.5"
-                                    CornerRadius="4" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,132,0,0"/>
-
-                            <!-- Pontas de Lança Góticas nas 4 Extremidades da Cruz -->
-                            <!-- Topo -->
-                            <Path Fill="#7f1d1d" Stroke="#dc2626" StrokeThickness="1"
-                                  HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,2,0,0"
-                                  Data="M18,0 L36,26 L24,22 L18,34 L12,22 L0,26 Z"/>
-                            <!-- Base -->
-                            <Path Fill="#7f1d1d" Stroke="#dc2626" StrokeThickness="1"
-                                  HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,2"
-                                  Data="M18,34 L36,8 L24,12 L18,0 L12,12 L0,8 Z"/>
-                            <!-- Esquerda -->
-                            <Path Fill="#7f1d1d" Stroke="#dc2626" StrokeThickness="1"
-                                  HorizontalAlignment="Left" VerticalAlignment="Top" Margin="2,145,0,0"
-                                  Data="M0,18 L26,0 L22,12 L34,18 L22,24 L26,36 Z"/>
-                            <!-- Direita -->
-                            <Path Fill="#7f1d1d" Stroke="#dc2626" StrokeThickness="1"
-                                  HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,145,2,0"
-                                  Data="M34,18 L8,0 L12,12 L0,18 L12,24 L8,36 Z"/>
 
                             <!-- GRADE DE CAVEIRAS EM FILEIRA VERTICAL (7) E HORIZONTAL (5) FORMANDO A CRUZ GÓTICA -->
                             <Grid HorizontalAlignment="Center" VerticalAlignment="Center"
