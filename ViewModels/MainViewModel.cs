@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Avalonia.Media.Imaging;
@@ -14,8 +16,26 @@ using Corvus.Video;
 
 namespace Corvus.ViewModels;
 
+
+
 public partial class MainViewModel : ViewModelBase, IDisposable
 {
+    private readonly SoundEffectsService _sfx = new();
+
+    private static readonly IBrush ActiveChannelBrush = new LinearGradientBrush
+    {
+        StartPoint = new RelativePoint(0, 0.5, RelativeUnit.Relative),
+        EndPoint = new RelativePoint(1, 0.5, RelativeUnit.Relative),
+        GradientStops = new GradientStops
+        {
+            new GradientStop(Color.Parse("#1d1522"), 0.0),
+            new GradientStop(Color.Parse("#521627"), 0.45),
+            new GradientStop(Color.Parse("#9e243b"), 1.0)
+        }
+    };
+
+    private static readonly IBrush InactiveChannelBrush = Brushes.Transparent;
+
     private readonly AudioMonitorService _audioMonitorService = new();
     private readonly StreamAudioService _streamAudioService = new();
     private readonly VoiceChatService _voiceChatService = new();
@@ -72,25 +92,37 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private string _currentServerName = "CORVUS";
 
     [ObservableProperty]
-    private string _onlineMembersHeader = "💀 MEMBROS ONLINE — 0";
+    private string _onlineMembersHeader = "MEMBROS ONLINE — 0";
 
     [ObservableProperty]
     private string _activeTextChannel = "geral";
 
     [ObservableProperty]
-    private string _chatPlaceholderText = "Enviar mensagem em † geral...";
+    private string _chatPlaceholderText = "Enviar mensagem em #geral...";
 
     [ObservableProperty]
-    private string _geralTextChannelBackground = "#24070a";
+    private IBrush _geralTextChannelBackground = ActiveChannelBrush;
 
     [ObservableProperty]
-    private string _geralTextChannelForeground = "#f4f4f5";
+    private string _geralTextChannelForeground = "#ffffff";
 
     [ObservableProperty]
-    private string _musgaTextChannelBackground = "Transparent";
+    private IBrush _musgaTextChannelBackground = InactiveChannelBrush;
 
     [ObservableProperty]
-    private string _musgaTextChannelForeground = "#a1a1aa";
+    private string _musgaTextChannelForeground = "#9e94a8";
+
+    [ObservableProperty]
+    private IBrush _gemiTextChannelBackground = InactiveChannelBrush;
+
+    [ObservableProperty]
+    private string _gemiTextChannelForeground = "#9e94a8";
+
+    [ObservableProperty]
+    private IBrush _mungaTextChannelBackground = InactiveChannelBrush;
+
+    [ObservableProperty]
+    private string _mungaTextChannelForeground = "#9e94a8";
 
     [ObservableProperty]
     private bool _isServerModalOpen;
@@ -145,6 +177,27 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     [ObservableProperty]
     private string _chatInputText = "";
+
+    [ObservableProperty]
+    private bool _showChatAttachmentButton = true;
+
+    [ObservableProperty]
+    private bool _showVoiceNoteButton;
+
+    [ObservableProperty]
+    private bool _showChatSendButton;
+
+    [ObservableProperty]
+    private bool _showChatEmojiButton = true;
+
+    [ObservableProperty]
+    private bool _isChatComposerCompact = true;
+
+    [ObservableProperty]
+    private bool _isChatEmojiPickerOpen;
+
+    [ObservableProperty]
+    private string _chatComposerSettingsStatus = "";
 
     [ObservableProperty]
     private string _chatHeaderTitle = "geral";
@@ -376,6 +429,11 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             ServerConnectionStatus = status;
             if (!_networkClient.IsConnected)
             {
+                if (IsConnectedToServer)
+                {
+                    _sfx.PlayLeaveCall();
+                }
+
                 IsConnectedToServer = false;
                 UserStatusText = "Online";
                 ConnectButtonText = "🔗 Conectar";
@@ -389,6 +447,11 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         ServerAddress = savedSettings.ServerAddress;
         IsNoiseSuppressionEnabled = savedSettings.IsNoiseSuppressionEnabled;
         AudioGain = savedSettings.AudioGain;
+        ShowChatAttachmentButton = savedSettings.ShowChatAttachmentButton;
+        ShowVoiceNoteButton = savedSettings.ShowVoiceNoteButton;
+        ShowChatSendButton = savedSettings.ShowChatSendButton;
+        ShowChatEmojiButton = savedSettings.ShowChatEmojiButton;
+        IsChatComposerCompact = savedSettings.IsChatComposerCompact;
 
         _ = AutoConnectOnStartupAsync();
     }
@@ -455,6 +518,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         ChatMessages.Clear();
         await _networkClient.ConnectAsync(ServerAddress, Username);
         IsConnectedToServer = true;
+        _sfx.PlayJoinCall();
         UserStatusText = "Voz conectada";
         ConnectButtonText = "❌ Desconectar";
         _voiceChatService.IsMuted = IsMuted;
@@ -471,7 +535,12 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             Username = Username.Trim(),
             ServerAddress = ServerAddress.Trim(),
             IsNoiseSuppressionEnabled = IsNoiseSuppressionEnabled,
-            AudioGain = AudioGain
+            AudioGain = AudioGain,
+            ShowChatAttachmentButton = ShowChatAttachmentButton,
+            ShowVoiceNoteButton = ShowVoiceNoteButton,
+            ShowChatSendButton = ShowChatSendButton,
+            ShowChatEmojiButton = ShowChatEmojiButton,
+            IsChatComposerCompact = IsChatComposerCompact
         });
 
         try
@@ -487,6 +556,46 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             IsConnectedToServer = false;
             ServerConnectionStatus = $"Falha ao conectar: {ex.Message}";
         }
+    }
+
+    [RelayCommand]
+    private void SaveChatComposerSettings()
+    {
+        var settings = CorvusSettingsService.Load();
+        settings.ShowChatAttachmentButton = ShowChatAttachmentButton;
+        settings.ShowVoiceNoteButton = ShowVoiceNoteButton;
+        settings.ShowChatSendButton = ShowChatSendButton;
+        settings.ShowChatEmojiButton = ShowChatEmojiButton;
+        settings.IsChatComposerCompact = IsChatComposerCompact;
+        CorvusSettingsService.Save(settings);
+        ChatComposerSettingsStatus = "Preferências da barra de mensagem salvas.";
+    }
+
+    [RelayCommand]
+    private void ToggleChatEmojiPicker()
+    {
+        IsChatEmojiPickerOpen = !IsChatEmojiPickerOpen;
+    }
+
+    [RelayCommand]
+    private void InsertChatEmoji(string? emoji)
+    {
+        if (string.IsNullOrEmpty(emoji))
+        {
+            return;
+        }
+
+        ChatInputText += emoji;
+        IsChatEmojiPickerOpen = false;
+    }
+
+    public Avalonia.Thickness ChatComposerPadding => IsChatComposerCompact
+        ? new Avalonia.Thickness(8, 4)
+        : new Avalonia.Thickness(12, 7);
+
+    partial void OnIsChatComposerCompactChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ChatComposerPadding));
     }
 
     [RelayCommand]
@@ -512,6 +621,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 ServerConnectionStatus = "Conectando...";
                 await _networkClient.ConnectAsync(ServerAddress, Username);
                 IsConnectedToServer = true;
+                _sfx.PlayJoinCall();
                 UserStatusText = "Voz conectada";
                 ConnectButtonText = "❌ Desconectar";
                 _voiceChatService.IsMuted = IsMuted;
@@ -532,29 +642,43 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private void SelectGeralTextChannel()
     {
-        IsFriendsViewVisible = false;
-        ActiveDmTargetUser = null;
-        ActiveTextChannel = "geral";
-        ChatHeaderTitle = "geral";
-        ChatPlaceholderText = "Enviar mensagem em † geral...";
-        GeralTextChannelBackground = "#24070a";
-        GeralTextChannelForeground = "#f4f4f5";
-        MusgaTextChannelBackground = "Transparent";
-        MusgaTextChannelForeground = "#a1a1aa";
+        SelectTextChannel("geral");
     }
 
     [RelayCommand]
     private void SelectMusgaTextChannel()
     {
+        SelectTextChannel("musga");
+    }
+
+    [RelayCommand]
+    private void SelectGemiTextChannel()
+    {
+        SelectTextChannel("gemi");
+    }
+
+    [RelayCommand]
+    private void SelectMungaTextChannel()
+    {
+        SelectTextChannel("munga");
+    }
+
+    private void SelectTextChannel(string channel)
+    {
         IsFriendsViewVisible = false;
         ActiveDmTargetUser = null;
-        ActiveTextChannel = "musga";
-        ChatHeaderTitle = "musga";
-        ChatPlaceholderText = "Enviar mensagem em † musga...";
-        GeralTextChannelBackground = "Transparent";
-        GeralTextChannelForeground = "#a1a1aa";
-        MusgaTextChannelBackground = "#24070a";
-        MusgaTextChannelForeground = "#f4f4f5";
+        ActiveTextChannel = channel;
+        ChatHeaderTitle = channel;
+        ChatPlaceholderText = $"Enviar mensagem em #{channel}...";
+
+        GeralTextChannelBackground = channel == "geral" ? ActiveChannelBrush : InactiveChannelBrush;
+        GeralTextChannelForeground = channel == "geral" ? "#ffffff" : "#9e94a8";
+        MusgaTextChannelBackground = channel == "musga" ? ActiveChannelBrush : InactiveChannelBrush;
+        MusgaTextChannelForeground = channel == "musga" ? "#ffffff" : "#9e94a8";
+        GemiTextChannelBackground = channel == "gemi" ? ActiveChannelBrush : InactiveChannelBrush;
+        GemiTextChannelForeground = channel == "gemi" ? "#ffffff" : "#9e94a8";
+        MungaTextChannelBackground = channel == "munga" ? ActiveChannelBrush : InactiveChannelBrush;
+        MungaTextChannelForeground = channel == "munga" ? "#ffffff" : "#9e94a8";
     }
 
     [RelayCommand]
@@ -593,10 +717,14 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         ActiveDmTargetUser = friend.Username;
         ChatHeaderTitle = $"@{friend.Username}";
         ChatPlaceholderText = $"Conversar com @{friend.Username}";
-        GeralTextChannelBackground = "Transparent";
-        GeralTextChannelForeground = "#a1a1aa";
-        MusgaTextChannelBackground = "Transparent";
-        MusgaTextChannelForeground = "#a1a1aa";
+        GeralTextChannelBackground = InactiveChannelBrush;
+        GeralTextChannelForeground = "#9e94a8";
+        MusgaTextChannelBackground = InactiveChannelBrush;
+        MusgaTextChannelForeground = "#9e94a8";
+        GemiTextChannelBackground = InactiveChannelBrush;
+        GemiTextChannelForeground = "#9e94a8";
+        MungaTextChannelBackground = InactiveChannelBrush;
+        MungaTextChannelForeground = "#9e94a8";
     }
 
     [RelayCommand]
@@ -1048,7 +1176,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             }
         }
 
-        OnlineMembersHeader = $"💀 MEMBROS ONLINE — {AllServerMembers.Count}";
+        OnlineMembersHeader = $"MEMBROS ONLINE — {AllServerMembers.Count}";
         CatacumbaChannelTitle = $"Catacumba Geral ({CatacumbaMembers.Count}/4)";
         CriptaChannelTitle = $"Cripta dos Jogos ({CriptaMembers.Count}/4)";
 
@@ -1058,7 +1186,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         if (activeStreamer is not null && !IsScreenSharing)
         {
             IsSomeoneStreamingInChannel = true;
-            RemoteStreamerLabel = $"🔴 {activeStreamer.Username} está transmitindo a tela ao vivo";
+            RemoteStreamerLabel = $"{activeStreamer.Username} está transmitindo";
             ShowWatchStreamInvite = !IsWatchingRemoteStream;
         }
         else
@@ -1676,12 +1804,14 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
         if (IsMuted)
         {
+            _sfx.PlayMute();
             MicBackground = "#2b090c";
             MicForeground = "#ef4444";
             MicStatusText = "Mutado";
         }
         else
         {
+            _sfx.PlayUnmute();
             MicBackground = "#121214";
             MicForeground = "#e4e4e7";
             MicStatusText = "Ativo";

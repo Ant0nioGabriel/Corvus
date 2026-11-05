@@ -12,6 +12,11 @@ public sealed class CorvusUserSettings
     public string ServerAddress { get; set; } = DefaultCloudServer;
     public bool IsNoiseSuppressionEnabled { get; set; } = true;
     public double AudioGain { get; set; } = 2.0;
+    public bool ShowChatAttachmentButton { get; set; } = true;
+    public bool ShowVoiceNoteButton { get; set; }
+    public bool ShowChatSendButton { get; set; }
+    public bool ShowChatEmojiButton { get; set; } = true;
+    public bool IsChatComposerCompact { get; set; } = true;
 }
 
 public static class CorvusSettingsService
