@@ -46,7 +46,7 @@
     <Grid>
 
         <!-- Layout principal em quatro colunas -->
-        <Grid ColumnDefinitions="56, 184, *, 180">
+        <Grid ColumnDefinitions="56, 184, *, Auto">
 
             <!-- ========================================================================= -->
             <!-- COLUNA 0: BARRA DE SERVIDORES (Preto Obsidiana & Carmesim)                -->
@@ -129,11 +129,12 @@
             <!-- ========================================================================= -->
             <Grid Grid.Column="1" RowDefinitions="44, *, Auto" Background="{StaticResource SidebarBrush}">
 
-                <!-- Topo da Coluna 1: Nome do Servidor + Botão Convite -->
+                <!-- Topo da Coluna 1: Nome do Servidor (no servidor) OU Amigos/MDs (em conversa privada) -->
                 <Border Grid.Row="0" Background="{StaticResource HeaderBrush}"
                     BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="0,0,1,1" Padding="12,0">
                     <Grid ColumnDefinitions="*, Auto" VerticalAlignment="Center">
-                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"
+                                    IsVisible="{Binding IsServerChannelContext}">
                             <TextBlock Text="{Binding CurrentServerName}"
                                        FontFamily="Georgia, serif"
                                        Foreground="#f4f4f5" FontWeight="Bold" FontSize="14"
@@ -141,7 +142,15 @@
                                        TextTrimming="CharacterEllipsis" MaxLines="1"/>
                         </StackPanel>
 
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"
+                                    IsVisible="{Binding IsDirectMessageContext}">
+                            <TextBlock Text="Conversas Diretas"
+                                       Foreground="#f4f4f5" FontWeight="Bold" FontSize="13"
+                                       TextTrimming="CharacterEllipsis" MaxLines="1"/>
+                        </StackPanel>
+
                         <Button Grid.Column="1" Command="{Binding ToggleAddServerPopupCommand}"
+                                IsVisible="{Binding IsServerChannelContext}"
                                 Background="Transparent" Padding="6" CornerRadius="4"
                                 ToolTip.Tip="Criar ou conectar a outro servidor">
                             <Path Fill="{StaticResource AccentBrush}" Width="15" Height="15" Stretch="Uniform"
@@ -155,8 +164,19 @@
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
                         <StackPanel Margin="10,14" Spacing="6">
 
-                            <!-- MODO 1: MENSAGENS DIRETAS -->
-                            <StackPanel IsVisible="{Binding IsFriendsViewVisible}" Spacing="6">
+                            <!-- MODO 1: MENSAGENS DIRETAS (Permanece visível mesmo dentro do chat do amigo) -->
+                            <StackPanel IsVisible="{Binding IsDirectMessageContext}" Spacing="6">
+                                <Button Command="{Binding OpenFriendsViewCommand}"
+                                        Background="#211824" BorderBrush="#3a2740" BorderThickness="1"
+                                        Padding="10,7" CornerRadius="5" Margin="0,0,0,4"
+                                        HorizontalAlignment="Stretch">
+                                    <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
+                                        <Path Fill="#d4d4d8" Width="16" Height="16" Stretch="Uniform"
+                                              Data="M16,11 C17.66,11 18.99,9.66 18.99,8 C18.99,6.34 17.66,5 16,5 C14.34,5 13,6.34 13,8 C13,9.66 14.34,11 16,11 Z M8,11 C9.66,11 10.99,9.66 10.99,8 C10.99,6.34 9.66,5 8,5 C6.34,5 5,6.34 5,8 C5,9.66 6.34,11 8,11 Z M8,13 C5.67,13 1,14.17 1,16.5 L1,19 L15,19 L15,16.5 C15,14.17 10.33,13 8,13 Z M16,13 C15.71,13 15.38,13.02 15.03,13.05 C16.19,13.89 17,15.02 17,16.5 L17,19 L23,19 L23,16.5 C23,14.17 18.33,13 16,13 Z"/>
+                                        <TextBlock Text="Amigos" Foreground="#f4f4f5" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Button>
+
                                 <TextBlock Text="MENSAGENS DIRETAS"
                                            Foreground="{StaticResource AccentBrush}" FontWeight="Bold" FontSize="11"
                                            LetterSpacing="0.8" Margin="6,2,4,4"/>
@@ -176,7 +196,7 @@
                                                     HorizontalAlignment="Stretch">
                                                 <Grid ColumnDefinitions="Auto, *">
                                                     <Grid Grid.Column="0" Width="32" Height="32" Margin="0,0,10,0">
-                                                        <Border Width="30" Height="30" CornerRadius="4" ClipToBounds="True" Background="#18181b">
+                                                        <Border Width="30" Height="30" CornerRadius="15" ClipToBounds="True" Background="#18181b">
                                                             <Image Source="/Assets/CorvusIcon.png" Stretch="UniformToFill"/>
                                                         </Border>
                                                         <Border Width="10" Height="10" CornerRadius="5"
@@ -196,7 +216,7 @@
                             </StackPanel>
 
                             <!-- MODO 2: CANAIS DE TEXTO E VOZ -->
-                            <StackPanel IsVisible="{Binding !IsFriendsViewVisible}" Spacing="5">
+                            <StackPanel IsVisible="{Binding IsServerChannelContext}" Spacing="5">
 
                                 <!-- SEÇÃO: Canais de Texto -->
                                 <Grid ColumnDefinitions="*, Auto" Margin="6,2,4,2">
@@ -572,7 +592,7 @@
                                 </Border>
 
                                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
-                                    <TextBlock Text="Voz Conectada" Foreground="#4ade80" FontWeight="SemiBold" FontSize="12"/>
+                                    <TextBlock Text="{Binding UserStatusText}" Foreground="#4ade80" FontWeight="SemiBold" FontSize="12"/>
                                     <TextBlock Text="{Binding CurrentVoiceChannel}" Foreground="#a1a1aa" FontSize="11"
                                                TextTrimming="CharacterEllipsis" MaxLines="1"/>
                                 </StackPanel>
@@ -586,7 +606,7 @@
                                           Data="M3,9 L5,9 L5,15 L3,15 Z M7,5 L9,5 L9,19 L7,19 Z M11,8 L13,8 L13,16 L11,16 Z M15,4 L17,4 L17,20 L15,20 Z M19,9 L21,9 L21,15 L19,15 Z"/>
                                 </Button>
 
-                                <Button Grid.Column="3" Command="{Binding ToggleServerConnectionCommand}"
+                                <Button Grid.Column="3" Command="{Binding LeaveVoiceCallCommand}"
                                         Background="Transparent" Width="30" Height="30" Padding="0" CornerRadius="4"
                                         ToolTip.Tip="Desconectar da chamada">
                                     <Path Fill="{StaticResource AccentBrush}" Width="18" Height="14" Stretch="Uniform"
@@ -688,32 +708,132 @@
             <!-- ========================================================================= -->
             <Grid Grid.Column="2" RowDefinitions="44, *, Auto" Background="{StaticResource CanvasBrush}">
 
-                <!-- 1. CABEÇALHO DO CANAL (# geral + Status Nuvem + Busca) -->
+                <!-- 1. CABEÇALHO DO CANAL OU CONVERSA DIRETA (Sem exibir o endereço do servidor) -->
                 <Border Grid.Row="0" Background="{StaticResource HeaderBrush}"
                     BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="0,0,0,1" Padding="14,0">
-                    <Grid ColumnDefinitions="Auto, *, Auto">
+                    <Grid ColumnDefinitions="*, Auto">
+
+                        <!-- ESQUERDA DO CABEÇALHO -->
                         <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                            <TextBlock Text="#" Foreground="#a1a1aa" FontSize="22" FontWeight="Bold" VerticalAlignment="Center"/>
-                            <TextBlock Text="{Binding ChatHeaderTitle}"
-                                       Foreground="#f4f4f5" FontSize="16" FontWeight="Bold" VerticalAlignment="Center"/>
-                            <Border Background="#261b2a" BorderBrush="#432b42" BorderThickness="1"
-                                    CornerRadius="4" Padding="8,2" Margin="6,0,0,0" VerticalAlignment="Center">
-                                <TextBlock Text="{Binding ServerConnectionStatus}" Foreground="#f0a7b2" FontSize="11"
-                                           TextTrimming="CharacterEllipsis" MaxWidth="190"/>
-                            </Border>
+
+                            <!-- A) MODO CANAL DO SERVIDOR: # nome-do-canal  •  tópico -->
+                            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"
+                                        IsVisible="{Binding IsServerChannelContext}">
+                                <TextBlock Text="#" Foreground="#949ba4" FontSize="20" FontWeight="Bold" VerticalAlignment="Center"/>
+                                <TextBlock Text="{Binding ChatHeaderTitle}"
+                                           Foreground="#f4f4f5" FontSize="15" FontWeight="Bold" VerticalAlignment="Center"/>
+                                <TextBlock Text="•" Foreground="#52525b" FontSize="14" Margin="4,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="{Binding ChannelTopicText}"
+                                           Foreground="#949ba4" FontSize="12" VerticalAlignment="Center"
+                                           TextTrimming="CharacterEllipsis" MaxLines="1"/>
+                            </StackPanel>
+
+                            <!-- B) MODO CONVERSA DIRETA (AMIGO): Avatar + Nome + Em voz -->
+                            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center"
+                                        IsVisible="{Binding IsDirectMessageActive}">
+                                <Grid Width="26" Height="26" VerticalAlignment="Center">
+                                    <Border Width="24" Height="24" CornerRadius="12" ClipToBounds="True" Background="#18181b">
+                                        <Image Source="/Assets/CorvusIcon.png" Stretch="UniformToFill"/>
+                                    </Border>
+                                    <Border Width="9" Height="9" CornerRadius="5"
+                                            Background="#23a55a" BorderBrush="#211724" BorderThickness="1.8"
+                                            HorizontalAlignment="Right" VerticalAlignment="Bottom"/>
+                                </Grid>
+
+                                <TextBlock Text="{Binding ActiveDmTargetUser}"
+                                           Foreground="#f4f4f5" FontSize="15" FontWeight="Bold" VerticalAlignment="Center"/>
+
+                                <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center"
+                                            Margin="4,0,0,0" IsVisible="{Binding IsDirectCallStageVisible}">
+                                    <Path Fill="#4ade80" Width="14" Height="14" Stretch="Uniform" VerticalAlignment="Center"
+                                          Data="M3,9 L3,15 L7,15 L12,20 L12,4 L7,9 L3,9 Z M16.5,12 C16.5,10.23 15.48,8.71 14,7.97 L14,16.02 C15.48,15.29 16.5,13.77 16.5,12 Z M14,3.23 L14,5.29 C16.89,6.15 19,8.83 19,12 C19,15.17 16.89,17.85 14,18.71 L14,20.77 C18.01,19.86 21,16.28 21,12 C21,7.72 18.01,4.14 14,3.23 Z"/>
+                                    <TextBlock Text="Em voz" Foreground="#d4d4d8" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </StackPanel>
+
+                            <!-- C) MODO CENTRAL DE AMIGOS -->
+                            <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center"
+                                        IsVisible="{Binding IsFriendsViewVisible}">
+                                <Path Fill="#949ba4" Width="18" Height="18" Stretch="Uniform" VerticalAlignment="Center"
+                                      Data="M16,11 C17.66,11 18.99,9.66 18.99,8 C18.99,6.34 17.66,5 16,5 C14.34,5 13,6.34 13,8 C13,9.66 14.34,11 16,11 Z M8,11 C9.66,11 10.99,9.66 10.99,8 C10.99,6.34 9.66,5 8,5 C6.34,5 5,6.34 5,8 C5,9.66 6.34,11 8,11 Z M8,13 C5.67,13 1,14.17 1,16.5 L1,19 L15,19 L15,16.5 C15,14.17 10.33,13 8,13 Z M16,13 C15.71,13 15.38,13.02 15.03,13.05 C16.19,13.89 17,15.02 17,16.5 L17,19 L23,19 L23,16.5 C23,14.17 18.33,13 16,13 Z"/>
+                                <TextBlock Text="Amigos" Foreground="#f4f4f5" FontSize="15" FontWeight="Bold" VerticalAlignment="Center"/>
+                            </StackPanel>
                         </StackPanel>
 
-                        <!-- Barra de Busca -->
-                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-                            <Border Background="#211b25" BorderBrush="#453847" BorderThickness="1"
-                                    CornerRadius="4" Padding="10,5" Width="210" VerticalAlignment="Center">
+                        <!-- DIREITA DO CABEÇALHO: Ícones de Ação + Barra de Busca -->
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+
+                            <!-- Ícones do Modo Conversa Direta (Ligar, Vídeo, Fixados, Adicionar Amigo) -->
+                            <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center"
+                                        IsVisible="{Binding IsDirectMessageActive}" Margin="0,0,4,0">
+                                <Button Command="{Binding StartDirectCallCommand}"
+                                        IsVisible="{Binding !IsDirectCallStageVisible}"
+                                        Background="Transparent" Padding="7,5" CornerRadius="4"
+                                        ToolTip.Tip="Iniciar chamada de voz">
+                                    <Path Fill="#b5bac1" Width="17" Height="17" Stretch="Uniform"
+                                          Data="M20.01,15.38 C18.78,15.38 17.59,15.18 16.48,14.82 C16.13,14.7 15.74,14.79 15.47,15.06 L13.9,17.03 C11.07,15.68 8.42,13.13 7.01,10.2 L8.96,8.54 C9.23,8.26 9.31,7.87 9.2,7.52 C8.83,6.41 8.64,5.22 8.64,3.99 C8.64,3.45 8.19,3 7.65,3 L4.19,3 C3.65,3 3,3.24 3,3.99 C3,13.28 10.73,21 20.01,21 C20.72,21 21,20.37 21,19.82 L21,16.37 C21,15.83 20.55,15.38 20.01,15.38 Z"/>
+                                </Button>
+
+                                <Button Command="{Binding ToggleCameraCommand}"
+                                        IsVisible="{Binding !IsDirectCallStageVisible}"
+                                        Background="Transparent" Padding="7,5" CornerRadius="4"
+                                        ToolTip.Tip="Iniciar chamada de vídeo">
+                                    <Path Fill="#b5bac1" Width="17" Height="17" Stretch="Uniform"
+                                          Data="M17,10.5 L17,7 C17,6.45 16.55,6 16,6 L4,6 C3.45,6 3,6.45 3,7 L3,17 C3,17.55 3.45,18 4,18 L16,18 C16.55,18 17,17.55 17,17 L17,13.5 L21,17.5 L21,6.5 L17,10.5 Z"/>
+                                </Button>
+
+                                <Button Background="Transparent" Padding="7,5" CornerRadius="4"
+                                        ToolTip.Tip="Mensagens fixadas">
+                                    <Path Fill="#b5bac1" Width="16" Height="16" Stretch="Uniform"
+                                          Data="M16,9 L16,4 L17,4 C17.55,4 18,3.55 18,3 C18,2.45 17.55,2 17,2 L7,2 C6.45,2 6,2.45 6,3 C6,3.55 6.45,4 7,4 L8,4 L8,9 C8,10.66 6.66,12 5,12 L5,14 L10.97,14 L10.97,21 L11.97,22 L12.97,21 L12.97,14 L19,14 L19,12 C17.34,12 16,10.66 16,9 Z"/>
+                                </Button>
+
+                                <Button Command="{Binding OpenFriendsViewCommand}"
+                                        Background="Transparent" Padding="7,5" CornerRadius="4"
+                                        ToolTip.Tip="Adicionar amigos à conversa">
+                                    <Path Fill="#b5bac1" Width="17" Height="17" Stretch="Uniform"
+                                          Data="M15,12 C17.21,12 19,10.21 19,8 C19,5.79 17.21,4 15,4 C12.79,4 11,5.79 11,8 C11,10.21 12.79,12 15,12 Z M6,10 L6,7 L4,7 L4,10 L1,10 L1,12 L4,12 L4,15 L6,15 L6,12 L9,12 L9,10 L6,10 Z M15,14 C12.33,14 7,15.34 7,18 L7,20 L23,20 L23,18 C23,15.34 17.67,14 15,14 Z"/>
+                                </Button>
+                            </StackPanel>
+
+                            <!-- Ícones do Modo Canal do Servidor (Tópicos, Notificações, Fixados, Lista de Membros) -->
+                            <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center"
+                                        IsVisible="{Binding IsServerChannelContext}" Margin="0,0,4,0">
+                                <Button Background="Transparent" Padding="7,5" CornerRadius="4"
+                                        ToolTip.Tip="Tópicos">
+                                    <TextBlock Text="#" Foreground="#b5bac1" FontWeight="Bold" FontSize="16"/>
+                                </Button>
+
+                                <Button Background="Transparent" Padding="7,5" CornerRadius="4"
+                                        ToolTip.Tip="Configurações de notificação">
+                                    <Path Fill="#b5bac1" Width="16" Height="16" Stretch="Uniform"
+                                          Data="M12,22 C13.1,22 14,21.1 14,20 L10,20 C10,21.1 10.9,22 12,22 Z M18,16 L18,11 C18,7.93 16.37,5.36 13.5,4.68 L13.5,4 C13.5,3.17 12.83,2.5 12,2.5 C11.17,2.5 10.5,3.17 10.5,4 L10.5,4.68 C7.64,5.36 6,7.92 6,11 L6,16 L4,18 L4,19 L20,19 L20,18 L18,16 Z"/>
+                                </Button>
+
+                                <Button Background="Transparent" Padding="7,5" CornerRadius="4"
+                                        ToolTip.Tip="Mensagens fixadas">
+                                    <Path Fill="#b5bac1" Width="16" Height="16" Stretch="Uniform"
+                                          Data="M16,9 L16,4 L17,4 C17.55,4 18,3.55 18,3 C18,2.45 17.55,2 17,2 L7,2 C6.45,2 6,2.45 6,3 C6,3.55 6.45,4 7,4 L8,4 L8,9 C8,10.66 6.66,12 5,12 L5,14 L10.97,14 L10.97,21 L11.97,22 L12.97,21 L12.97,14 L19,14 L19,12 C17.34,12 16,10.66 16,9 Z"/>
+                                </Button>
+
+                                <Button Command="{Binding ToggleMembersSidebarCommand}"
+                                        Background="Transparent" Padding="7,5" CornerRadius="4"
+                                        ToolTip.Tip="Mostrar/Ocultar lista de membros">
+                                    <Path Fill="#b5bac1" Width="17" Height="17" Stretch="Uniform"
+                                          Data="M16,11 C17.66,11 18.99,9.66 18.99,8 C18.99,6.34 17.66,5 16,5 C14.34,5 13,6.34 13,8 C13,9.66 14.34,11 16,11 Z M8,11 C9.66,11 10.99,9.66 10.99,8 C10.99,6.34 9.66,5 8,5 C6.34,5 5,6.34 5,8 C5,9.66 6.34,11 8,11 Z M8,13 C5.67,13 1,14.17 1,16.5 L1,19 L15,19 L15,16.5 C15,14.17 10.33,13 8,13 Z M16,13 C15.71,13 15.38,13.02 15.03,13.05 C16.19,13.89 17,15.02 17,16.5 L17,19 L23,19 L23,16.5 C23,14.17 18.33,13 16,13 Z"/>
+                                </Button>
+                            </StackPanel>
+
+                            <!-- Barra de Busca -->
+                            <Border Background="#161119" BorderBrush="#38253a" BorderThickness="1"
+                                    CornerRadius="8" Padding="10,5" Width="196" VerticalAlignment="Center">
                                 <Grid ColumnDefinitions="*, Auto">
                                     <TextBox Grid.Column="0" Text="{Binding SearchQuery, Mode=TwoWay}"
-                                             PlaceholderText="Buscar mensagens..."
+                                             PlaceholderText="{Binding SearchPlaceholderText}"
                                              Background="Transparent" BorderThickness="0"
                                              Foreground="#f4f4f5" FontSize="12" Padding="0"
                                              VerticalContentAlignment="Center"/>
-                                    <Path Grid.Column="1" Fill="{StaticResource AccentBrush}" Width="14" Height="14" Stretch="Uniform"
+                                    <Path Grid.Column="1" Fill="#949ba4" Width="14" Height="14" Stretch="Uniform"
                                           VerticalAlignment="Center" Margin="6,0,0,0"
                                           Data="M15.5,14 L14.71,14 L14.43,13.73 C15.41,12.59 16,11.11 16,9.5 C16,5.91 13.09,3 9.5,3 C5.91,3 3,5.91 3,9.5 C3,13.09 5.91,16 9.5,16 C11.11,16 12.59,15.41 13.73,14.43 L14,14.71 L14,15.5 L19,20.49 L20.49,19 L15.5,14 Z M9.5,14 C7.01,14 5,11.99 5,9.5 C5,7.01 7.01,5 9.5,5 C11.99,5 14,7.01 14,9.5 C14,11.99 11.99,14 9.5,14 Z"/>
                                 </Grid>
@@ -729,8 +849,113 @@
                     <!-- ================================================================= -->
                     <Grid RowDefinitions="Auto, *">
 
-                        <!-- 2A. Banner de Transmissão + Câmera + Seletor/Player de Tela + Painel de Amigos -->
-                        <StackPanel Grid.Row="0" Spacing="10" Margin="16,10,16,0">
+                        <!-- 2A. Palco de Ligação Direta + Banner de Transmissão + Câmera + Painel de Amigos -->
+                        <StackPanel Grid.Row="0" Spacing="10">
+
+                            <!-- PALCO DE LIGAÇÃO DIRETA (Estilo Imagem de Referência: 2 Avatares Redondos + Barra de Controle em Pílulas) -->
+                            <Border IsVisible="{Binding IsDirectCallStageVisible}"
+                                    Background="#050507" BorderBrush="#1f1924" BorderThickness="0,0,0,1"
+                                    Padding="0,28,0,22" HorizontalAlignment="Stretch">
+                                <StackPanel Spacing="22" HorizontalAlignment="Center">
+                                    <!-- Dois Avatares Circulares Lado a Lado -->
+                                    <StackPanel Orientation="Horizontal" Spacing="16" HorizontalAlignment="Center">
+                                        <!-- Avatar do Amigo (Esquerda) -->
+                                        <Border Width="84" Height="84" CornerRadius="42" ClipToBounds="True"
+                                                Background="#18181b" BorderBrush="#2b2d31" BorderThickness="2"
+                                                ToolTip.Tip="{Binding DirectCallPeerName}">
+                                            <Image Source="/Assets/CorvusIcon.png" Stretch="UniformToFill"/>
+                                        </Border>
+
+                                        <!-- Avatar do Usuário Local (Direita) -->
+                                        <Border Width="84" Height="84" CornerRadius="42" ClipToBounds="True"
+                                                Background="#ffffff" BorderBrush="#f4f4f5" BorderThickness="2.5"
+                                                ToolTip.Tip="{Binding Username}">
+                                            <Image Source="/Assets/CorvusIcon.png" Stretch="UniformToFill"/>
+                                        </Border>
+                                    </StackPanel>
+
+                                    <!-- Aviso sutil quando está recebendo chamada -->
+                                    <TextBlock Text="{Binding DirectCallStatusText}"
+                                               IsVisible="{Binding IsIncomingDirectCall}"
+                                               Foreground="#a1a1aa" FontSize="12" FontWeight="SemiBold"
+                                               HorizontalAlignment="Center"/>
+
+                                    <!-- Barra de Controles em 3 Pílulas (Microfone/Câmera | Tela/Som/Mais | Desligar/Atender) -->
+                                    <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center">
+
+                                        <!-- Pílula 1: Microfone + Seta + Câmera -->
+                                        <Border Background="#1e1f22" BorderBrush="#2b2d31" BorderThickness="1"
+                                                CornerRadius="10" Padding="4" Height="42">
+                                            <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                                                <Button Command="{Binding ToggleMicrophoneCommand}"
+                                                        Background="Transparent" Padding="8,4" CornerRadius="6"
+                                                        ToolTip.Tip="{Binding MicStatusText}">
+                                                    <Path Fill="{Binding MicForeground}" Width="16" Height="16" Stretch="Uniform"
+                                                          Data="M12,14 C13.66,14 15,12.66 15,11 L15,5 C15,3.34 13.66,2 12,2 C10.34,2 9,3.34 9,5 L9,11 C9,12.66 10.34,14 12,14 Z M17,11 C17,13.76 14.76,16 12,16 C9.24,16 7,13.76 7,11 L5,11 C5,14.53 7.61,17.43 11,17.92 L11,21 L13,21 L13,17.92 C16.39,17.43 19,14.53 19,11 L17,11 Z"/>
+                                                </Button>
+                                                <Button Command="{Binding ToggleAudioSettingsCommand}"
+                                                        Background="Transparent" Padding="4,4" CornerRadius="4"
+                                                        ToolTip.Tip="Opções de entrada de áudio">
+                                                    <TextBlock Text="⌄" Foreground="#b5bac1" FontSize="12" FontWeight="Bold" Margin="0,-3,0,0"/>
+                                                </Button>
+                                                <Button Command="{Binding ToggleCameraCommand}"
+                                                        Background="Transparent" Padding="8,4" CornerRadius="6"
+                                                        ToolTip.Tip="Ligar/Desligar Câmera">
+                                                    <Path Fill="#e4e4e7" Width="16" Height="16" Stretch="Uniform"
+                                                          Data="M17,10.5 L17,7 C17,6.45 16.55,6 16,6 L4,6 C3.45,6 3,6.45 3,7 L3,17 C3,17.55 3.45,18 4,18 L16,18 C16.55,18 17,17.55 17,17 L17,13.5 L21,17.5 L21,6.5 L17,10.5 Z"/>
+                                                </Button>
+                                            </StackPanel>
+                                        </Border>
+
+                                        <!-- Pílula 2: Compartilhar Tela + Supressão/Áudio + Mais Opções -->
+                                        <Border Background="#1e1f22" BorderBrush="#2b2d31" BorderThickness="1"
+                                                CornerRadius="10" Padding="4" Height="42">
+                                            <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                                <Button Command="{Binding OpenOrStopScreenShareCommand}"
+                                                        Background="Transparent" Padding="8,4" CornerRadius="6"
+                                                        ToolTip.Tip="Compartilhar sua tela">
+                                                    <Path Fill="#e4e4e7" Width="16" Height="16" Stretch="Uniform"
+                                                          Data="M20,18 C21.1,18 22,17.1 22,16 L22,6 C22,4.89 21.1,4 20,4 L4,4 C2.89,4 2,4.89 2,6 L2,16 C2,17.1 2.89,18 4,18 L0,18 L0,20 L24,20 L24,18 L20,18 Z M4,6 L20,6 L20,16 L4,16 L4,6 Z"/>
+                                                </Button>
+                                                <Button Command="{Binding ToggleDeafenCommand}"
+                                                        Background="Transparent" Padding="8,4" CornerRadius="6"
+                                                        ToolTip.Tip="Silenciar áudio / Supressão">
+                                                    <Path Fill="{Binding DeafenForeground}" Width="16" Height="16" Stretch="Uniform"
+                                                          Data="M12,1 C7.03,1 3,5.03 3,10 L3,17 C3,18.66 4.34,20 6,20 L9,20 L9,12 L5,12 L5,10 C5,6.13 8.13,3 12,3 C15.87,3 19,6.13 19,10 L19,12 L15,12 L15,20 L18,20 C19.66,20 21,18.66 21,17 L21,10 C21,5.03 16.97,1 12,1 Z"/>
+                                                </Button>
+                                                <Button Command="{Binding ToggleAudioSettingsCommand}"
+                                                        Background="Transparent" Padding="8,4" CornerRadius="6"
+                                                        ToolTip.Tip="Mais configurações">
+                                                    <TextBlock Text="⋯" Foreground="#e4e4e7" FontSize="15" FontWeight="Bold" VerticalAlignment="Center"/>
+                                                </Button>
+                                            </StackPanel>
+                                        </Border>
+
+                                        <!-- Botão Verde de Atender (Exibido apenas quando recebendo ligação) -->
+                                        <Button Command="{Binding AcceptDirectCallCommand}"
+                                                IsVisible="{Binding IsIncomingDirectCall}"
+                                                Background="#23a55a" BorderBrush="#4ade80" BorderThickness="1"
+                                                CornerRadius="10" Width="54" Height="42" Padding="0"
+                                                ToolTip.Tip="Atender chamada">
+                                            <Path Fill="#ffffff" Width="18" Height="18" Stretch="Uniform"
+                                                  HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                  Data="M20.01,15.38 C18.78,15.38 17.59,15.18 16.48,14.82 C16.13,14.7 15.74,14.79 15.47,15.06 L13.9,17.03 C11.07,15.68 8.42,13.13 7.01,10.2 L8.96,8.54 C9.23,8.26 9.31,7.87 9.2,7.52 C8.83,6.41 8.64,5.22 8.64,3.99 C8.64,3.45 8.19,3 7.65,3 L4.19,3 C3.65,3 3,3.24 3,3.99 C3,13.28 10.73,21 20.01,21 C20.72,21 21,20.37 21,19.82 L21,16.37 C21,15.83 20.55,15.38 20.01,15.38 Z"/>
+                                        </Button>
+
+                                        <!-- Pílula 3: Botão Vermelho de Desligar / Cancelar Chamada -->
+                                        <Button Command="{Binding CancelDirectCallCommand}"
+                                                Background="#da373c" BorderBrush="#ef4444" BorderThickness="1"
+                                                CornerRadius="10" Width="54" Height="42" Padding="0"
+                                                ToolTip.Tip="Desconectar / Encerrar chamada">
+                                            <Path Fill="#ffffff" Width="19" Height="19" Stretch="Uniform"
+                                                  HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                  Data="M12,9 C10.4,9 8.85,9.25 7.4,9.72 L7.4,12.82 C7.4,13.21 7.17,13.56 6.84,13.72 C5.86,14.21 4.97,14.84 4.17,15.57 C3.95,15.76 3.66,15.86 3.36,15.86 C3.06,15.86 2.77,15.75 2.55,15.53 L0.29,13.27 C0.1,13.08 0,12.83 0,12.56 C0,12.28 0.11,12.02 0.3,11.83 C3.34,8.78 7.46,7 12,7 C16.54,7 20.66,8.78 23.7,11.83 C23.89,12.02 24,12.28 24,12.56 C24,12.83 23.9,13.08 23.71,13.27 L21.45,15.53 C21.23,15.75 20.94,15.86 20.64,15.86 C20.34,15.86 20.05,15.76 19.83,15.57 C19.03,14.84 18.14,14.21 17.16,13.72 C16.83,13.56 16.6,13.21 16.6,12.82 L16.6,9.72 C15.15,9.25 13.6,9 12,9 Z"/>
+                                        </Button>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <StackPanel Spacing="10" Margin="16,10,16,0">
 
                             <!-- Painel de Amigos e Mensagens Diretas -->
                             <Border IsVisible="{Binding IsFriendsViewVisible}"
@@ -982,16 +1207,28 @@
 
                                     <!-- Prévia Local do Transmissor -->
                                     <StackPanel IsVisible="{Binding IsScreenSharing}" Spacing="8">
-                                        <Grid ColumnDefinitions="*, Auto, Auto">
+                                        <Grid ColumnDefinitions="*, Auto, Auto, Auto, Auto">
                                             <TextBlock Grid.Column="0" Text="{Binding ScreenShareStatusText}"
                                                        Foreground="#e4e4e7" FontSize="12" VerticalAlignment="Center"
                                                        TextTrimming="CharacterEllipsis" MaxLines="1" Margin="0,0,10,0"/>
-                                            <Button Grid.Column="1" Content="🔄 Trocar janela/tela"
+                                            <Button Grid.Column="1" Content="⛶ Tela cheia"
+                                                    Command="{Binding ToggleStreamFullscreenCommand}"
+                                                    Background="#141418" BorderBrush="#3a2740" BorderThickness="1"
+                                                    Foreground="#f4f4f5" FontSize="11" FontWeight="SemiBold"
+                                                    Padding="10,5" Margin="0,0,6,0"
+                                                    ToolTip.Tip="Expandir prévia da transmissão para Tela Cheia"/>
+                                            <Button Grid.Column="2" Content="⧉ Tela flutuante"
+                                                    Command="{Binding ToggleStreamFloatingCommand}"
+                                                    Background="#141418" BorderBrush="#3a2740" BorderThickness="1"
+                                                    Foreground="#f4f4f5" FontSize="11" FontWeight="SemiBold"
+                                                    Padding="10,5" Margin="0,0,6,0"
+                                                    ToolTip.Tip="Destacar transmissão em janela flutuante (Picture-in-Picture)"/>
+                                            <Button Grid.Column="3" Content="🔄 Trocar janela/tela"
                                                     Command="{Binding ChangeCaptureSourceCommand}"
                                                     Background="#141418" BorderBrush="#3a2740" BorderThickness="1"
-                                                    Foreground="#f4f4f5"
-                                                    Padding="10,5" Margin="0,0,8,0"/>
-                                            <Button Grid.Column="2" Content="{Binding ScreenShareButtonText}"
+                                                    Foreground="#f4f4f5" FontSize="11"
+                                                    Padding="10,5" Margin="0,0,6,0"/>
+                                            <Button Grid.Column="4" Content="{Binding ScreenShareButtonText}"
                                                     Command="{Binding ToggleScreenShareCommand}"
                                                     Background="#3a2740" Foreground="{StaticResource AccentBrush}"
                                                     BorderBrush="{StaticResource AccentBrush}" BorderThickness="1"
@@ -1018,9 +1255,9 @@
                             <!-- Player de Quem Está Assistindo à Transmissão -->
                             <Border IsVisible="{Binding IsWatchingRemoteStream}"
                                     Background="#17121b" BorderBrush="#38253a" BorderThickness="1"
-                                    CornerRadius="6" Padding="6" HorizontalAlignment="Stretch" MaxWidth="680">
+                                    CornerRadius="6" Padding="6" HorizontalAlignment="Stretch" MaxWidth="740">
                                 <StackPanel Spacing="6">
-                                    <Grid ColumnDefinitions="Auto, *, Auto, Auto, Auto">
+                                    <Grid ColumnDefinitions="Auto, *, Auto, Auto, Auto, Auto, Auto">
                                         <Border Grid.Column="0" Background="{StaticResource AccentDeepBrush}" CornerRadius="4"
                                                 Padding="8,4" Margin="0,0,8,0" VerticalAlignment="Center">
                                             <TextBlock Text="● AO VIVO" Foreground="#ffffff" FontSize="10" FontWeight="Bold"/>
@@ -1028,14 +1265,26 @@
                                         <TextBlock Grid.Column="1" Text="{Binding RemoteStreamerLabel}"
                                                    Foreground="#f4f4f5" FontWeight="SemiBold" FontSize="12"
                                                    VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                                        <Button Grid.Column="2" Content="{Binding RemoteStreamMuteButtonText}"
+                                        <Button Grid.Column="2" Content="⛶ Tela cheia"
+                                                Command="{Binding ToggleStreamFullscreenCommand}"
+                                                Background="#141418" Foreground="#f4f4f5"
+                                                BorderBrush="#3a2740" BorderThickness="1"
+                                                FontSize="11" FontWeight="SemiBold" Padding="9,5" Margin="4,0"
+                                                ToolTip.Tip="Expandir transmissão para Tela Cheia"/>
+                                        <Button Grid.Column="3" Content="⧉ Tela flutuante"
+                                                Command="{Binding ToggleStreamFloatingCommand}"
+                                                Background="#141418" Foreground="#f4f4f5"
+                                                BorderBrush="#3a2740" BorderThickness="1"
+                                                FontSize="11" FontWeight="SemiBold" Padding="9,5" Margin="0,0,4,0"
+                                                ToolTip.Tip="Abrir transmissão em janela flutuante sempre no topo"/>
+                                        <Button Grid.Column="4" Content="{Binding RemoteStreamMuteButtonText}"
                                                 Command="{Binding ToggleRemoteStreamMuteCommand}"
                                                 Background="{Binding RemoteStreamMuteBackground}" Foreground="#f4f4f5"
                                                 BorderBrush="#3a2740" BorderThickness="1"
-                                                Padding="10,5" Margin="8,0"/>
-                                        <Slider Grid.Column="3" Value="{Binding RemoteStreamVolumePercent, Mode=TwoWay}"
-                                                Minimum="0" Maximum="200" Width="90" VerticalAlignment="Center" Margin="4,0,8,0"/>
-                                        <Button Grid.Column="4" Content="Parar de assistir"
+                                                Padding="10,5" Margin="4,0"/>
+                                        <Slider Grid.Column="5" Value="{Binding RemoteStreamVolumePercent, Mode=TwoWay}"
+                                                Minimum="0" Maximum="200" Width="80" VerticalAlignment="Center" Margin="4,0,8,0"/>
+                                        <Button Grid.Column="6" Content="Parar de assistir"
                                                 Command="{Binding StopWatchingRemoteStreamCommand}"
                                                 Background="{StaticResource AccentDeepBrush}" Foreground="#ffffff"
                                                 BorderBrush="{StaticResource AccentBrush}" BorderThickness="1"
@@ -1051,20 +1300,22 @@
                                     </Border>
                                 </StackPanel>
                             </Border>
+                            </StackPanel>
                         </StackPanel>
 
                         <!-- 2B. Feed de mensagens -->
-                        <ScrollViewer Grid.Row="1" Background="Transparent" VerticalScrollBarVisibility="Auto" Padding="20,16">
+                        <ScrollViewer Grid.Row="1" Background="Transparent" VerticalScrollBarVisibility="Auto" Padding="20,16"
+                                      IsVisible="{Binding !IsFriendsViewVisible}">
                             <StackPanel Spacing="14" VerticalAlignment="Bottom">
 
-                                <!-- Boas-vindas ao canal -->
+                                <!-- Boas-vindas ao canal ou conversa direta -->
                                 <Border Background="Transparent" BorderBrush="#38253a" BorderThickness="0,0,0,1"
                                         Padding="4,6,4,12" Margin="0,4,0,2">
                                     <StackPanel Spacing="4">
-                                        <TextBlock Text="{Binding ChatHeaderTitle, StringFormat='Bem-vindo(a) a #{0}'}"
+                                        <TextBlock Text="{Binding ChatWelcomeTitle}"
                                                    FontFamily="Georgia, serif"
                                                    Foreground="#f0e9f1" FontSize="22" FontWeight="Bold"/>
-                                        <TextBlock Text="Este é o início do canal no servidor Corvus."
+                                        <TextBlock Text="{Binding ChatWelcomeSubtitle}"
                                                    Foreground="#c0b5c5" FontSize="11" TextWrapping="Wrap"/>
                                     </StackPanel>
                                 </Border>
@@ -1167,6 +1418,7 @@
 
                 <!-- 3. BARRA INFERIOR DE MENSAGEM (Preto Obsidiana + Borda Carmesim) -->
                 <Border Grid.Row="2" Background="#2a1e2d"
+                    IsVisible="{Binding !IsFriendsViewVisible}"
                     BorderBrush="#49344b" BorderThickness="1"
                     CornerRadius="12" Margin="12,4,12,12" Padding="{Binding ChatComposerPadding}">
                     <Grid RowDefinitions="Auto,Auto" RowSpacing="4">
@@ -1233,9 +1485,11 @@
             </Grid>
 
             <!-- ========================================================================= -->
-            <!-- COLUNA 3: LISTA DE MEMBROS ONLINE À DIREITA                               -->
+            <!-- COLUNA 3: LISTA DE MEMBROS ONLINE À DIREITA (Exibida apenas no Servidor)  -->
             <!-- ========================================================================= -->
-                <Border Grid.Column="3" Background="{StaticResource SidebarBrush}"
+            <Border Grid.Column="3" Width="180"
+                    IsVisible="{Binding ShowServerMembersSidebar}"
+                    Background="{StaticResource SidebarBrush}"
                     BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1,0,0,0" Padding="10,14">
                 <Grid>
                     <StackPanel Spacing="12">
@@ -1280,10 +1534,6 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
-
-                        <Separator Background="#2e2336" Height="1" Margin="0,6"/>
-                        <TextBlock Text="{Binding ServerConnectionStatus}"
-                                   Foreground="#a1a1aa" FontSize="11" TextWrapping="Wrap"/>
                     </StackPanel>
                 </Grid>
             </Border>
@@ -1663,6 +1913,52 @@
                 </StackPanel>
             </Border>
         </Border>
+
+        <!-- ========================================================================= -->
+        <!-- OVERLAY DE TELA CHEIA DA TRANSMISSÃO (IsStreamFullscreen)                 -->
+        <!-- ========================================================================= -->
+        <Grid IsVisible="{Binding IsStreamFullscreen}" Background="#000000" ZIndex="35" RowDefinitions="Auto, *">
+            <!-- Barra de Controles no Topo da Tela Cheia -->
+            <Border Grid.Row="0" Background="#E6100b14" BorderBrush="#2e2136" BorderThickness="0,0,0,1"
+                    Padding="18,10">
+                <Grid ColumnDefinitions="Auto, *, Auto, Auto, Auto" VerticalAlignment="Center">
+                    <Border Grid.Column="0" Background="{StaticResource AccentDeepBrush}" CornerRadius="4"
+                            Padding="8,4" Margin="0,0,10,0" VerticalAlignment="Center">
+                        <TextBlock Text="● AO VIVO" Foreground="#ffffff" FontSize="11" FontWeight="Bold"/>
+                    </Border>
+
+                    <TextBlock Grid.Column="1" Text="{Binding ActiveStreamTitle}"
+                               Foreground="#f4f4f5" FontSize="14" FontWeight="Bold"
+                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+
+                    <Button Grid.Column="2" Content="{Binding RemoteStreamMuteButtonText}"
+                            Command="{Binding ToggleRemoteStreamMuteCommand}"
+                            IsVisible="{Binding IsWatchingRemoteStream}"
+                            Background="#1e1f22" Foreground="#f4f4f5"
+                            BorderBrush="#3a2740" BorderThickness="1"
+                            Padding="10,6" Margin="0,0,8,0" CornerRadius="6"/>
+
+                    <Button Grid.Column="3" Content="⧉ Tela flutuante"
+                            Command="{Binding ToggleStreamFloatingCommand}"
+                            Background="#1e1f22" Foreground="#f4f4f5"
+                            BorderBrush="#3a2740" BorderThickness="1"
+                            FontWeight="SemiBold" Padding="12,6" Margin="0,0,8,0" CornerRadius="6"
+                            ToolTip.Tip="Mudar para Janela Flutuante (Picture-in-Picture)"/>
+
+                    <Button Grid.Column="4" Content="🗗 Sair da tela cheia (Esc)"
+                            Command="{Binding ExitStreamFullscreenCommand}"
+                            Background="{StaticResource AccentDeepBrush}" Foreground="#ffffff"
+                            BorderBrush="{StaticResource AccentBrush}" BorderThickness="1"
+                            FontWeight="Bold" Padding="14,6" CornerRadius="6"/>
+                </Grid>
+            </Border>
+
+            <!-- Vídeo em Tela Cheia -->
+            <Grid Grid.Row="1" Background="#000000">
+                <Image Source="{Binding ActiveStreamFrame}" Stretch="Uniform"
+                       HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
+            </Grid>
+        </Grid>
 
     </Grid>
 </Window>

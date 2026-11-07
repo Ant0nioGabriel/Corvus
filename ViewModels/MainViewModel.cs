@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Media;
@@ -44,7 +45,13 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private readonly ScreenShareService _screenShareService = new();
     private readonly CorvusNetworkClient _networkClient = new();
     private bool _isRestartingScreenShare;
+    private CancellationTokenSource? _directCallTimeout;
+    private string? _directCallId;
+    private string? _directCallPeer;
+    private readonly HashSet<string> _cancelledDirectCallIds = new(StringComparer.Ordinal);
     private string _activeChannelName = "Catacumba Geral";
+    private string? _joinSoundChannel;
+    private HashSet<string> _joinSoundMembers = new(StringComparer.OrdinalIgnoreCase);
 
     public ObservableCollection<RoomMember> CatacumbaMembers { get; } = new();
     public ObservableCollection<RoomMember> CriptaMembers { get; } = new();
@@ -62,10 +69,190 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private bool _isFriendsViewVisible;
 
     [ObservableProperty]
+    private bool _isMembersSidebarOpen = true;
+
+    [ObservableProperty]
     private string _newFriendUsername = "";
 
     [ObservableProperty]
     private string? _activeDmTargetUser;
+
+    public bool IsDirectMessageActive => !string.IsNullOrWhiteSpace(ActiveDmTargetUser);
+
+    public bool IsDirectMessageContext => IsFriendsViewVisible || IsDirectMessageActive;
+
+    public bool IsServerChannelContext => !IsDirectMessageContext;
+
+    public bool ShowServerMembersSidebar => IsServerChannelContext && IsMembersSidebarOpen;
+
+    public string ChannelTopicText => $"Este é um bom lugar para conversar em #{ActiveTextChannel}";
+
+    public string SearchPlaceholderText => IsDirectMessageActive
+        ? $"Buscar {ActiveDmTargetUser}"
+        : (IsFriendsViewVisible ? "Buscar amigos" : $"Buscar {CurrentServerName}");
+
+    public string ChatWelcomeTitle => IsDirectMessageActive
+        ? (ActiveDmTargetUser ?? "")
+        : $"Bem-vindo(a) a #{ChatHeaderTitle}!";
+
+    public string ChatWelcomeSubtitle => IsDirectMessageActive
+        ? $"Este é o começo do seu histórico de mensagens diretas com {ActiveDmTargetUser}."
+        : $"Este é o início do canal #{ChatHeaderTitle} no servidor {CurrentServerName}.";
+
+    private void NotifyHeaderAndSidebarStateChanged()
+    {
+        OnPropertyChanged(nameof(IsDirectMessageActive));
+        OnPropertyChanged(nameof(IsDirectMessageContext));
+        OnPropertyChanged(nameof(IsServerChannelContext));
+        OnPropertyChanged(nameof(ShowServerMembersSidebar));
+        OnPropertyChanged(nameof(ChannelTopicText));
+        OnPropertyChanged(nameof(SearchPlaceholderText));
+        OnPropertyChanged(nameof(ChatWelcomeTitle));
+        OnPropertyChanged(nameof(ChatWelcomeSubtitle));
+    }
+
+    partial void OnActiveDmTargetUserChanged(string? value)
+    {
+        NotifyHeaderAndSidebarStateChanged();
+    }
+
+    partial void OnIsFriendsViewVisibleChanged(bool value)
+    {
+        NotifyHeaderAndSidebarStateChanged();
+    }
+
+    partial void OnIsMembersSidebarOpenChanged(bool value)
+    {
+        NotifyHeaderAndSidebarStateChanged();
+    }
+
+    partial void OnActiveTextChannelChanged(string value)
+    {
+        NotifyHeaderAndSidebarStateChanged();
+    }
+
+    partial void OnCurrentServerNameChanged(string value)
+    {
+        NotifyHeaderAndSidebarStateChanged();
+    }
+
+    partial void OnChatHeaderTitleChanged(string value)
+    {
+        NotifyHeaderAndSidebarStateChanged();
+    }
+
+    [RelayCommand]
+    private void ToggleMembersSidebar()
+    {
+        IsMembersSidebarOpen = !IsMembersSidebarOpen;
+    }
+
+    [ObservableProperty]
+    private bool _isDirectCallOverlayVisible;
+
+    [ObservableProperty]
+    private bool _isIncomingDirectCall;
+
+    [ObservableProperty]
+    private bool _isInDirectCall;
+
+    [ObservableProperty]
+    private string _directCallStatusText = "";
+
+    public bool IsDirectCallStageVisible => IsDirectCallOverlayVisible || IsInDirectCall;
+
+    public string DirectCallPeerName => _directCallPeer ?? ActiveDmTargetUser ?? "Amigo";
+
+    partial void OnIsDirectCallOverlayVisibleChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsDirectCallStageVisible));
+        OnPropertyChanged(nameof(DirectCallPeerName));
+    }
+
+    partial void OnIsInDirectCallChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsDirectCallStageVisible));
+        OnPropertyChanged(nameof(DirectCallPeerName));
+    }
+
+    [ObservableProperty]
+    private bool _isStreamFullscreen;
+
+    [ObservableProperty]
+    private bool _isStreamFloating;
+
+    public bool HasActiveStream => IsWatchingRemoteStream || IsScreenSharing;
+
+    public IImage? ActiveStreamFrame => IsWatchingRemoteStream ? RemoteScreenFrame : CurrentScreenFrame;
+
+    public string ActiveStreamTitle => IsWatchingRemoteStream ? RemoteStreamerLabel : ScreenShareBadgeText;
+
+    private void NotifyActiveStreamStateChanged()
+    {
+        OnPropertyChanged(nameof(HasActiveStream));
+        OnPropertyChanged(nameof(ActiveStreamFrame));
+        OnPropertyChanged(nameof(ActiveStreamTitle));
+
+        if (!HasActiveStream)
+        {
+            IsStreamFullscreen = false;
+            IsStreamFloating = false;
+        }
+    }
+
+    partial void OnRemoteScreenFrameChanged(Bitmap? value) => OnPropertyChanged(nameof(ActiveStreamFrame));
+
+    partial void OnCurrentScreenFrameChanged(WriteableBitmap? value) => OnPropertyChanged(nameof(ActiveStreamFrame));
+
+    partial void OnIsWatchingRemoteStreamChanged(bool value) => NotifyActiveStreamStateChanged();
+
+    partial void OnIsScreenSharingChanged(bool value) => NotifyActiveStreamStateChanged();
+
+    partial void OnRemoteStreamerLabelChanged(string value) => OnPropertyChanged(nameof(ActiveStreamTitle));
+
+    partial void OnScreenShareBadgeTextChanged(string value) => OnPropertyChanged(nameof(ActiveStreamTitle));
+
+    [RelayCommand]
+    private void ToggleStreamFullscreen()
+    {
+        if (!HasActiveStream)
+        {
+            return;
+        }
+
+        IsStreamFullscreen = !IsStreamFullscreen;
+        if (IsStreamFullscreen)
+        {
+            IsStreamFloating = false;
+        }
+    }
+
+    [RelayCommand]
+    private void ExitStreamFullscreen()
+    {
+        IsStreamFullscreen = false;
+    }
+
+    [RelayCommand]
+    private void ToggleStreamFloating()
+    {
+        if (!HasActiveStream)
+        {
+            return;
+        }
+
+        IsStreamFloating = !IsStreamFloating;
+        if (IsStreamFloating)
+        {
+            IsStreamFullscreen = false;
+        }
+    }
+
+    [RelayCommand]
+    private void CloseStreamFloating()
+    {
+        IsStreamFloating = false;
+    }
 
     [ObservableProperty]
     private bool _isCameraEnabled;
@@ -150,6 +337,9 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     [ObservableProperty]
     private bool _isConnectedToServer;
+
+    [ObservableProperty]
+    private bool _isInVoiceCall;
 
     [ObservableProperty]
     private string _userStatusText = "Online";
@@ -424,19 +614,28 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _networkClient.RemoteScreenFrameReceived += OnRemoteFrameReceived;
         _networkClient.RemoteStreamAudioReceived += OnRemoteAudioReceived;
         _networkClient.RemoteVoiceReceived += OnRemoteVoiceReceived;
+        _networkClient.DirectCallSignalReceived += HandleDirectCallSignal;
         _networkClient.ConnectionStatusChanged += status =>
         {
             ServerConnectionStatus = status;
             if (!_networkClient.IsConnected)
             {
-                if (IsConnectedToServer)
+                _sfx.StopDirectCallRinging();
+                CancelDirectCallTimeout();
+                if (IsInVoiceCall)
                 {
                     _sfx.PlayLeaveCall();
                 }
 
+                _directCallId = null;
+                _directCallPeer = null;
+                IsDirectCallOverlayVisible = false;
+                IsIncomingDirectCall = false;
                 IsConnectedToServer = false;
+                IsInVoiceCall = false;
                 UserStatusText = "Online";
                 ConnectButtonText = "🔗 Conectar";
+                CurrentVoiceChannel = "Sem chamada";
                 _voiceChatService.StopCapture();
                 _voiceChatService.StopPlayback();
             }
@@ -518,13 +717,11 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         ChatMessages.Clear();
         await _networkClient.ConnectAsync(ServerAddress, Username);
         IsConnectedToServer = true;
+        IsInVoiceCall = true;
         _sfx.PlayJoinCall();
         UserStatusText = "Voz conectada";
         ConnectButtonText = "❌ Desconectar";
-        _voiceChatService.IsMuted = IsMuted;
-        _voiceChatService.IsDeafened = IsDeafened;
-        _voiceChatService.Gain = (float)AudioGain;
-        _voiceChatService.StartCapture(SelectedInputDevice?.Index);
+        StartVoiceCapture();
     }
 
     [RelayCommand]
@@ -608,10 +805,17 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 await StopWatchingRemoteStream();
                 _voiceChatService.StopCapture();
                 _voiceChatService.StopPlayback();
+                if (IsInVoiceCall)
+                {
+                    _sfx.PlayLeaveCall();
+                    IsInVoiceCall = false;
+                }
+
                 await _networkClient.DisconnectAsync();
                 IsConnectedToServer = false;
                 UserStatusText = "Online";
                 ConnectButtonText = "🔗 Conectar";
+                CurrentVoiceChannel = "Sem chamada";
                 ServerConnectionStatus = "Desconectado.";
                 IsSomeoneStreamingInChannel = false;
                 ShowWatchStreamInvite = false;
@@ -621,21 +825,62 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 ServerConnectionStatus = "Conectando...";
                 await _networkClient.ConnectAsync(ServerAddress, Username);
                 IsConnectedToServer = true;
+                IsInVoiceCall = true;
                 _sfx.PlayJoinCall();
                 UserStatusText = "Voz conectada";
                 ConnectButtonText = "❌ Desconectar";
-                _voiceChatService.IsMuted = IsMuted;
-                _voiceChatService.IsDeafened = IsDeafened;
-                _voiceChatService.Gain = (float)AudioGain;
-                _voiceChatService.StartCapture(SelectedInputDevice?.Index);
+                StartVoiceCapture();
             }
         }
         catch (Exception ex)
         {
             IsConnectedToServer = false;
+            IsInVoiceCall = false;
             UserStatusText = "Online";
             ConnectButtonText = "🔗 Conectar";
             ServerConnectionStatus = $"Falha ao conectar: {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
+    private async Task LeaveVoiceCall()
+    {
+        if (!_networkClient.IsConnected || !IsInVoiceCall)
+        {
+            return;
+        }
+
+        try
+        {
+            if (_directCallId is not null)
+            {
+                var callId = _directCallId;
+                RememberCancelledDirectCall(callId);
+                await _networkClient.EndDirectCallAsync(callId);
+                _sfx.PlayLeaveCall();
+                FinishDirectCallLocally();
+                return;
+            }
+
+            await StopWatchingRemoteStream();
+            if (IsScreenSharing)
+            {
+                await ToggleScreenShare();
+            }
+
+            _voiceChatService.StopCapture();
+            _voiceChatService.StopPlayback();
+            IsInVoiceCall = false;
+            CurrentVoiceChannel = "Sem chamada";
+            UserStatusText = "Online";
+            IsSomeoneStreamingInChannel = false;
+            ShowWatchStreamInvite = false;
+            _sfx.PlayLeaveCall();
+            await _networkClient.LeaveVoiceCallAsync();
+        }
+        catch (Exception ex)
+        {
+            ServerConnectionStatus = $"Falha ao sair da chamada: {ex.Message}";
         }
     }
 
@@ -684,7 +929,9 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private void OpenFriendsView()
     {
+        ActiveDmTargetUser = null;
         IsFriendsViewVisible = true;
+        ChatHeaderTitle = "Amigos";
     }
 
     [RelayCommand]
@@ -715,7 +962,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
         IsFriendsViewVisible = false;
         ActiveDmTargetUser = friend.Username;
-        ChatHeaderTitle = $"@{friend.Username}";
+        ChatHeaderTitle = friend.Username;
         ChatPlaceholderText = $"Conversar com @{friend.Username}";
         GeralTextChannelBackground = InactiveChannelBrush;
         GeralTextChannelForeground = "#9e94a8";
@@ -725,6 +972,314 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         GemiTextChannelForeground = "#9e94a8";
         MungaTextChannelBackground = InactiveChannelBrush;
         MungaTextChannelForeground = "#9e94a8";
+    }
+
+    [RelayCommand]
+    private async Task StartDirectCall()
+    {
+        var targetUser = ActiveDmTargetUser?.Trim();
+        if (string.IsNullOrEmpty(targetUser) || IsDirectCallOverlayVisible || IsInDirectCall)
+        {
+            return;
+        }
+
+        // Inicia o toque da chamada imediatamente (antes de sair de qualquer canal para evitar que LeaveCall cancele o loop)
+        _cancelDirectCallRequested = false;
+        _directCallPeer = targetUser;
+        var localCallId = $"local-{Guid.NewGuid():N}";
+        _directCallId = localCallId;
+        IsIncomingDirectCall = false;
+        IsDirectCallOverlayVisible = true;
+        DirectCallStatusText = $"Chamando {targetUser}...";
+        OnPropertyChanged(nameof(DirectCallPeerName));
+        _sfx.StartDirectCallRinging();
+        StartDirectCallTimeout(localCallId);
+
+        if (IsInVoiceCall)
+        {
+            await StopWatchingRemoteStream();
+            _voiceChatService.StopCapture();
+            _voiceChatService.StopPlayback();
+            if (_networkClient.IsConnected)
+            {
+                await _networkClient.LeaveVoiceCallAsync();
+            }
+            IsInVoiceCall = false;
+            CurrentVoiceChannel = $"Chamando {targetUser}...";
+            UserStatusText = "Chamando...";
+        }
+
+        ChatMessages.Add(new ChatMessage(
+            Username,
+            CurrentUserRoleText,
+            $"dm:{targetUser}",
+            $"📞 {Username} iniciou uma chamada.",
+            DateTime.Now.ToString("HH:mm")));
+
+        if (_networkClient.IsConnected)
+        {
+            await _networkClient.RequestDirectCallAsync(targetUser);
+        }
+    }
+
+    [RelayCommand]
+    private async Task AcceptDirectCall()
+    {
+        if (!IsIncomingDirectCall || string.IsNullOrEmpty(_directCallId))
+        {
+            return;
+        }
+
+        try
+        {
+            if (IsInVoiceCall)
+            {
+                await StopWatchingRemoteStream();
+                _voiceChatService.StopCapture();
+                _voiceChatService.StopPlayback();
+                await _networkClient.LeaveVoiceCallAsync();
+                IsInVoiceCall = false;
+            }
+
+            DirectCallStatusText = $"Conectando com {_directCallPeer}...";
+            await _networkClient.RespondToDirectCallAsync(_directCallId, accept: true);
+        }
+        catch (Exception ex)
+        {
+            ServerConnectionStatus = $"Falha ao atender ligação: {ex.Message}";
+            await _networkClient.RespondToDirectCallAsync(_directCallId, accept: false);
+        }
+    }
+
+    [RelayCommand]
+    private async Task DeclineDirectCall()
+    {
+        if (!string.IsNullOrEmpty(_directCallId) && !_directCallId.StartsWith("local-", StringComparison.Ordinal))
+        {
+            var callId = _directCallId;
+            RememberCancelledDirectCall(callId);
+            if (_networkClient.IsConnected)
+            {
+                await _networkClient.RespondToDirectCallAsync(callId, accept: false);
+            }
+        }
+
+        FinishDirectCallLocally();
+    }
+
+    [RelayCommand]
+    private async Task CancelDirectCall()
+    {
+        if (IsInDirectCall)
+        {
+            await LeaveVoiceCall();
+            return;
+        }
+
+        if (IsIncomingDirectCall)
+        {
+            await DeclineDirectCall();
+            return;
+        }
+
+        var callId = _directCallId;
+        if (!string.IsNullOrEmpty(callId) && !callId.StartsWith("local-", StringComparison.Ordinal))
+        {
+            RememberCancelledDirectCall(callId);
+            if (_networkClient.IsConnected)
+            {
+                await _networkClient.CancelDirectCallAsync(callId);
+            }
+        }
+        else
+        {
+            _cancelDirectCallRequested = true;
+        }
+
+        FinishDirectCallLocally();
+    }
+
+    private bool _cancelDirectCallRequested;
+
+    private void HandleDirectCallSignal(DirectCallSignal signal)
+    {
+        switch (signal.Type)
+        {
+            case "direct_call_incoming":
+                if (IsDirectCallOverlayVisible || IsInDirectCall)
+                {
+                    _ = _networkClient.RespondToDirectCallAsync(signal.CallId, accept: false);
+                    return;
+                }
+
+                _directCallId = signal.CallId;
+                _directCallPeer = signal.Username;
+                if (string.IsNullOrWhiteSpace(ActiveDmTargetUser))
+                {
+                    IsFriendsViewVisible = false;
+                    ActiveDmTargetUser = signal.Username;
+                    ChatHeaderTitle = signal.Username;
+                }
+                IsIncomingDirectCall = true;
+                IsDirectCallOverlayVisible = true;
+                DirectCallStatusText = $"{signal.Username} está ligando para você...";
+                OnPropertyChanged(nameof(DirectCallPeerName));
+                _sfx.StartDirectCallRinging();
+                StartDirectCallTimeout(signal.CallId);
+                break;
+
+            case "direct_call_ringing":
+                _directCallId = signal.CallId;
+                _directCallPeer = signal.Username;
+                if (_cancelDirectCallRequested)
+                {
+                    RememberCancelledDirectCall(signal.CallId);
+                    _ = _networkClient.CancelDirectCallAsync(signal.CallId);
+                    FinishDirectCallLocally();
+                    return;
+                }
+
+                IsIncomingDirectCall = false;
+                IsDirectCallOverlayVisible = true;
+                DirectCallStatusText = $"Chamando {signal.Username}...";
+                OnPropertyChanged(nameof(DirectCallPeerName));
+                _sfx.StartDirectCallRinging();
+                StartDirectCallTimeout(signal.CallId);
+                break;
+
+            case "direct_call_failed":
+                if (_directCallId is not null &&
+                    !_directCallId.StartsWith("local-", StringComparison.Ordinal) &&
+                    !string.IsNullOrEmpty(signal.CallId) &&
+                    _directCallId != signal.CallId)
+                {
+                    return;
+                }
+
+                // Se o amigo de teste (ex.: Noctis/Vesper) não estiver conectado no servidor,
+                // mantém o palco de chamada tocando localmente até o usuário desligar ou dar o timeout de 1 minuto.
+                ServerConnectionStatus = signal.Message;
+                break;
+
+            case "direct_call_declined":
+            case "direct_call_cancelled":
+                if (_directCallId != signal.CallId)
+                {
+                    return;
+                }
+
+                ServerConnectionStatus = signal.Type == "direct_call_declined"
+                    ? $"{signal.Username} recusou a ligação."
+                    : "Ligação cancelada.";
+                FinishDirectCallLocally();
+                break;
+
+            case "direct_call_connected":
+                if (_cancelledDirectCallIds.Contains(signal.CallId))
+                {
+                    _ = _networkClient.EndDirectCallAsync(signal.CallId);
+                    return;
+                }
+
+                if (_directCallId is not null &&
+                    !_directCallId.StartsWith("local-", StringComparison.Ordinal) &&
+                    _directCallId != signal.CallId)
+                {
+                    return;
+                }
+
+                _directCallId = signal.CallId;
+                _directCallPeer = signal.Username;
+                _sfx.StopDirectCallRinging();
+                CancelDirectCallTimeout();
+                IsDirectCallOverlayVisible = false;
+                IsIncomingDirectCall = false;
+                IsInDirectCall = true;
+                IsInVoiceCall = true;
+                DirectCallStatusText = $"Em voz com {signal.Username}";
+                UserStatusText = "Ligação direta";
+                CurrentVoiceChannel = $"Ligação direta com {signal.Username}";
+                OnPropertyChanged(nameof(DirectCallPeerName));
+                StartVoiceCapture();
+                break;
+
+            case "direct_call_ended":
+                _cancelledDirectCallIds.Remove(signal.CallId);
+                if (_directCallId == signal.CallId)
+                {
+                    ServerConnectionStatus = $"Ligação encerrada por {signal.Username}.";
+                    FinishDirectCallLocally();
+                }
+                break;
+        }
+    }
+
+    private void StartDirectCallTimeout(string callId)
+    {
+        CancelDirectCallTimeout();
+        _directCallTimeout = new CancellationTokenSource();
+        _ = ExpireDirectCallAsync(callId, _directCallTimeout.Token);
+    }
+
+    private async Task ExpireDirectCallAsync(string callId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromMinutes(1), cancellationToken);
+            if (_directCallId != callId || !IsDirectCallOverlayVisible || IsInVoiceCall)
+            {
+                return;
+            }
+
+            if (!callId.StartsWith("local-", StringComparison.Ordinal) && _networkClient.IsConnected)
+            {
+                RememberCancelledDirectCall(callId);
+                await _networkClient.CancelDirectCallAsync(callId);
+            }
+            ServerConnectionStatus = "Ninguém atendeu à ligação.";
+            FinishDirectCallLocally();
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private void CancelDirectCallTimeout()
+    {
+        var timeout = _directCallTimeout;
+        _directCallTimeout = null;
+        if (timeout is not null)
+        {
+            timeout.Cancel();
+            timeout.Dispose();
+        }
+    }
+
+    private void RememberCancelledDirectCall(string callId)
+    {
+        _cancelledDirectCallIds.Add(callId);
+        if (_cancelledDirectCallIds.Count > 32)
+        {
+            _cancelledDirectCallIds.Remove(_cancelledDirectCallIds.First());
+        }
+    }
+
+    private void FinishDirectCallLocally()
+    {
+        _sfx.StopDirectCallRinging();
+        CancelDirectCallTimeout();
+        _voiceChatService.StopCapture();
+        _voiceChatService.StopPlayback();
+        _directCallId = null;
+        _directCallPeer = null;
+        _cancelDirectCallRequested = false;
+        IsDirectCallOverlayVisible = false;
+        IsIncomingDirectCall = false;
+        IsInDirectCall = false;
+        IsInVoiceCall = false;
+        UserStatusText = "Online";
+        CurrentVoiceChannel = "Sem chamada";
+        OnPropertyChanged(nameof(DirectCallPeerName));
     }
 
     [RelayCommand]
@@ -841,35 +1396,49 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     }
 
     [RelayCommand]
-    private async Task JoinCatacumba()
-    {
-        _activeChannelName = "Catacumba Geral";
-        CurrentVoiceChannel = $"Catacumba Geral / {CurrentServerName}";
-        await StopWatchingRemoteStream();
-        await _networkClient.JoinChannelAsync("Catacumba Geral");
-    }
+    private Task JoinCatacumba() => JoinVoiceChannelAsync("Catacumba Geral");
 
     [RelayCommand]
-    private async Task JoinCripta()
-    {
-        _activeChannelName = "Cripta dos Jogos";
-        CurrentVoiceChannel = $"Cripta dos Jogos / {CurrentServerName}";
-        await StopWatchingRemoteStream();
-        await _networkClient.JoinChannelAsync("Cripta dos Jogos");
-    }
+    private Task JoinCripta() => JoinVoiceChannelAsync("Cripta dos Jogos");
 
     [RelayCommand]
     private async Task JoinCustomChannel(VoiceChannelGroup? channel)
     {
-        if (channel is null)
+        if (channel is not null)
+        {
+            await JoinVoiceChannelAsync(channel.Name);
+        }
+    }
+
+    private async Task JoinVoiceChannelAsync(string channelName)
+    {
+        if (!_networkClient.IsConnected)
         {
             return;
         }
 
-        _activeChannelName = channel.Name;
-        CurrentVoiceChannel = $"{channel.Name} / {CurrentServerName}";
+        var rejoiningCall = !IsInVoiceCall;
         await StopWatchingRemoteStream();
-        await _networkClient.JoinChannelAsync(channel.Name);
+        await _networkClient.JoinChannelAsync(channelName);
+        _activeChannelName = channelName;
+        CurrentVoiceChannel = $"{channelName} / {CurrentServerName}";
+        IsInVoiceCall = true;
+        UserStatusText = "Voz conectada";
+
+        if (rejoiningCall)
+        {
+            StartVoiceCapture();
+            _sfx.PlayJoinCall();
+        }
+    }
+
+    private void StartVoiceCapture()
+    {
+        _voiceChatService.IsMuted = IsMuted;
+        _voiceChatService.IsDeafened = IsDeafened;
+        _voiceChatService.NoiseSuppressionEnabled = IsNoiseSuppressionEnabled;
+        _voiceChatService.Gain = (float)AudioGain;
+        _voiceChatService.StartCapture(SelectedInputDevice?.Index);
     }
 
     private void SetServerModalStep(int step)
@@ -968,9 +1537,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private async Task SelectPrimaryServer()
     {
-        IsFriendsViewVisible = false;
-        ActiveDmTargetUser = null;
         CurrentServerName = "CORVUS";
+        SelectTextChannel(string.IsNullOrWhiteSpace(ActiveTextChannel) ? "geral" : ActiveTextChannel);
         ServerAddress = CorvusUserSettings.DefaultCloudServer;
         if (!_networkClient.IsConnected)
         {
@@ -986,9 +1554,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        IsFriendsViewVisible = false;
-        ActiveDmTargetUser = null;
         CurrentServerName = server.Name.ToUpperInvariant();
+        SelectTextChannel(string.IsNullOrWhiteSpace(ActiveTextChannel) ? "geral" : ActiveTextChannel);
         ServerAddress = server.Address;
         if (_networkClient.IsConnected)
         {
@@ -1155,6 +1722,12 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         {
             AllServerMembers.Add(member);
 
+            if (string.IsNullOrEmpty(member.Channel) ||
+                member.Channel.StartsWith("direct-call:", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
             if (member.Channel == "Cripta dos Jogos")
             {
                 CriptaMembers.Add(member);
@@ -1175,6 +1748,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 customGroup.Members.Add(member);
             }
         }
+
+        NotifyVoiceJoins(members);
 
         OnlineMembersHeader = $"MEMBROS ONLINE — {AllServerMembers.Count}";
         CatacumbaChannelTitle = $"Catacumba Geral ({CatacumbaMembers.Count}/4)";
@@ -1204,6 +1779,37 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         }
     }
 
+    /// <summary>
+    /// Toca o som de entrada quando outra pessoa aparece na chamada em que estou.
+    /// O som da minha própria entrada já é tocado em Connect (_sfx.PlayJoinCall).
+    /// </summary>
+    private void NotifyVoiceJoins(IReadOnlyList<RoomMember> members)
+    {
+        if (!IsConnectedToServer || !IsInVoiceCall)
+        {
+            _joinSoundChannel = null;
+            _joinSoundMembers.Clear();
+            return;
+        }
+
+        var current = new HashSet<string>(
+            members.Where(m => m.Channel == _activeChannelName).Select(m => m.Username),
+            StringComparer.OrdinalIgnoreCase);
+
+        var firstSnapshot = _joinSoundChannel is null;
+        var switchedChannel = !firstSnapshot && _joinSoundChannel != _activeChannelName;
+        var someoneNew = !firstSnapshot && !switchedChannel &&
+                         current.Any(u => !_joinSoundMembers.Contains(u));
+
+        _joinSoundChannel = _activeChannelName;
+        _joinSoundMembers = current;
+
+        if ((someoneNew || switchedChannel) && !IsDeafened)
+        {
+            _sfx.PlayJoinCall();
+        }
+    }
+
     private void OnRemoteFrameReceived(Bitmap frame)
     {
         if (!IsWatchingRemoteStream)
@@ -1229,7 +1835,10 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     private void OnRemoteVoiceReceived(byte[] data, int offset, int count)
     {
-        _voiceChatService.PlayIncomingVoicePacket(data, offset, count);
+        if (IsInVoiceCall)
+        {
+            _voiceChatService.PlayIncomingVoicePacket(data, offset, count);
+        }
     }
 
     [RelayCommand]
@@ -1550,7 +2159,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             if (SetProperty(ref _selectedInputDevice, value))
             {
                 RestartMonitorForDeviceChange();
-                if (_networkClient.IsConnected && value is not null)
+                if (_networkClient.IsConnected && IsInVoiceCall && value is not null)
                 {
                     _voiceChatService.StartCapture(value.Index);
                 }
@@ -1857,6 +2466,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     public void Dispose()
     {
+        _sfx.StopDirectCallRinging();
+        CancelDirectCallTimeout();
         _networkClient.Dispose();
         _voiceChatService.Dispose();
         _voiceNoteService.Dispose();

@@ -12,6 +12,8 @@ using Corvus.Models;
 
 namespace Corvus.Network;
 
+public sealed record DirectCallSignal(string Type, string CallId, string Username, string Message);
+
 public sealed class CorvusNetworkClient : IDisposable
 {
     private ClientWebSocket? _ws;
@@ -33,6 +35,7 @@ public sealed class CorvusNetworkClient : IDisposable
     public event Action<byte[], int, int>? RemoteStreamAudioReceived;
     public event Action<byte[], int, int>? RemoteVoiceReceived;
     public event Action<string>? ConnectionStatusChanged;
+    public event Action<DirectCallSignal>? DirectCallSignalReceived;
 
     public async Task ConnectAsync(string serverAddress, string username)
     {
@@ -110,6 +113,52 @@ public sealed class CorvusNetworkClient : IDisposable
             channel = channelName
         });
         await SendTextAsync(payload);
+    }
+
+    public async Task LeaveVoiceCallAsync()
+    {
+        var payload = JsonSerializer.Serialize(new
+        {
+            type = "join_channel",
+            channel = string.Empty
+        });
+        await SendTextAsync(payload);
+    }
+
+    public async Task RequestDirectCallAsync(string targetUser)
+    {
+        await SendTextAsync(JsonSerializer.Serialize(new
+        {
+            type = "direct_call_request",
+            targetUser
+        }));
+    }
+
+    public async Task RespondToDirectCallAsync(string callId, bool accept)
+    {
+        await SendTextAsync(JsonSerializer.Serialize(new
+        {
+            type = accept ? "direct_call_accept" : "direct_call_decline",
+            callId
+        }));
+    }
+
+    public async Task CancelDirectCallAsync(string callId)
+    {
+        await SendTextAsync(JsonSerializer.Serialize(new
+        {
+            type = "direct_call_cancel",
+            callId
+        }));
+    }
+
+    public async Task EndDirectCallAsync(string callId)
+    {
+        await SendTextAsync(JsonSerializer.Serialize(new
+        {
+            type = "direct_call_end",
+            callId
+        }));
     }
 
     public async Task SetStreamingStatusAsync(bool isStreaming)
@@ -374,6 +423,23 @@ public sealed class CorvusNetworkClient : IDisposable
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
             var type = root.GetProperty("type").GetString();
+
+            if (type is "direct_call_incoming"
+                or "direct_call_ringing"
+                or "direct_call_failed"
+                or "direct_call_declined"
+                or "direct_call_cancelled"
+                or "direct_call_connected"
+                or "direct_call_ended")
+            {
+                var signal = new DirectCallSignal(
+                    type,
+                    root.TryGetProperty("callId", out var callId) ? callId.GetString() ?? "" : "",
+                    root.TryGetProperty("username", out var username) ? username.GetString() ?? "" : "",
+                    root.TryGetProperty("message", out var message) ? message.GetString() ?? "" : "");
+                Dispatcher.UIThread.Post(() => DirectCallSignalReceived?.Invoke(signal));
+                return;
+            }
 
             if (type == "chat_message")
             {

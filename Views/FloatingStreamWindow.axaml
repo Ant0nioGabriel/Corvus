@@ -1,0 +1,62 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Corvus.ViewModels"
+        x:Class="Corvus.Views.FloatingStreamWindow"
+        x:DataType="vm:MainViewModel"
+        Title="Corvus — Tela Flutuante"
+        Width="440" Height="270"
+        MinWidth="300" MinHeight="190"
+        Topmost="True"
+        WindowDecorations="BorderOnly"
+        ExtendClientAreaToDecorationsHint="True"
+        ExtendClientAreaTitleBarHeightHint="-1"
+        Background="#060508"
+        Icon="/Assets/CorvusIcon.ico"
+        WindowStartupLocation="Manual">
+
+    <Border Background="#060508" BorderBrush="#b81d33" BorderThickness="1.5" CornerRadius="8" ClipToBounds="True">
+        <Grid RowDefinitions="Auto, *">
+            <!-- Barra Superior Arrastável da Tela Flutuante (PiP) -->
+            <Border Grid.Row="0" Background="#140e18" BorderBrush="#2b1e30" BorderThickness="0,0,0,1"
+                    Padding="10,6" PointerPressed="HeaderBar_PointerPressed" Cursor="SizeAll">
+                <Grid ColumnDefinitions="Auto, *, Auto, Auto, Auto" VerticalAlignment="Center">
+                    <Border Grid.Column="0" Background="#991b1b" CornerRadius="4" Padding="6,2" Margin="0,0,8,0" VerticalAlignment="Center">
+                        <TextBlock Text="● AO VIVO" Foreground="#ffffff" FontSize="10" FontWeight="Bold"/>
+                    </Border>
+
+                    <TextBlock Grid.Column="1" Text="{Binding ActiveStreamTitle}"
+                               Foreground="#f4f4f5" FontSize="11" FontWeight="SemiBold"
+                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxLines="1"/>
+
+                    <Button Grid.Column="2" Content="{Binding RemoteStreamMuteButtonText}"
+                            Command="{Binding ToggleRemoteStreamMuteCommand}"
+                            IsVisible="{Binding IsWatchingRemoteStream}"
+                            Background="#1e1f22" Foreground="#f4f4f5"
+                            BorderBrush="#3a2740" BorderThickness="1"
+                            FontSize="11" Padding="6,3" Margin="4,0" CornerRadius="4"
+                            ToolTip.Tip="Mutado / Som ativo"/>
+
+                    <Button Grid.Column="3" Content="⛶ Tela cheia"
+                            Command="{Binding ToggleStreamFullscreenCommand}"
+                            Background="#1e1f22" Foreground="#f4f4f5"
+                            BorderBrush="#3a2740" BorderThickness="1"
+                            FontSize="11" FontWeight="SemiBold" Padding="8,3" Margin="0,0,4,0" CornerRadius="4"
+                            ToolTip.Tip="Expandir para Tela Cheia"/>
+
+                    <Button Grid.Column="4" Content="🗔 Voltar"
+                            Command="{Binding CloseStreamFloatingCommand}"
+                            Background="#7f1322" Foreground="#ffffff"
+                            BorderBrush="#b81d33" BorderThickness="1"
+                            FontSize="11" FontWeight="SemiBold" Padding="8,3" CornerRadius="4"
+                            ToolTip.Tip="Voltar transmissão para a janela principal"/>
+                </Grid>
+            </Border>
+
+            <!-- Vídeo da Transmissão Ao Vivo -->
+            <Grid Grid.Row="1" Background="#000000" PointerPressed="HeaderBar_PointerPressed">
+                <Image Source="{Binding ActiveStreamFrame}" Stretch="Uniform"
+                       HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
+            </Grid>
+        </Grid>
+    </Border>
+</Window>

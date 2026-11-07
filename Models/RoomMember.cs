@@ -18,9 +18,13 @@ public sealed record RoomMember(
 
     public string UsernameForeground => IsSpeaking ? "#ffffff" : "#d4d4d8";
 
-    public string ActivitySubtitle => IsStreaming
-        ? $"🔴 Transmitindo em {Channel}"
-        : $"🔊 Em voz ({Channel})";
+    public string ActivitySubtitle => Channel.StartsWith("direct-call:", System.StringComparison.Ordinal)
+        ? "Em ligação direta"
+        : string.IsNullOrEmpty(Channel)
+            ? "Conectado ao servidor"
+            : IsStreaming
+                ? $"🔴 Transmitindo em {Channel}"
+                : $"🔊 Em voz ({Channel})";
 
     public string DisplayText => IsStreaming
         ? $"🐦‍⬛ {Username} [{Role}]  🔴 AO VIVO"

@@ -20,6 +20,8 @@ var stateFilePath = Path.Combine(AppContext.BaseDirectory, "corvus-server-state.
 var stateLock = new object();
 
 var clients = new ConcurrentDictionary<string, ConnectedClient>();
+var directCalls = new Dictionary<string, DirectCallSession>();
+var directCallsLock = new SemaphoreSlim(1, 1);
 var channels = new List<string> { "Catacumba Geral", "Cripta dos Jogos" };
 var chatHistory = new List<StoredChatMessage>();
 var channelsLock = new object();
@@ -129,6 +131,7 @@ app.Map("/ws", async context =>
     finally
     {
         clients.TryRemove(clientId, out _);
+        await CleanupDirectCallsAsync(client);
         Console.WriteLine($"[-] {client.Username} saiu.");
         await BroadcastRoomStateAsync();
     }
@@ -146,12 +149,202 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
 
         switch (type)
         {
+            case "direct_call_request":
+            {
+                var targetUsername = root.TryGetProperty("targetUser", out var targetProperty)
+                    ? targetProperty.GetString()?.Trim()
+                    : null;
+                var callId = Guid.NewGuid().ToString("N");
+                ConnectedClient? target = null;
+                string? failure = null;
+
+                await directCallsLock.WaitAsync();
+                try
+                {
+                    target = clients.Values.FirstOrDefault(client =>
+                        !client.Id.Equals(sender.Id, StringComparison.Ordinal) &&
+                        client.Username.Equals(targetUsername, StringComparison.OrdinalIgnoreCase));
+
+                    if (target is null)
+                    {
+                        failure = "Esse amigo não está conectado a este servidor.";
+                    }
+                    else if (sender.PendingCallId is not null || sender.ActiveCallId is not null ||
+                             target.PendingCallId is not null || target.ActiveCallId is not null)
+                    {
+                        failure = "Você ou esse amigo já está em outra ligação.";
+                    }
+                    else
+                    {
+                        directCalls[callId] = new DirectCallSession
+                        {
+                            Id = callId,
+                            Caller = sender,
+                            Callee = target
+                        };
+                        sender.PendingCallId = callId;
+                        target.PendingCallId = callId;
+                    }
+                }
+                finally
+                {
+                    directCallsLock.Release();
+                }
+
+                if (failure is not null)
+                {
+                    await SendDirectCallSignalAsync(sender, "direct_call_failed", callId, message: failure);
+                    break;
+                }
+
+                await SendDirectCallSignalAsync(sender, "direct_call_ringing", callId, target!.Username);
+                await SendDirectCallSignalAsync(target!, "direct_call_incoming", callId, sender.Username);
+                break;
+            }
+
+            case "direct_call_accept":
+            {
+                var callId = root.TryGetProperty("callId", out var callProperty)
+                    ? callProperty.GetString()
+                    : null;
+                DirectCallSession? session = null;
+                await directCallsLock.WaitAsync();
+                try
+                {
+                    if (callId is not null &&
+                        directCalls.TryGetValue(callId, out var pendingCall) &&
+                        !pendingCall.IsActive &&
+                        pendingCall.Callee.Id.Equals(sender.Id, StringComparison.Ordinal))
+                    {
+                        session = pendingCall;
+                        session.IsActive = true;
+                        session.Caller.PendingCallId = null;
+                        session.Callee.PendingCallId = null;
+                        session.Caller.ActiveCallId = callId;
+                        session.Callee.ActiveCallId = callId;
+                        session.Caller.Channel = $"direct-call:{callId}";
+                        session.Callee.Channel = $"direct-call:{callId}";
+                        session.Caller.IsStreaming = false;
+                        session.Callee.IsStreaming = false;
+                        session.Caller.IsWatchingStream = false;
+                        session.Callee.IsWatchingStream = false;
+                        session.Caller.IsSpeaking = false;
+                        session.Callee.IsSpeaking = false;
+                    }
+                }
+                finally
+                {
+                    directCallsLock.Release();
+                }
+
+                if (session is null)
+                {
+                    await SendDirectCallSignalAsync(sender, "direct_call_failed",
+                        callId ?? "", message: "Essa ligação não está mais disponível.");
+                    break;
+                }
+
+                await BroadcastRoomStateAsync();
+                await SendDirectCallSignalAsync(session.Caller, "direct_call_connected", session.Id, session.Callee.Username);
+                await SendDirectCallSignalAsync(session.Callee, "direct_call_connected", session.Id, session.Caller.Username);
+                break;
+            }
+
+            case "direct_call_decline":
+            case "direct_call_cancel":
+            {
+                var callId = root.TryGetProperty("callId", out var callProperty)
+                    ? callProperty.GetString()
+                    : null;
+                DirectCallSession? session = null;
+                await directCallsLock.WaitAsync();
+                try
+                {
+                    if (callId is not null &&
+                        directCalls.TryGetValue(callId, out var pendingCall) &&
+                        !pendingCall.IsActive &&
+                        (pendingCall.Caller.Id.Equals(sender.Id, StringComparison.Ordinal) ||
+                         pendingCall.Callee.Id.Equals(sender.Id, StringComparison.Ordinal)))
+                    {
+                        session = pendingCall;
+                        directCalls.Remove(callId);
+                        session.Caller.PendingCallId = null;
+                        session.Callee.PendingCallId = null;
+                    }
+                }
+                finally
+                {
+                    directCallsLock.Release();
+                }
+
+                if (session is not null)
+                {
+                    if (type == "direct_call_decline")
+                    {
+                        await SendDirectCallSignalAsync(
+                            session.Caller, "direct_call_declined", session.Id, session.Callee.Username);
+                    }
+                    else
+                    {
+                        await SendDirectCallSignalAsync(
+                            session.Callee, "direct_call_cancelled", session.Id, session.Caller.Username);
+                    }
+                }
+                break;
+            }
+
+            case "direct_call_end":
+            {
+                var callId = root.TryGetProperty("callId", out var callProperty)
+                    ? callProperty.GetString()
+                    : null;
+                DirectCallSession? session = null;
+                await directCallsLock.WaitAsync();
+                try
+                {
+                    if (callId is not null &&
+                        directCalls.TryGetValue(callId, out var activeCall) &&
+                        activeCall.IsActive &&
+                        (activeCall.Caller.Id.Equals(sender.Id, StringComparison.Ordinal) ||
+                         activeCall.Callee.Id.Equals(sender.Id, StringComparison.Ordinal)))
+                    {
+                        session = activeCall;
+                        directCalls.Remove(callId);
+                        ClearDirectCallState(session);
+                    }
+                }
+                finally
+                {
+                    directCallsLock.Release();
+                }
+
+                if (session is not null)
+                {
+                    var peer = session.Caller.Id.Equals(sender.Id, StringComparison.Ordinal)
+                        ? session.Callee
+                        : session.Caller;
+                    await SendDirectCallSignalAsync(sender, "direct_call_ended", session.Id, peer.Username);
+                    await SendDirectCallSignalAsync(peer, "direct_call_ended", session.Id, sender.Username);
+                    await BroadcastRoomStateAsync();
+                }
+                break;
+            }
+
             case "join_channel":
                 sender.Channel = root.GetProperty("channel").GetString() ?? "Catacumba Geral";
                 sender.IsStreaming = false;
                 sender.IsWatchingStream = false;
                 sender.IsSpeaking = false;
                 Console.WriteLine($"[>] {sender.Username} mudou para '{sender.Channel}'");
+                await BroadcastRoomStateAsync();
+                break;
+
+            case "leave_voice_call":
+                sender.Channel = "";
+                sender.IsStreaming = false;
+                sender.IsWatchingStream = false;
+                sender.IsSpeaking = false;
+                Console.WriteLine($"[<] {sender.Username} saiu da chamada.");
                 await BroadcastRoomStateAsync();
                 break;
 
@@ -266,6 +459,11 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
 
 async Task ForwardMediaToChannelAsync(ConnectedClient sender, byte[] payload)
 {
+    if (string.IsNullOrEmpty(sender.Channel))
+    {
+        return;
+    }
+
     var isVoicePacket = payload[0] == 3;
     var tasks = new List<Task>();
 
@@ -295,6 +493,96 @@ async Task ForwardMediaToChannelAsync(ConnectedClient sender, byte[] payload)
     if (tasks.Count > 0)
     {
         await Task.WhenAll(tasks);
+    }
+}
+
+async Task SendDirectCallSignalAsync(
+    ConnectedClient target,
+    string type,
+    string callId,
+    string username = "",
+    string message = "")
+{
+    if (target.Socket.State != WebSocketState.Open)
+    {
+        return;
+    }
+
+    var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
+    {
+        type,
+        callId,
+        username,
+        message
+    }));
+
+    await target.SendLock.WaitAsync();
+    try
+    {
+        if (target.Socket.State == WebSocketState.Open)
+        {
+            await target.Socket.SendAsync(
+                new ArraySegment<byte>(bytes),
+                WebSocketMessageType.Text,
+                true,
+                CancellationToken.None);
+        }
+    }
+    catch
+    {
+    }
+    finally
+    {
+        target.SendLock.Release();
+    }
+}
+
+void ClearDirectCallState(DirectCallSession session)
+{
+    session.Caller.PendingCallId = null;
+    session.Callee.PendingCallId = null;
+    session.Caller.ActiveCallId = null;
+    session.Callee.ActiveCallId = null;
+    session.Caller.Channel = "";
+    session.Callee.Channel = "";
+    session.Caller.IsStreaming = false;
+    session.Callee.IsStreaming = false;
+    session.Caller.IsWatchingStream = false;
+    session.Callee.IsWatchingStream = false;
+    session.Caller.IsSpeaking = false;
+    session.Callee.IsSpeaking = false;
+}
+
+async Task CleanupDirectCallsAsync(ConnectedClient client)
+{
+    var affectedCalls = new List<(DirectCallSession Session, ConnectedClient Peer, bool WasActive)>();
+    await directCallsLock.WaitAsync();
+    try
+    {
+        foreach (var session in directCalls.Values.Where(session =>
+                     session.Caller.Id.Equals(client.Id, StringComparison.Ordinal) ||
+                     session.Callee.Id.Equals(client.Id, StringComparison.Ordinal)).ToArray())
+        {
+            var peer = session.Caller.Id.Equals(client.Id, StringComparison.Ordinal)
+                ? session.Callee
+                : session.Caller;
+            affectedCalls.Add((session, peer, session.IsActive));
+            directCalls.Remove(session.Id);
+            ClearDirectCallState(session);
+        }
+    }
+    finally
+    {
+        directCallsLock.Release();
+    }
+
+    foreach (var (session, peer, wasActive) in affectedCalls)
+    {
+        await SendDirectCallSignalAsync(
+            peer,
+            wasActive ? "direct_call_ended" : "direct_call_cancelled",
+            session.Id,
+            client.Username);
     }
 }
 
@@ -610,11 +898,21 @@ sealed class ConnectedClient
     public required string Username { get; set; }
     public required string Role { get; set; }
     public required string Channel { get; set; }
+    public string? PendingCallId { get; set; }
+    public string? ActiveCallId { get; set; }
     public bool IsStreaming { get; set; }
     public bool IsWatchingStream { get; set; }
     public bool IsSpeaking { get; set; }
     public required WebSocket Socket { get; init; }
     public SemaphoreSlim SendLock { get; } = new(1, 1);
+}
+
+sealed class DirectCallSession
+{
+    public required string Id { get; init; }
+    public required ConnectedClient Caller { get; init; }
+    public required ConnectedClient Callee { get; init; }
+    public bool IsActive { get; set; }
 }
 
 sealed class StoredChatMessage

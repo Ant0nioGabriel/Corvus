@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel;
 using System.IO;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -11,9 +12,98 @@ namespace Corvus.Views;
 
 public partial class MainWindow : Window
 {
+    private WindowState _previousWindowState = WindowState.Normal;
+    private FloatingStreamWindow? _floatingStreamWindow;
+    private MainViewModel? _boundViewModel;
+
     public MainWindow()
     {
         InitializeComponent();
+        DataContextChanged += OnDataContextChanged;
+        KeyDown += OnWindowKeyDown;
+        Closed += OnMainWindowClosed;
+    }
+
+    private void OnDataContextChanged(object? sender, EventArgs e)
+    {
+        if (_boundViewModel is not null)
+        {
+            _boundViewModel.PropertyChanged -= OnViewModelPropertyChanged;
+        }
+
+        _boundViewModel = DataContext as MainViewModel;
+        if (_boundViewModel is not null)
+        {
+            _boundViewModel.PropertyChanged += OnViewModelPropertyChanged;
+        }
+    }
+
+    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (_boundViewModel is null)
+        {
+            return;
+        }
+
+        if (e.PropertyName == nameof(MainViewModel.IsStreamFullscreen))
+        {
+            if (_boundViewModel.IsStreamFullscreen)
+            {
+                if (WindowState != WindowState.FullScreen)
+                {
+                    _previousWindowState = WindowState;
+                }
+                WindowState = WindowState.FullScreen;
+            }
+            else if (WindowState == WindowState.FullScreen)
+            {
+                WindowState = _previousWindowState;
+            }
+        }
+        else if (e.PropertyName == nameof(MainViewModel.IsStreamFloating))
+        {
+            if (_boundViewModel.IsStreamFloating)
+            {
+                if (_floatingStreamWindow is null)
+                {
+                    _floatingStreamWindow = new FloatingStreamWindow
+                    {
+                        DataContext = _boundViewModel
+                    };
+                    _floatingStreamWindow.Closed += (_, _) => _floatingStreamWindow = null;
+                    _floatingStreamWindow.Show();
+                }
+                else
+                {
+                    _floatingStreamWindow.Activate();
+                }
+            }
+            else if (_floatingStreamWindow is not null)
+            {
+                var win = _floatingStreamWindow;
+                _floatingStreamWindow = null;
+                win.Close();
+            }
+        }
+    }
+
+    private void OnWindowKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape && DataContext is MainViewModel { IsStreamFullscreen: true } vm)
+        {
+            vm.IsStreamFullscreen = false;
+            e.Handled = true;
+        }
+    }
+
+    private void OnMainWindowClosed(object? sender, EventArgs e)
+    {
+        if (_floatingStreamWindow is not null)
+        {
+            var win = _floatingStreamWindow;
+            _floatingStreamWindow = null;
+            win.Close();
+        }
     }
 
     private void ChatInputTextBox_KeyDown(object? sender, KeyEventArgs e)
