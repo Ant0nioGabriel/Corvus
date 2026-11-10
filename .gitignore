@@ -8,3 +8,4 @@ obj/
 *.sln.docstates
 corvus.settings.json
 corvus-server-state.json
+*.pdb

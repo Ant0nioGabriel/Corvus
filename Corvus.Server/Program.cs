@@ -102,7 +102,7 @@ app.MapGet("/baixar", () => Results.Content("""
   <div class="card">
     <h1>🐦‍⬛ Corvus</h1>
     <p>Voz, vídeo, transmissão de tela e mensagens diretas em tempo real.<br/>Arquivo único para Windows — basta baixar e abrir o <b>Corvus.exe</b>.</p>
-    <a class="btn" href="https://github.com/Ant0nioGabriel/Corvus/releases/latest/download/Corvus.exe">⬇ Baixar Corvus.exe (Windows)</a>
+    <a class="btn" href="https://github.com/Ant0nioGabriel/Corvus/raw/main/publish/Corvus.exe">⬇ Baixar Corvus.exe (Windows)</a>
     <div class="hint">Se o Windows mostrar aviso de aplicativo novo, clique em "Mais informações" &rarr; "Executar assim mesmo".</div>
   </div>
 </body>

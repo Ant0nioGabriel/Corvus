@@ -2888,7 +2888,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             AuthStatusMessage = "";
             IsAuthScreenVisible = false;
 
-            await ConnectToServerInternalAsync();
+            _ = AutoConnectOnStartupAsync();
         }
         catch (Exception ex)
         {

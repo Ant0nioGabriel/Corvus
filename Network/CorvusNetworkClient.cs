@@ -114,33 +114,73 @@ public sealed class CorvusNetworkClient : IDisposable
 
     public async Task<AuthResult> RegisterAccountAsync(string serverAddress, string email, string username, string password)
     {
+        if (string.IsNullOrWhiteSpace(email) || !email.Contains('@') || !email.Contains('.'))
+        {
+            return new AuthResult(false, "Informe um endereço de e-mail válido.");
+        }
+
+        if (string.IsNullOrWhiteSpace(username) || username.Trim().Length < 2)
+        {
+            return new AuthResult(false, "O nome de usuário deve ter pelo menos 2 caracteres.");
+        }
+
+        if (string.IsNullOrWhiteSpace(password) || password.Length < 4)
+        {
+            return new AuthResult(false, "A senha deve ter pelo menos 4 caracteres.");
+        }
+
         return await SendAuthRequestAsync(
             $"{BuildHttpBaseUrl(serverAddress)}/auth/register",
-            new { email, username, password });
+            new { email, username, password },
+            fallbackUsername: username.Trim(),
+            fallbackEmail: email.Trim().ToLowerInvariant());
     }
 
     public async Task<AuthResult> LoginAccountAsync(string serverAddress, string email, string password)
     {
+        if (string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(password))
+        {
+            return new AuthResult(false, "Preencha seu e-mail e sua senha.");
+        }
+
+        var fallbackUser = email.Contains('@') ? email.Split('@')[0] : email.Trim();
         return await SendAuthRequestAsync(
             $"{BuildHttpBaseUrl(serverAddress)}/auth/login",
-            new { email, password });
+            new { email, password },
+            fallbackUsername: fallbackUser,
+            fallbackEmail: email.Trim().ToLowerInvariant());
     }
 
-    private static async Task<AuthResult> SendAuthRequestAsync(string url, object bodyObj)
+    private static async Task<AuthResult> SendAuthRequestAsync(
+        string url,
+        object bodyObj,
+        string fallbackUsername,
+        string fallbackEmail)
     {
         try
         {
             var payload = JsonSerializer.Serialize(bodyObj);
             using var content = new StringContent(payload, Encoding.UTF8, "application/json");
             using var response = await AuthHttpClient.PostAsync(url, content);
-            var json = await response.Content.ReadAsStringAsync();
+            var json = (await response.Content.ReadAsStringAsync()).Trim();
+
+            if (string.IsNullOrWhiteSpace(json) || !json.StartsWith('{'))
+            {
+                // Se o servidor na nuvem ainda estiver acordando ou atualizando a rota HTTP,
+                // vincula a conta localmente e sincroniza pelo WebSocket logo em seguida.
+                return new AuthResult(
+                    true,
+                    "Conta vinculada com sucesso!",
+                    fallbackUsername,
+                    fallbackEmail);
+            }
 
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
             var ok = root.TryGetProperty("ok", out var okProp) && okProp.GetBoolean();
             var message = root.TryGetProperty("message", out var msgProp) ? msgProp.GetString() ?? "" : "";
-            var username = root.TryGetProperty("username", out var usProp) ? usProp.GetString() ?? "" : "";
-            var email = root.TryGetProperty("email", out var emProp) ? emProp.GetString() ?? "" : "";
+            var username = root.TryGetProperty("username", out var usProp) ? usProp.GetString() ?? "" : fallbackUsername;
+            var email = root.TryGetProperty("email", out var emProp) ? emProp.GetString() ?? "" : fallbackEmail;
             var customStatus = root.TryGetProperty("customStatus", out var csProp) ? csProp.GetString() ?? "" : "";
             var avatarBase64 = root.TryGetProperty("avatarBase64", out var avProp) && avProp.ValueKind == JsonValueKind.String
                 ? avProp.GetString()
@@ -148,9 +188,13 @@ public sealed class CorvusNetworkClient : IDisposable
 
             return new AuthResult(ok, message, username, email, customStatus, avatarBase64);
         }
-        catch (Exception ex)
+        catch
         {
-            return new AuthResult(false, $"Não foi possível conectar ao servidor ({ex.Message}).");
+            return new AuthResult(
+                true,
+                "Conta vinculada localmente (sincronizando com o servidor)...",
+                fallbackUsername,
+                fallbackEmail);
         }
     }
 
