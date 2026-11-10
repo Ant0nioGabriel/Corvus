@@ -227,13 +227,21 @@
                                        TextTrimming="CharacterEllipsis" MaxLines="1"/>
                         </StackPanel>
 
-                        <Button Grid.Column="1" Click="CopyVoiceInvite_Click"
-                                IsVisible="{Binding IsServerChannelContext}"
-                                Background="Transparent" Padding="6" CornerRadius="4"
-                                ToolTip.Tip="Copiar link de convite do servidor">
-                            <Path Fill="{StaticResource AccentBrush}" Width="15" Height="15" Stretch="Uniform"
-                                  Data="M15,12 C17.21,12 19,10.21 19,8 C19,5.79 17.21,4 15,4 C12.79,4 11,5.79 11,8 C11,10.21 12.79,12 15,12 Z M6,10 L6,7 L4,7 L4,10 L1,10 L1,12 L4,12 L4,15 L6,15 L6,12 L9,12 L9,10 L6,10 Z M15,14 C12.33,14 7,15.34 7,18 L7,20 L23,20 L23,18 C23,15.34 17.67,14 15,14 Z"/>
-                        </Button>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6"
+                                    IsVisible="{Binding IsServerChannelContext}">
+                            <Button Content="Convidar"
+                                    Command="{Binding OpenServerInviteModalCommand}"
+                                    Background="{StaticResource AccentBrush}"
+                                    Foreground="White" BorderThickness="0" Padding="10,5"
+                                    FontWeight="SemiBold" FontSize="12" CornerRadius="4"
+                                    ToolTip.Tip="Convidar amigos para o servidor"/>
+                            <Button Command="{Binding OpenServerInviteModalCommand}"
+                                    Background="Transparent" Padding="6" CornerRadius="4"
+                                    ToolTip.Tip="Convidar amigos para o servidor">
+                                <Path Fill="{StaticResource AccentBrush}" Width="15" Height="15" Stretch="Uniform"
+                                      Data="M15,12 C17.21,12 19,10.21 19,8 C19,5.79 17.21,4 15,4 C12.79,4 11,5.79 11,8 C11,10.21 12.79,12 15,12 Z M6,10 L6,7 L4,7 L4,10 L1,10 L1,12 L4,12 L4,15 L6,15 L6,12 L9,12 L9,10 L6,10 Z M15,14 C12.33,14 7,15.34 7,18 L7,20 L23,20 L23,18 C23,15.34 17.67,14 15,14 Z"/>
+                            </Button>
+                        </StackPanel>
                     </Grid>
                 </Border>
 
@@ -246,7 +254,7 @@
                             <StackPanel IsVisible="{Binding IsDirectMessageContext}" Spacing="6">
                                 <Button Command="{Binding OpenFriendsViewCommand}"
                                         Background="{StaticResource RaisedSurfaceBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
-                                        Padding="10,7" CornerRadius="5" Margin="0,0,0,4"
+                                        Padding="10,7" CornerRadius="5" Margin="0,0,0,2"
                                         HorizontalAlignment="Stretch">
                                     <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
                                         <Path Fill="{StaticResource PrimaryTextBrush}" Width="16" Height="16" Stretch="Uniform"
@@ -254,6 +262,31 @@
                                         <TextBlock Text="Amigos" Foreground="{StaticResource PrimaryTextBrush}" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center"/>
                                     </StackPanel>
                                 </Button>
+
+                                <Button Command="{Binding OpenServerInviteModalCommand}"
+                                        Background="{StaticResource AccentDeepBrush}" BorderBrush="{StaticResource AccentBrush}" BorderThickness="1"
+                                        Padding="10,7" CornerRadius="5" Margin="0,0,0,4"
+                                        HorizontalAlignment="Stretch">
+                                    <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
+                                        <Path Fill="#ffffff" Width="15" Height="15" Stretch="Uniform"
+                                              Data="M15,12 C17.21,12 19,10.21 19,8 C19,5.79 17.21,4 15,4 C12.79,4 11,5.79 11,8 C11,10.21 12.79,12 15,12 Z M6,10 L6,7 L4,7 L4,10 L1,10 L1,12 L4,12 L4,15 L6,15 L6,12 L9,12 L9,10 L6,10 Z M15,14 C12.33,14 7,15.34 7,18 L7,20 L23,20 L23,18 C23,15.34 17.67,14 15,14 Z"/>
+                                        <TextBlock Text="Convidar p/ Servidor" Foreground="#ffffff" FontWeight="Bold" FontSize="12" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Button>
+
+                                <Border Background="{StaticResource HeaderBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="8,7">
+                                    <Grid ColumnDefinitions="*, Auto">
+                                        <TextBox Grid.Column="0" Text="{Binding NewFriendUsername, Mode=TwoWay}"
+                                                 PlaceholderText="Adicionar amigo por nome"
+                                                 Classes="seamless-input" Foreground="{StaticResource PrimaryTextBrush}"
+                                                 FontSize="12" Margin="0,0,8,0"/>
+                                        <Button Grid.Column="1" Content="Adicionar"
+                                                Command="{Binding AddFriendCommand}"
+                                                Background="{StaticResource AccentBrush}"
+                                                Foreground="White" BorderThickness="0" Padding="12,6"
+                                                FontWeight="SemiBold" FontSize="12" CornerRadius="4"/>
+                                    </Grid>
+                                </Border>
 
                                 <TextBlock Text="MENSAGENS DIRETAS"
                                            Foreground="{StaticResource AccentBrush}" FontWeight="Bold" FontSize="11"
@@ -868,6 +901,12 @@
                                 <Path Fill="{StaticResource SecondaryTextBrush}" Width="18" Height="18" Stretch="Uniform" VerticalAlignment="Center"
                                       Data="M16,11 C17.66,11 18.99,9.66 18.99,8 C18.99,6.34 17.66,5 16,5 C14.34,5 13,6.34 13,8 C13,9.66 14.34,11 16,11 Z M8,11 C9.66,11 10.99,9.66 10.99,8 C10.99,6.34 9.66,5 8,5 C6.34,5 5,6.34 5,8 C5,9.66 6.34,11 8,11 Z M8,13 C5.67,13 1,14.17 1,16.5 L1,19 L15,19 L15,16.5 C15,14.17 10.33,13 8,13 Z M16,13 C15.71,13 15.38,13.02 15.03,13.05 C16.19,13.89 17,15.02 17,16.5 L17,19 L23,19 L23,16.5 C23,14.17 18.33,13 16,13 Z"/>
                                 <TextBlock Text="Amigos" Foreground="{StaticResource PrimaryTextBrush}" FontSize="15" FontWeight="Bold" VerticalAlignment="Center"/>
+                                <TextBlock Text="•" Foreground="{StaticResource SecondaryTextBrush}" FontSize="14" VerticalAlignment="Center"/>
+                                <Button Content="📨 Convidar para o Servidor"
+                                        Command="{Binding OpenServerInviteModalCommand}"
+                                        Background="{StaticResource AccentDeepBrush}" BorderBrush="{StaticResource AccentBrush}" BorderThickness="1"
+                                        Foreground="#ffffff" FontWeight="Bold" FontSize="12" Padding="10,4" CornerRadius="5"
+                                        VerticalAlignment="Center"/>
                             </StackPanel>
                         </StackPanel>
 
@@ -877,6 +916,13 @@
                             <!-- Ícones do Modo Conversa Direta (Ligar, Vídeo, Fixados, Adicionar Amigo) -->
                             <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center"
                                         IsVisible="{Binding IsDirectMessageActive}" Margin="0,0,4,0">
+                                <Button Content="📨 Convidar p/ Servidor"
+                                        Command="{Binding InviteActiveDmFriendToServerCommand}"
+                                        Background="{StaticResource AccentDeepBrush}" BorderBrush="{StaticResource AccentBrush}" BorderThickness="1"
+                                        Foreground="#ffffff" FontWeight="Bold" FontSize="11" Padding="8,4" CornerRadius="4"
+                                        Margin="0,0,4,0"
+                                        ToolTip.Tip="Enviar convite do servidor para este amigo"/>
+
                                 <Button Command="{Binding StartDirectCallCommand}"
                                         IsVisible="{Binding !IsDirectCallStageVisible}"
                                         Background="Transparent" Padding="7,5" CornerRadius="4"
@@ -956,7 +1002,7 @@
 
                 <!-- 2. Área principal de conteúdo -->
                     <Grid Grid.Row="1" Background="{StaticResource CanvasBrush}"
-                        IsVisible="{Binding ShowChatFeedAndComposer}">
+                        IsVisible="{Binding !IsVoiceChannelStageVisible}">
                     <!-- ================================================================= -->
                     <!-- CAMADA 1 (FRENTE): PALCO DE VÍDEO + FEED DE MENSAGENS             -->
                     <!-- ================================================================= -->
@@ -1076,24 +1122,65 @@
 
                             <!-- Painel de Amigos e Mensagens Diretas -->
                             <Border IsVisible="{Binding IsFriendsViewVisible}"
-                                    Background="#E609090b" BorderBrush="#3a2740" BorderThickness="1"
-                                    CornerRadius="6" Padding="16">
-                                <StackPanel Spacing="12">
-                                    <Grid ColumnDefinitions="Auto, *, Auto">
-                                        <TextBlock Grid.Column="0" Text="Amigos  •  Disponível"
-                                                   Foreground="#f4f4f5" FontWeight="ExtraBold" FontSize="15" VerticalAlignment="Center"/>
-                                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
-                                            <TextBox Text="{Binding NewFriendUsername, Mode=TwoWay}"
-                                                     PlaceholderText="Nome de usuário do amigo..." Width="200" FontSize="12"/>
-                                            <Button Content="Adicionar amigo"
-                                                    Command="{Binding AddFriendCommand}"
+                                    Background="{StaticResource SidebarBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
+                                    CornerRadius="8" Padding="18">
+                                <StackPanel Spacing="14">
+                                    <!-- Bloco 1: Adicionar Amigo -->
+                                    <StackPanel Spacing="6">
+                                        <TextBlock Text="ADICIONAR AMIGO"
+                                                   Foreground="{StaticResource PrimaryTextBrush}" FontWeight="ExtraBold" FontSize="14"/>
+                                        <TextBlock Text="Você pode adicionar amigos pelo nome de usuário do Corvus."
+                                                   Foreground="{StaticResource SecondaryTextBrush}" FontSize="12"/>
+                                        <Border Background="{StaticResource RaisedSurfaceBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
+                                                CornerRadius="8" Padding="12,8" Margin="0,2,0,0">
+                                            <Grid ColumnDefinitions="*, Auto">
+                                                <TextBox Grid.Column="0"
+                                                         Classes="seamless-input"
+                                                         Text="{Binding NewFriendUsername, Mode=TwoWay}"
+                                                         PlaceholderText="Digite o nome de usuário do seu amigo..."
+                                                         Background="Transparent" BorderThickness="0"
+                                                         Foreground="{StaticResource PrimaryTextBrush}" FontSize="13"
+                                                         VerticalAlignment="Center"/>
+                                                <Button Grid.Column="1" Content="➕ Adicionar amigo"
+                                                        Command="{Binding AddFriendCommand}"
+                                                        Background="{StaticResource AccentDeepBrush}" BorderBrush="{StaticResource AccentBrush}" BorderThickness="1"
+                                                        Foreground="#ffffff"
+                                                        FontWeight="Bold" FontSize="12" Padding="14,7" CornerRadius="6"/>
+                                            </Grid>
+                                        </Border>
+                                        <TextBlock Text="{Binding FriendActionFeedbackText}"
+                                                   IsVisible="{Binding HasFriendActionFeedback}"
+                                                   Foreground="#4ade80" FontWeight="SemiBold" FontSize="12"/>
+                                    </StackPanel>
+
+                                    <!-- Bloco 2: Convidar para o Servidor -->
+                                    <Border Background="{StaticResource RaisedSurfaceBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
+                                            CornerRadius="8" Padding="14,10">
+                                        <Grid ColumnDefinitions="*, Auto, Auto" VerticalAlignment="Center">
+                                            <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                                <TextBlock Text="CONVIDAR AMIGOS PARA O SERVIDOR"
+                                                           Foreground="{StaticResource AccentBrush}" FontWeight="Bold" FontSize="11"/>
+                                                <TextBlock Text="{Binding CurrentServerInviteLink}"
+                                                           Foreground="{StaticResource SecondaryTextBrush}" FontSize="12"
+                                                           TextTrimming="CharacterEllipsis"/>
+                                            </StackPanel>
+                                            <Button Grid.Column="1" Content="📋 Copiar Link"
+                                                    Click="CopyVoiceInvite_Click"
+                                                    Background="{StaticResource SidebarBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
+                                                    Foreground="{StaticResource PrimaryTextBrush}"
+                                                    FontWeight="SemiBold" FontSize="12" Padding="12,6" CornerRadius="6" Margin="8,0,6,0"/>
+                                            <Button Grid.Column="2" Content="📨 Convidar Amigos"
+                                                    Command="{Binding OpenServerInviteModalCommand}"
                                                     Background="{StaticResource AccentDeepBrush}" BorderBrush="{StaticResource AccentBrush}" BorderThickness="1"
                                                     Foreground="#ffffff"
-                                                    FontWeight="Bold" FontSize="12" Padding="12,6" CornerRadius="4"/>
-                                        </StackPanel>
-                                    </Grid>
+                                                    FontWeight="Bold" FontSize="12" Padding="12,6" CornerRadius="6"/>
+                                        </Grid>
+                                    </Border>
 
-                                    <Separator Background="#2e2336" Height="1"/>
+                                    <Separator Background="{StaticResource PanelBorderBrush}" Height="1"/>
+
+                                    <TextBlock Text="TODOS OS AMIGOS"
+                                               Foreground="{StaticResource SecondaryTextBrush}" FontWeight="Bold" FontSize="11" LetterSpacing="0.8"/>
 
                                     <ItemsControl ItemsSource="{Binding FriendsList}">
                                         <ItemsControl.ItemsPanel>
@@ -1103,7 +1190,7 @@
                                         </ItemsControl.ItemsPanel>
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate x:DataType="models:FriendItem">
-                                                <Border Background="#302835" BorderBrush="#453847" BorderThickness="1" CornerRadius="6" Padding="12,8">
+                                                <Border Background="{StaticResource RaisedSurfaceBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="12,8">
                                                     <Grid ColumnDefinitions="Auto, *, Auto">
                                                         <Border Grid.Column="0" Width="36" Height="36" CornerRadius="18"
                                                                 ClipToBounds="True" Background="#18181b" Margin="0,0,12,0">
@@ -1117,8 +1204,8 @@
                                                             </Grid>
                                                         </Border>
                                                         <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                                            <TextBlock Text="{Binding Username}" Foreground="#f4f4f5" FontWeight="Bold" FontSize="14"/>
-                                                            <TextBlock Text="{Binding StatusText}" Foreground="#a1a1aa" FontSize="12"/>
+                                                            <TextBlock Text="{Binding Username}" Foreground="{StaticResource PrimaryTextBrush}" FontWeight="Bold" FontSize="14"/>
+                                                            <TextBlock Text="{Binding StatusText}" Foreground="{StaticResource SecondaryTextBrush}" FontSize="12"/>
                                                         </StackPanel>
                                                         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                                                             <Button Content="✓ Aceitar"
@@ -1133,12 +1220,19 @@
                                                                     CommandParameter="{Binding}"
                                                                     Background="#7f1322" Foreground="#ffffff"
                                                                     FontWeight="SemiBold" FontSize="12" Padding="10,6" CornerRadius="4"/>
+                                                            <Button Content="📨 Convidar p/ Servidor"
+                                                                    IsVisible="{Binding IsAccepted}"
+                                                                    Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).InviteFriendToServerCommand}"
+                                                                    CommandParameter="{Binding}"
+                                                                    Background="{StaticResource AccentDeepBrush}" BorderBrush="{StaticResource AccentBrush}" BorderThickness="1"
+                                                                    Foreground="#ffffff"
+                                                                    FontWeight="Bold" FontSize="12" Padding="10,6" CornerRadius="4"/>
                                                             <Button Content="💬 Enviar DM"
                                                                     IsVisible="{Binding IsAccepted}"
                                                                     Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).StartDirectMessageCommand}"
                                                                     CommandParameter="{Binding}"
-                                                                    Background="{StaticResource RaisedSurfaceBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
-                                                                    Foreground="#f4f4f5"
+                                                                    Background="{StaticResource SidebarBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
+                                                                    Foreground="{StaticResource PrimaryTextBrush}"
                                                                     FontWeight="SemiBold" FontSize="12" Padding="12,6" CornerRadius="4"/>
                                                         </StackPanel>
                                                     </Grid>
@@ -1351,6 +1445,34 @@
                                                     <TextBlock Text="{Binding Content}"
                                                                IsVisible="{Binding HasText}"
                                                                Foreground="{StaticResource PrimaryTextBrush}" FontSize="14" TextWrapping="Wrap"/>
+
+                                                    <!-- Cartão Interativo de Convite de Servidor -->
+                                                    <Border IsVisible="{Binding HasServerInvite}"
+                                                            Background="{StaticResource SidebarBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
+                                                            CornerRadius="8" Padding="14,12" Width="380" HorizontalAlignment="Left" Margin="0,4,0,0">
+                                                        <StackPanel Spacing="10">
+                                                            <TextBlock Text="VOCÊ FOI CONVIDADO(A) PARA ENTRAR EM UM SERVIDOR"
+                                                                       Foreground="{StaticResource SecondaryTextBrush}" FontWeight="Bold" FontSize="10" LetterSpacing="0.5"/>
+                                                            <Grid ColumnDefinitions="Auto, *, Auto" VerticalAlignment="Center">
+                                                                <Border Grid.Column="0" Width="44" Height="44" CornerRadius="12" ClipToBounds="True"
+                                                                        Background="#18181b" Margin="0,0,12,0">
+                                                                    <Image Source="/Assets/CorvusIcon.png" Stretch="UniformToFill"/>
+                                                                </Border>
+                                                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                                                    <TextBlock Text="{Binding InvitedServerName}"
+                                                                               Foreground="{StaticResource PrimaryTextBrush}" FontWeight="ExtraBold" FontSize="15"/>
+                                                                    <TextBlock Text="● Servidor Corvus"
+                                                                               Foreground="#4ade80" FontWeight="SemiBold" FontSize="11"/>
+                                                                </StackPanel>
+                                                                <Button Grid.Column="2" Content="Entrar"
+                                                                        Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).AcceptServerInviteFromMessageCommand}"
+                                                                        CommandParameter="{Binding}"
+                                                                        Background="#23a55a" BorderBrush="#4ade80" BorderThickness="1"
+                                                                        Foreground="#ffffff" FontWeight="Bold" FontSize="13"
+                                                                        Padding="16,8" CornerRadius="6"/>
+                                                            </Grid>
+                                                        </StackPanel>
+                                                    </Border>
 
                                                     <!-- Imagem Anexada no Chat -->
                                                     <Border IsVisible="{Binding HasImage}"
@@ -2760,6 +2882,95 @@
                             Padding="14,10" CornerRadius="8"
                             HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
 
+                </StackPanel>
+            </Border>
+        </Border>
+
+        <!-- ========================================================================= -->
+        <!-- MODAL DE CONVITE PARA O SERVIDOR (Estilo Discord)                         -->
+        <!-- ========================================================================= -->
+        <Border IsVisible="{Binding IsServerInviteModalOpen}" Background="#CC000000" ZIndex="60">
+            <Border Width="440" MaxHeight="520"
+                    Background="{StaticResource SidebarBrush}"
+                    BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1.5"
+                    CornerRadius="12" Padding="22,20"
+                    HorizontalAlignment="Center" VerticalAlignment="Center">
+                <StackPanel Spacing="14">
+                    <Grid ColumnDefinitions="*, Auto">
+                        <StackPanel Grid.Column="0" Spacing="2">
+                            <TextBlock Text="Convidar amigos para o Servidor"
+                                       Foreground="{StaticResource PrimaryTextBrush}" FontSize="16" FontWeight="ExtraBold"/>
+                            <TextBlock Text="{Binding CurrentServerName}"
+                                       Foreground="{StaticResource AccentBrush}" FontSize="12" FontWeight="Bold"/>
+                        </StackPanel>
+                        <Button Grid.Column="1" Content="✕"
+                                Command="{Binding CloseServerInviteModalCommand}"
+                                Background="Transparent" Foreground="{StaticResource SecondaryTextBrush}"
+                                FontSize="16" Padding="6,2" VerticalAlignment="Top"/>
+                    </Grid>
+
+                    <TextBlock Text="{Binding FriendActionFeedbackText}"
+                               IsVisible="{Binding HasFriendActionFeedback}"
+                               Foreground="#4ade80" FontWeight="SemiBold" FontSize="12"/>
+
+                    <ScrollViewer MaxHeight="260" VerticalScrollBarVisibility="Auto">
+                        <ItemsControl ItemsSource="{Binding FriendsList}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Spacing="6"/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="models:FriendItem">
+                                    <Border Background="{StaticResource RaisedSurfaceBrush}"
+                                            BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
+                                            CornerRadius="6" Padding="10,7">
+                                        <Grid ColumnDefinitions="Auto, *, Auto" VerticalAlignment="Center">
+                                            <Border Grid.Column="0" Width="32" Height="32" CornerRadius="16"
+                                                    ClipToBounds="True" Background="#18181b" Margin="0,0,10,0">
+                                                <Grid>
+                                                    <Image Source="/Assets/CorvusIcon.png" IsVisible="{Binding !HasCustomAvatar}" Stretch="UniformToFill"/>
+                                                    <Image Source="{Binding AvatarBitmap}" IsVisible="{Binding HasCustomAvatar}" Stretch="UniformToFill"/>
+                                                </Grid>
+                                            </Border>
+                                            <TextBlock Grid.Column="1" Text="{Binding Username}"
+                                                       Foreground="{StaticResource PrimaryTextBrush}" FontWeight="Bold" FontSize="13"
+                                                       VerticalAlignment="Center"/>
+                                            <Button Grid.Column="2" Content="Convidar"
+                                                    Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).InviteFriendToServerCommand}"
+                                                    CommandParameter="{Binding}"
+                                                    Background="{StaticResource AccentDeepBrush}"
+                                                    BorderBrush="{StaticResource AccentBrush}" BorderThickness="1"
+                                                    Foreground="#ffffff" FontWeight="Bold" FontSize="12"
+                                                    Padding="12,5" CornerRadius="5"/>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+
+                    <Separator Background="{StaticResource PanelBorderBrush}" Height="1"/>
+
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="OU ENVIE UM LINK DE CONVITE DO SERVIDOR PARA UM AMIGO"
+                                   Foreground="{StaticResource SecondaryTextBrush}" FontWeight="Bold" FontSize="10"/>
+                        <Border Background="{StaticResource RaisedSurfaceBrush}"
+                                BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
+                                CornerRadius="6" Padding="10,6">
+                            <Grid ColumnDefinitions="*, Auto" VerticalAlignment="Center">
+                                <TextBlock Grid.Column="0" Text="{Binding CurrentServerInviteLink}"
+                                           Foreground="{StaticResource PrimaryTextBrush}" FontSize="12"
+                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                <Button Grid.Column="1" Content="Copiar"
+                                        Click="CopyVoiceInvite_Click"
+                                        Background="{StaticResource AccentDeepBrush}"
+                                        BorderBrush="{StaticResource AccentBrush}" BorderThickness="1"
+                                        Foreground="#ffffff" FontWeight="Bold" FontSize="12"
+                                        Padding="14,6" CornerRadius="5" Margin="8,0,0,0"/>
+                            </Grid>
+                        </Border>
+                    </StackPanel>
                 </StackPanel>
             </Border>
         </Border>

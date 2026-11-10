@@ -23,4 +23,35 @@ public sealed record ChatMessage(
     public bool HasSenderAvatar => SenderAvatar is not null;
     public string VoiceNoteLabel => $"Mensagem de voz ({VoiceNoteDuration ?? "0:02"})";
     public string HeaderText => $"{Sender} [{Role}]  •  {Timestamp}";
+
+    public bool HasServerInvite =>
+        !string.IsNullOrWhiteSpace(Content) &&
+        Content.Contains("corvus://convite/", System.StringComparison.OrdinalIgnoreCase);
+
+    public string InvitedServerName
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(Content))
+            {
+                return "CORVUS";
+            }
+
+            var idx = Content.IndexOf("corvus://convite/", System.StringComparison.OrdinalIgnoreCase);
+            if (idx < 0)
+            {
+                return "CORVUS";
+            }
+
+            var raw = Content[(idx + "corvus://convite/".Length)..].Trim();
+            var endIdx = raw.IndexOfAny(new[] { ' ', '\r', '\n', '\t' });
+            if (endIdx >= 0)
+            {
+                raw = raw[..endIdx];
+            }
+
+            var decoded = System.Uri.UnescapeDataString(raw.Trim('/'));
+            return string.IsNullOrWhiteSpace(decoded) ? "CORVUS" : decoded;
+        }
+    }
 }

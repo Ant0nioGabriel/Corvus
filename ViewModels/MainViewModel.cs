@@ -1054,6 +1054,27 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         MungaTextChannelForeground = channel == "munga" ? "#ffffff" : "#9e94a8";
     }
 
+    [ObservableProperty]
+    private string _friendActionFeedbackText = "";
+
+    [ObservableProperty]
+    private bool _hasFriendActionFeedback;
+
+    [ObservableProperty]
+    private bool _isServerInviteModalOpen;
+
+    private async Task ShowFriendFeedbackAsync(string text)
+    {
+        FriendActionFeedbackText = text;
+        HasFriendActionFeedback = !string.IsNullOrWhiteSpace(text);
+        await Task.Delay(3500);
+        if (FriendActionFeedbackText == text)
+        {
+            HasFriendActionFeedback = false;
+            FriendActionFeedbackText = "";
+        }
+    }
+
     [RelayCommand]
     private void OpenFriendsView()
     {
@@ -1064,23 +1085,134 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     }
 
     [RelayCommand]
+    private void OpenServerInviteModal()
+    {
+        IsServerInviteModalOpen = true;
+    }
+
+    [RelayCommand]
+    private void CloseServerInviteModal()
+    {
+        IsServerInviteModalOpen = false;
+    }
+
+    [RelayCommand]
     private async Task AddFriend()
     {
-        var name = NewFriendUsername.Trim();
+        var raw = NewFriendUsername.Trim();
+        if (string.IsNullOrEmpty(raw))
+        {
+            return;
+        }
+
+        // Se o usuário digitou "Nome#1234", extrai o nome de usuário
+        var hashIdx = raw.IndexOf('#');
+        var name = hashIdx > 0 ? raw[..hashIdx].Trim() : raw;
         if (string.IsNullOrEmpty(name))
         {
             return;
         }
 
         NewFriendUsername = "";
+
+        if (!_networkClient.IsConnected)
+        {
+            try
+            {
+                await ConnectToServerInternalAsync();
+            }
+            catch
+            {
+            }
+        }
+
         if (_networkClient.IsConnected)
         {
             await _networkClient.SendFriendRequestAsync(name);
         }
-        else if (!FriendsList.Any(f => f.Username.Equals(name, StringComparison.OrdinalIgnoreCase)))
+
+        if (!FriendsList.Any(f => f.Username.Equals(name, StringComparison.OrdinalIgnoreCase)))
         {
             FriendsList.Add(new FriendItem(name, "Pedido de amizade enviado (Pendente)", false, "Amigo", "outgoing_pending"));
         }
+
+        _ = ShowFriendFeedbackAsync($"✓ Pedido de amizade enviado para {name}!");
+    }
+
+    [RelayCommand]
+    private async Task InviteFriendToServer(FriendItem? friend)
+    {
+        if (friend is null || string.IsNullOrWhiteSpace(friend.Username))
+        {
+            return;
+        }
+
+        await SendServerInviteToUserAsync(friend.Username);
+    }
+
+    [RelayCommand]
+    private async Task InviteActiveDmFriendToServer()
+    {
+        if (string.IsNullOrWhiteSpace(ActiveDmTargetUser))
+        {
+            return;
+        }
+
+        await SendServerInviteToUserAsync(ActiveDmTargetUser);
+    }
+
+    private async Task SendServerInviteToUserAsync(string targetUsername)
+    {
+        var serverName = string.IsNullOrWhiteSpace(CurrentServerName) ? "CORVUS" : CurrentServerName;
+        HasJoinedPrimaryServer = true;
+        SaveJoinedServerSetting(serverName);
+
+        var inviteLink = CurrentServerInviteLink;
+        var messageText = $"📩 Convite para entrar no servidor {serverName}: {inviteLink}";
+
+        if (!_networkClient.IsConnected)
+        {
+            try
+            {
+                await ConnectToServerInternalAsync();
+            }
+            catch
+            {
+            }
+        }
+
+        if (_networkClient.IsConnected)
+        {
+            await _networkClient.SendChatMessageAsync(messageText, targetUser: targetUsername);
+        }
+        else
+        {
+            ChatMessages.Add(new ChatMessage(
+                Username,
+                CurrentUserRoleText,
+                $"dm:{targetUsername}",
+                messageText,
+                DateTime.Now.ToString("HH:mm"),
+                TargetUser: targetUsername,
+                SenderAvatar: UserAvatarBitmap));
+        }
+
+        _ = ShowFriendFeedbackAsync($"✓ Convite do servidor {serverName} enviado para {targetUsername}!");
+    }
+
+    [RelayCommand]
+    private async Task AcceptServerInviteFromMessage(ChatMessage? message)
+    {
+        var serverName = message?.InvitedServerName;
+        if (string.IsNullOrWhiteSpace(serverName))
+        {
+            serverName = "CORVUS";
+        }
+
+        HasJoinedPrimaryServer = true;
+        CurrentServerName = serverName.ToUpperInvariant();
+        SaveJoinedServerSetting(CurrentServerName);
+        await SelectPrimaryServer();
     }
 
     [RelayCommand]
