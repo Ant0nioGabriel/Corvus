@@ -1744,7 +1744,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     public bool ShowStageEmptyMessage => IsStageGridView && StageTiles.Count == 0;
 
-    public bool ShowStageSecondaryStrip => IsStageFocusView && !IsStageStripCollapsed && StageSecondaryTiles.Count > 0;
+    public bool ShowStageSecondaryStrip => IsStageFocusView && !IsVoiceStageFullscreen &&
+                                           !IsStageStripCollapsed && StageSecondaryTiles.Count > 0;
 
     public bool ShowStageStripToggle => IsStageFocusView && StageSecondaryTiles.Count > 0;
 
@@ -1777,6 +1778,22 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     public string StageChannelTitle => _activeChannelName;
 
     public int VoiceStageColumn => IsVoiceStageFullscreen ? 0 : 2;
+
+    public Avalonia.Thickness VoiceStageMargin => IsVoiceStageFullscreen
+        ? new Avalonia.Thickness(0)
+        : new Avalonia.Thickness(18, 12);
+
+    public Avalonia.Thickness VoiceStageMediaMargin => IsVoiceStageFullscreen
+        ? new Avalonia.Thickness(0)
+        : new Avalonia.Thickness(0, 0, 0, 54);
+
+    public Avalonia.Thickness StageTileBorderThickness => IsVoiceStageFullscreen
+        ? new Avalonia.Thickness(0)
+        : new Avalonia.Thickness(2);
+
+    public Avalonia.CornerRadius StageTileCornerRadius => IsVoiceStageFullscreen
+        ? new Avalonia.CornerRadius(0)
+        : new Avalonia.CornerRadius(10);
 
     public int VoiceStageColumnSpan => !IsVoiceChannelStageVisible
         ? 1
@@ -1837,6 +1854,11 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     {
         OnPropertyChanged(nameof(VoiceStageColumn));
         OnPropertyChanged(nameof(VoiceStageColumnSpan));
+        OnPropertyChanged(nameof(VoiceStageMargin));
+        OnPropertyChanged(nameof(VoiceStageMediaMargin));
+        OnPropertyChanged(nameof(StageTileBorderThickness));
+        OnPropertyChanged(nameof(StageTileCornerRadius));
+        NotifyStageLayoutChanged();
     }
 
     partial void OnIsMutedChanged(bool value) => NotifyStageControlsChanged();
@@ -2048,6 +2070,13 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private void ToggleVoiceStageFullscreen()
     {
+        if (!IsVoiceStageFullscreen && IsStageGridView && StageTiles.Count > 0)
+        {
+            _forceStageGridView = false;
+            FocusStageTileInternal(StageTiles.FirstOrDefault(tile => tile.IsStream) ?? StageTiles[0]);
+        }
+
+        IsVoiceStageMenuOpen = false;
         IsVoiceStageFullscreen = !IsVoiceStageFullscreen;
     }
 
