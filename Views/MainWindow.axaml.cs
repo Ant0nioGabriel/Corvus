@@ -49,9 +49,13 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (e.PropertyName == nameof(MainViewModel.IsStreamFullscreen))
+        if (e.PropertyName == nameof(MainViewModel.IsStreamFullscreen) ||
+            e.PropertyName == nameof(MainViewModel.IsVoiceStageFullscreen))
         {
-            if (_boundViewModel.IsStreamFullscreen)
+            var shouldBeFullscreen =
+                _boundViewModel.IsStreamFullscreen || _boundViewModel.IsVoiceStageFullscreen;
+
+            if (shouldBeFullscreen)
             {
                 if (WindowState != WindowState.FullScreen)
                 {
@@ -171,9 +175,11 @@ public partial class MainWindow : Window
 
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Escape && DataContext is MainViewModel { IsStreamFullscreen: true } vm)
+        if (e.Key == Key.Escape && DataContext is MainViewModel vm &&
+            (vm.IsStreamFullscreen || vm.IsVoiceStageFullscreen))
         {
             vm.IsStreamFullscreen = false;
+            vm.IsVoiceStageFullscreen = false;
             e.Handled = true;
         }
     }

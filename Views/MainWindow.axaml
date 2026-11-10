@@ -29,6 +29,50 @@
         <SolidColorBrush x:Key="PrimaryTextBrush" Color="#f4f4f5"/>
         <SolidColorBrush x:Key="SecondaryTextBrush" Color="#a1a1aa"/>
 
+        <DataTemplate x:Key="VoiceStageTileTemplate" x:DataType="models:StageTile">
+            <Button Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).FocusStageTileCommand}"
+                    CommandParameter="{Binding}" Width="210" Height="118" Padding="0"
+                    Background="Transparent" BorderThickness="0">
+                <Border Background="{StaticResource RaisedSurfaceBrush}"
+                        BorderBrush="{Binding IsFocusedBorderBrush}" BorderThickness="2"
+                        CornerRadius="8" ClipToBounds="True">
+                    <Grid>
+                        <Image Source="{Binding $parent[Window].((vm:MainViewModel)DataContext).CurrentScreenFrame}"
+                               IsVisible="{Binding ShowLocalScreen}" Stretch="Uniform"/>
+                        <Image Source="{Binding $parent[Window].((vm:MainViewModel)DataContext).RemoteScreenFrame}"
+                               IsVisible="{Binding ShowRemoteScreen}" Stretch="Uniform"/>
+                        <Image Source="{Binding $parent[Window].((vm:MainViewModel)DataContext).CurrentCameraFrame}"
+                               IsVisible="{Binding ShowLocalCamera}" Stretch="UniformToFill"/>
+                        <Image Source="{Binding $parent[Window].((vm:MainViewModel)DataContext).RemoteCameraFrame}"
+                               IsVisible="{Binding ShowRemoteCamera}" Stretch="UniformToFill"/>
+                        <Border IsVisible="{Binding ShowAvatar}" Width="64" Height="64" CornerRadius="32"
+                                Background="{StaticResource SidebarBrush}" HorizontalAlignment="Center"
+                                VerticalAlignment="Center" ClipToBounds="True">
+                            <Grid>
+                                <Image Source="{Binding AvatarBitmap}" IsVisible="{Binding HasCustomAvatar}"
+                                       Stretch="UniformToFill"/>
+                                <TextBlock Text="{Binding Username}" IsVisible="{Binding !HasCustomAvatar}"
+                                           Foreground="{StaticResource PrimaryTextBrush}" FontWeight="Bold"
+                                           FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Border>
+                        <Border IsVisible="{Binding ShowWatchOverlay}" Background="#99000000">
+                            <TextBlock Text="▶ Assistir transmissão" Foreground="White" FontWeight="SemiBold"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <Border Background="#aa111116" Padding="8,5" VerticalAlignment="Bottom">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Text="{Binding DisplayTitle}" Foreground="{StaticResource PrimaryTextBrush}"
+                                           FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Grid.Column="1" Text="{Binding RoleBadge}"
+                                           Foreground="{StaticResource SecondaryTextBrush}" FontSize="10"/>
+                            </Grid>
+                        </Border>
+                    </Grid>
+                </Border>
+            </Button>
+        </DataTemplate>
+
         <LinearGradientBrush x:Key="ActiveChannelGradientBrush" StartPoint="0%,50%" EndPoint="100%,50%">
             <GradientStop Color="#1d1522" Offset="0.0"/>
             <GradientStop Color="#521627" Offset="0.45"/>
@@ -82,7 +126,8 @@
             <!-- ========================================================================= -->
             <!-- COLUNA 0: BARRA DE SERVIDORES (Preto Obsidiana & Carmesim)                -->
             <!-- ========================================================================= -->
-                <Border Grid.Column="0" Background="{StaticResource ServerRailBrush}"
+                <Border Grid.Column="0" IsVisible="{Binding !IsVoiceStageFullscreen}"
+                    Background="{StaticResource ServerRailBrush}"
                     BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="0,0,1,0">
                 <Grid>
                     <StackPanel Margin="0,14" Spacing="10" HorizontalAlignment="Center">
@@ -159,7 +204,8 @@
             <!-- ========================================================================= -->
             <!-- COLUNA 1: CANAIS DO SERVIDOR + PAINEL DE VOZ                              -->
             <!-- ========================================================================= -->
-            <Grid Grid.Column="1" RowDefinitions="44, *, Auto" Background="{StaticResource SidebarBrush}">
+            <Grid Grid.Column="1" IsVisible="{Binding !IsVoiceStageFullscreen}"
+                RowDefinitions="44, *, Auto" Background="{StaticResource SidebarBrush}">
 
                 <!-- Topo da Coluna 1: Nome do Servidor (no servidor) OU Amigos/MDs (em conversa privada) -->
                 <Border Grid.Row="0" Background="{StaticResource HeaderBrush}"
@@ -769,7 +815,9 @@
             <!-- ========================================================================= -->
             <!-- COLUNA 2: PALCO CENTRAL -->
             <!-- ========================================================================= -->
-            <Grid Grid.Column="2" RowDefinitions="44, *, Auto" Background="{StaticResource CanvasBrush}">
+            <Grid Grid.Column="{Binding VoiceStageColumn}"
+                Grid.ColumnSpan="{Binding VoiceStageColumnSpan}"
+                RowDefinitions="44, *, Auto" Background="{StaticResource CanvasBrush}">
 
                 <!-- 1. CABEÇALHO DO CANAL OU CONVERSA DIRETA (Sem exibir o endereço do servidor) -->
                 <Border Grid.Row="0" Background="{StaticResource HeaderBrush}"
@@ -907,7 +955,8 @@
                 </Border>
 
                 <!-- 2. Área principal de conteúdo -->
-                <Grid Grid.Row="1" Background="{StaticResource CanvasBrush}">
+                    <Grid Grid.Row="1" Background="{StaticResource CanvasBrush}"
+                        IsVisible="{Binding ShowChatFeedAndComposer}">
                     <!-- ================================================================= -->
                     <!-- CAMADA 1 (FRENTE): PALCO DE VÍDEO + FEED DE MENSAGENS             -->
                     <!-- ================================================================= -->
@@ -915,114 +964,6 @@
 
                         <!-- 2A. Palco de Ligação Direta + Palco do Canal de Voz + Banner de Transmissão + Câmera + Painel de Amigos -->
                         <StackPanel Grid.Row="0" Spacing="10">
-
-                            <!-- PALCO DO CANAL DE VOZ DO SERVIDOR (Estilo Discord: Cards de Participantes + Card Degradê + Convidar para Voz) -->
-                            <Border IsVisible="{Binding IsVoiceChannelStageVisible}"
-                                    Background="#050507"
-                                    Padding="24,22,24,20"
-                                    MinHeight="470"
-                                    HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
-                                <Grid RowDefinitions="*, Auto, Auto" RowSpacing="14" HorizontalAlignment="Center" VerticalAlignment="Center">
-
-                                    <!-- 1. Grade de Cards dos Participantes na Chamada de Voz -->
-                                    <ItemsControl Grid.Row="0" ItemsSource="{Binding ActiveVoiceChannelMembers}" HorizontalAlignment="Center">
-                                        <ItemsControl.ItemsPanel>
-                                            <ItemsPanelTemplate>
-                                                <WrapPanel Orientation="Horizontal" HorizontalAlignment="Center"/>
-                                            </ItemsPanelTemplate>
-                                        </ItemsControl.ItemsPanel>
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate x:DataType="models:RoomMember">
-                                                <Border Width="490" Height="215" CornerRadius="12"
-                                                        Background="#292726"
-                                                        BorderBrush="{Binding SpeakingBorderBrush}" BorderThickness="2"
-                                                        Margin="6" ClipToBounds="True">
-                                                    <Grid>
-                                                        <!-- Avatar Circular Centralizado (igual ao Discord) -->
-                                                        <Border Width="84" Height="84" CornerRadius="42" ClipToBounds="True"
-                                                                Background="#ffffff"
-                                                                BorderBrush="{Binding SpeakingBorderBrush}" BorderThickness="3"
-                                                                HorizontalAlignment="Center" VerticalAlignment="Center">
-                                                            <Grid>
-                                                                <Image Source="/Assets/CorvusIcon.png" IsVisible="{Binding !HasCustomAvatar}" Stretch="UniformToFill"/>
-                                                                <Image Source="{Binding AvatarBitmap}" IsVisible="{Binding HasCustomAvatar}" Width="84" Height="84" Stretch="UniformToFill"/>
-                                                            </Grid>
-                                                        </Border>
-
-                                                        <!-- Nome do participante no canto inferior esquerdo do card -->
-                                                        <Border Background="#9909090b" CornerRadius="6" Padding="10,4"
-                                                                HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="12,0,0,10">
-                                                            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                                                <TextBlock Text="{Binding Username}" Foreground="#f4f4f5" FontWeight="SemiBold" FontSize="12"/>
-                                                                <TextBlock Text="{Binding RoleBadge}" FontSize="11" VerticalAlignment="Center"/>
-                                                            </StackPanel>
-                                                        </Border>
-                                                    </Grid>
-                                                </Border>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-
-                                    <!-- 2. Card Inferior com Degradê Roxo/Carmesim e Ilustração Central (Estilo Discord) -->
-                                    <Border Grid.Row="1" Width="490" Height="175" CornerRadius="12"
-                                            BorderBrush="#2a162d" BorderThickness="1"
-                                            HorizontalAlignment="Center" ClipToBounds="True"
-                                            IsVisible="{Binding !HasActiveStream}">
-                                        <Border.Background>
-                                            <LinearGradientBrush StartPoint="50%,0%" EndPoint="50%,100%">
-                                                <GradientStop Color="#4c133b" Offset="0.0"/>
-                                                <GradientStop Color="#24091e" Offset="0.52"/>
-                                                <GradientStop Color="#060508" Offset="1.0"/>
-                                            </LinearGradientBrush>
-                                        </Border.Background>
-                                        <Grid HorizontalAlignment="Center" VerticalAlignment="Center">
-                                            <StackPanel Orientation="Horizontal" Spacing="-8" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                                <!-- Casco/Escudo Neon Roxo -->
-                                                <Border Width="68" Height="56" CornerRadius="28" Background="#a855f7" BorderBrush="#3b0764" BorderThickness="3"
-                                                        VerticalAlignment="Bottom" Margin="0,0,0,6">
-                                                    <TextBlock Text="🛡️" FontSize="30" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                                </Border>
-                                                <!-- Troféu Estrela Azul/Roxo -->
-                                                <Border Width="76" Height="76" CornerRadius="18" Background="#6366f1" BorderBrush="#312e81" BorderThickness="3"
-                                                        VerticalAlignment="Center">
-                                                    <TextBlock Text="🏆" FontSize="38" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                                </Border>
-                                                <!-- Cristal Verde Esmeralda -->
-                                                <Border Width="44" Height="44" CornerRadius="12" Background="#10b981" BorderBrush="#064e3b" BorderThickness="2.5"
-                                                        VerticalAlignment="Bottom" Margin="-12,0,0,-4">
-                                                    <TextBlock Text="💎" FontSize="22" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                                </Border>
-                                            </StackPanel>
-                                        </Grid>
-                                    </Border>
-
-                                    <!-- 3. Botões Inferiores: "Convidar para voz" e "Escolher atividade / Compartilhar tela" -->
-                                    <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="10"
-                                                HorizontalAlignment="Center" Margin="0,4,0,0">
-                                        <Button Click="CopyVoiceInvite_Click"
-                                                Background="#18181b" BorderBrush="#2e2e34" BorderThickness="1"
-                                                CornerRadius="8" Padding="16,9"
-                                                ToolTip.Tip="Copiar convite do servidor para enviar ao seu amigo">
-                                            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                                <Path Fill="#f4f4f5" Width="15" Height="15" Stretch="Uniform"
-                                                      Data="M15,12 C17.21,12 19,10.21 19,8 C19,5.79 17.21,4 15,4 C12.79,4 11,5.79 11,8 C11,10.21 12.79,12 15,12 Z M6,10 L6,7 L4,7 L4,10 L1,10 L1,12 L4,12 L4,15 L6,15 L6,12 L9,12 L9,10 L6,10 Z M15,14 C12.33,14 7,15.34 7,18 L7,20 L23,20 L23,18 C23,15.34 17.67,14 15,14 Z"/>
-                                                <TextBlock Text="{Binding VoiceInviteButtonText}" Foreground="#f4f4f5" FontWeight="SemiBold" FontSize="13"/>
-                                            </StackPanel>
-                                        </Button>
-
-                                        <Button Command="{Binding OpenOrStopScreenShareCommand}"
-                                                Background="#18181b" BorderBrush="#2e2e34" BorderThickness="1"
-                                                CornerRadius="8" Padding="16,9"
-                                                ToolTip.Tip="Compartilhar tela ou aplicativo na chamada">
-                                            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                                <TextBlock Text="❖" Foreground="#f4f4f5" FontSize="14" VerticalAlignment="Center"/>
-                                                <TextBlock Text="Escolher atividade" Foreground="#f4f4f5" FontWeight="SemiBold" FontSize="13"/>
-                                            </StackPanel>
-                                        </Button>
-                                    </StackPanel>
-
-                                </Grid>
-                            </Border>
 
                             <!-- PALCO DE LIGAÇÃO DIRETA (Estilo Imagem de Referência: 2 Avatares Redondos + Barra de Controle em Pílulas) -->
                             <Border IsVisible="{Binding IsDirectCallStageVisible}"
@@ -1257,163 +1198,10 @@
                             </Border>
 
                             <!-- Seletor / Prévia de Compartilhamento do Próprio Usuário -->
-                            <Border IsVisible="{Binding IsScreenSharePanelVisible}"
+                            <Border IsVisible="{Binding ShowInlineSharePreview}"
                                     Background="#EB09090b" BorderBrush="#3a2740" BorderThickness="1"
                                     CornerRadius="8" Padding="14" HorizontalAlignment="Center" Width="740">
                                 <StackPanel Spacing="12">
-                                    <Grid IsVisible="{Binding !IsScreenSharing}" RowDefinitions="Auto, *, Auto">
-                                        <Border Grid.Row="0" Background="#040405" BorderBrush="#2e2336" BorderThickness="1" CornerRadius="6" Padding="4" Margin="0,0,0,12">
-                                            <Grid ColumnDefinitions="*, *, Auto, Auto">
-                                                <Button Grid.Column="0" Content="🗔  Aplicativos"
-                                                        Command="{Binding SelectApplicationsTabCommand}"
-                                                        Background="{Binding AppsTabBackground}" Foreground="#f4f4f5"
-                                                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                                                        FontWeight="SemiBold" Padding="10,7" CornerRadius="4"/>
-                                                <Button Grid.Column="1" Content="🖥️  Tela Inteira"
-                                                        Command="{Binding SelectScreensTabCommand}"
-                                                        Background="{Binding ScreensTabBackground}" Foreground="#f4f4f5"
-                                                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                                                        FontWeight="SemiBold" Padding="10,7" CornerRadius="4"/>
-                                                <Button Grid.Column="2" Content="🔄" ToolTip.Tip="Atualizar lista de janelas"
-                                                        Command="{Binding RefreshCaptureSourcesCommand}"
-                                                        Background="Transparent" Foreground="#a1a1aa"
-                                                        Padding="10,7" Margin="4,0,0,0"/>
-                                                <Button Grid.Column="3" Content="✕" ToolTip.Tip="Fechar seletor"
-                                                        Command="{Binding OpenOrStopScreenShareCommand}"
-                                                        Background="Transparent" Foreground="{StaticResource AccentBrush}"
-                                                        Padding="10,7" Margin="2,0,0,0"/>
-                                            </Grid>
-                                        </Border>
-
-                                        <ScrollViewer Grid.Row="1" MaxHeight="310" VerticalScrollBarVisibility="Auto">
-                                            <ItemsControl ItemsSource="{Binding AvailableCaptureSources}">
-                                                <ItemsControl.ItemsPanel>
-                                                    <ItemsPanelTemplate>
-                                                        <WrapPanel Orientation="Horizontal" HorizontalAlignment="Center"/>
-                                                    </ItemsPanelTemplate>
-                                                </ItemsControl.ItemsPanel>
-                                                <ItemsControl.ItemTemplate>
-                                                    <DataTemplate x:DataType="models:ScreenCaptureSource">
-                                                        <Button Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).SelectCaptureSourceCommand}"
-                                                                CommandParameter="{Binding}"
-                                                                Background="#0f0f12" BorderBrush="#2e2336" BorderThickness="1"
-                                                                Padding="6" Margin="5" CornerRadius="6"
-                                                                Width="320">
-                                                            <StackPanel Spacing="6">
-                                                                <Border Background="#040405" BorderBrush="#3a2740" BorderThickness="1"
-                                                                        CornerRadius="4" Height="160" ClipToBounds="True">
-                                                                    <Image Source="{Binding Thumbnail}" Stretch="UniformToFill"/>
-                                                                </Border>
-                                                                <TextBlock Text="{Binding Title}" Foreground="#f4f4f5"
-                                                                           FontSize="12" FontWeight="SemiBold"
-                                                                           TextTrimming="CharacterEllipsis" MaxLines="1"/>
-                                                            </StackPanel>
-                                                        </Button>
-                                                    </DataTemplate>
-                                                </ItemsControl.ItemTemplate>
-                                            </ItemsControl>
-                                        </ScrollViewer>
-
-                                        <Border Background="#CC141019" BorderBrush="#292033" BorderThickness="1" CornerRadius="4"
-                                                Padding="16,12" Margin="0,4,0,10">
-                                                <StackPanel Spacing="4" VerticalAlignment="Center">
-                                                    <StackPanel Orientation="Horizontal" Spacing="6">
-                                                        <TextBlock Text="+" Foreground="#b04656" FontFamily="Georgia, serif" FontSize="12" FontWeight="Bold"/>
-                                                        <TextBlock Text="{Binding ChatHeaderTitle, StringFormat='Bem-vindo(a) a #{0}'}" FontFamily="Georgia, serif" Foreground="#f4f4f5" FontSize="16"/>
-                                                    </StackPanel>
-                                                    <TextBlock Text="Este é o início do canal no servidor Corvus." Foreground="#9e94a8" FontSize="12" TextWrapping="Wrap"/>
-                                                </StackPanel>
-                                        </Border>
-
-                                        <Border Grid.Row="1" IsVisible="{Binding IsStreamSettingsPopupOpen}"
-                                                Background="#302835" BorderBrush="#4b3b4e" BorderThickness="1"
-                                                CornerRadius="6" Padding="14" Width="300"
-                                                HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,0,8">
-                                            <StackPanel Spacing="10">
-                                                <TextBlock Text="Modo de transmissão" Foreground="{StaticResource AccentBrush}" FontSize="12" FontWeight="Bold"/>
-                                                <Button Command="{Binding SelectGamesPresetCommand}"
-                                                        Background="#141418" BorderBrush="#2e2336" BorderThickness="1"
-                                                        HorizontalAlignment="Stretch" Padding="10,8">
-                                                    <Grid ColumnDefinitions="*, Auto">
-                                                        <StackPanel Spacing="2">
-                                                            <TextBlock Text="Jogos" Foreground="#f4f4f5" FontWeight="SemiBold" FontSize="13"/>
-                                                            <TextBlock Text="Vídeo mais suave (720p, 30fps)" Foreground="#a1a1aa" FontSize="11"/>
-                                                        </StackPanel>
-                                                        <RadioButton Grid.Column="1" IsChecked="{Binding IsGamesPreset}" IsHitTestVisible="False"/>
-                                                    </Grid>
-                                                </Button>
-                                                <Button Command="{Binding SelectClearTextPresetCommand}"
-                                                        Background="#141418" BorderBrush="#2e2336" BorderThickness="1"
-                                                        HorizontalAlignment="Stretch" Padding="10,8">
-                                                    <Grid ColumnDefinitions="*, Auto">
-                                                        <StackPanel Spacing="2">
-                                                            <TextBlock Text="Compartilhamento de tela" Foreground="#f4f4f5" FontWeight="SemiBold" FontSize="13"/>
-                                                            <TextBlock Text="Texto mais claro (Fonte, 15fps)" Foreground="#a1a1aa" FontSize="11"/>
-                                                        </StackPanel>
-                                                        <RadioButton Grid.Column="1" IsChecked="{Binding IsClearTextPreset}" IsHitTestVisible="False"/>
-                                                    </Grid>
-                                                </Button>
-                                                <Button Command="{Binding SelectCustomPresetCommand}"
-                                                        Background="#141418" BorderBrush="#2e2336" BorderThickness="1"
-                                                        HorizontalAlignment="Stretch" Padding="10,8">
-                                                    <Grid ColumnDefinitions="*, Auto">
-                                                        <TextBlock Text="Personalizada" Foreground="#f4f4f5" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center"/>
-                                                        <RadioButton Grid.Column="1" IsChecked="{Binding IsCustomStreamPreset}" IsHitTestVisible="False"/>
-                                                    </Grid>
-                                                </Button>
-                                                <StackPanel IsVisible="{Binding IsCustomStreamPreset}" Spacing="8">
-                                                    <Separator Background="#2e2336" Height="1"/>
-                                                    <Grid ColumnDefinitions="*, 140">
-                                                        <TextBlock Text="Resolução da tela" Foreground="#f4f4f5" FontSize="12" VerticalAlignment="Center"/>
-                                                        <ComboBox Grid.Column="1" ItemsSource="{Binding ResolutionOptions}"
-                                                                  SelectedItem="{Binding SelectedResolution, Mode=TwoWay}"
-                                                                  HorizontalAlignment="Stretch" FontSize="12">
-                                                            <ComboBox.ItemTemplate>
-                                                                <DataTemplate x:DataType="models:ScreenResolutionOption">
-                                                                    <TextBlock Text="{Binding DisplayName}"/>
-                                                                </DataTemplate>
-                                                            </ComboBox.ItemTemplate>
-                                                        </ComboBox>
-                                                    </Grid>
-                                                    <Grid ColumnDefinitions="*, 140">
-                                                        <TextBlock Text="Taxa de quadros" Foreground="#f4f4f5" FontSize="12" VerticalAlignment="Center"/>
-                                                        <ComboBox Grid.Column="1" ItemsSource="{Binding FpsOptions}"
-                                                                  SelectedItem="{Binding SelectedFps, Mode=TwoWay}"
-                                                                  HorizontalAlignment="Stretch" FontSize="12"/>
-                                                    </Grid>
-                                                </StackPanel>
-                                                <Separator Background="#2e2336" Height="1"/>
-                                                <CheckBox Content="Silenciar áudio da transmissão"
-                                                          IsChecked="{Binding MuteStreamAudio, Mode=TwoWay}"
-                                                          Foreground="#f4f4f5" FontSize="12"/>
-                                            </StackPanel>
-                                        </Border>
-
-                                        <Border Grid.Row="2" BorderBrush="#2e2336" BorderThickness="0,1,0,0" Padding="0,10,0,0" Margin="0,6,0,0">
-                                            <Grid ColumnDefinitions="*, Auto">
-                                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
-                                                    <TextBlock Text="{Binding StreamPresetTitle}" Foreground="#f4f4f5" FontWeight="Bold" FontSize="13"/>
-                                                    <TextBlock Text="{Binding StreamPresetSubtitle}" Foreground="#a1a1aa" FontSize="11"/>
-                                                </StackPanel>
-                                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                                    <Border Background="#040405" BorderBrush="#3a2740" BorderThickness="1" CornerRadius="4" Padding="2">
-                                                        <StackPanel Orientation="Horizontal" Spacing="2">
-                                                            <Button Content="SD" Command="{Binding SelectSdPresetCommand}"
-                                                                    Background="{Binding SdButtonBackground}" Foreground="#f4f4f5"
-                                                                    FontSize="11" FontWeight="Bold" Padding="10,5"/>
-                                                            <Button Content="HD" Command="{Binding SelectHdPresetCommand}"
-                                                                    Background="{Binding HdButtonBackground}" Foreground="{StaticResource AccentBrush}"
-                                                                    FontSize="11" FontWeight="Bold" Padding="10,5"/>
-                                                        </StackPanel>
-                                                    </Border>
-                                                    <Button Content="⚙️" Command="{Binding ToggleStreamSettingsPopupCommand}"
-                                                            Background="#141418" Foreground="#f4f4f5"
-                                                            BorderBrush="#3a2740" BorderThickness="1"
-                                                            FontSize="14" Padding="10,6" CornerRadius="4"/>
-                                                </StackPanel>
-                                            </Grid>
-                                        </Border>
-                                    </Grid>
 
                                     <!-- Prévia Local do Transmissor -->
                                     <StackPanel IsVisible="{Binding IsScreenSharing}" Spacing="8">
@@ -1629,6 +1417,240 @@
                     </Grid>
                 </Grid>
 
+                <Grid Grid.Row="1" IsVisible="{Binding IsVoiceChannelStageVisible}"
+                      Background="{StaticResource CanvasBrush}">
+                    <Grid Margin="18,14" RowDefinitions="Auto,*,Auto" RowSpacing="12">
+                        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
+                            <StackPanel Grid.Row="0" Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding StageChannelTitle}"
+                                           Foreground="{StaticResource PrimaryTextBrush}" FontSize="16" FontWeight="Bold"/>
+                                <TextBlock Text="Clique em um participante para colocá-lo em destaque"
+                                           Foreground="{StaticResource SecondaryTextBrush}" FontSize="11"/>
+                            </StackPanel>
+                            <Button x:Name="VoiceStageMenuButton" Grid.Row="0" Grid.Column="1"
+                                    Content="⋯" Command="{Binding ToggleVoiceStageMenuCommand}"
+                                    Background="{StaticResource RaisedSurfaceBrush}" Foreground="{StaticResource PrimaryTextBrush}"
+                                    BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
+                                    Width="38" Height="34" FontSize="20" Padding="0" CornerRadius="8"
+                                    ToolTip.Tip="Mais opções do palco"/>
+                            <Border Grid.Row="1" Grid.ColumnSpan="2" IsVisible="{Binding IsVoiceStageMenuOpen}"
+                                    Background="{StaticResource SidebarBrush}" BorderBrush="{StaticResource PanelBorderBrush}"
+                                    BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,8,0,0">
+                                <StackPanel Spacing="8">
+                                    <TextBlock Text="Opções da chamada" Foreground="{StaticResource SecondaryTextBrush}"
+                                               FontSize="11" FontWeight="Bold"/>
+                                    <CheckBox Content="Exibição em grade"
+                                              IsChecked="{Binding IsStageGridView, Mode=TwoWay}"
+                                              Foreground="{StaticResource PrimaryTextBrush}"/>
+                                    <CheckBox Content="Mostrar minha própria câmera"
+                                              IsChecked="{Binding ShowOwnCameraInStage, Mode=TwoWay}"
+                                              Foreground="{StaticResource PrimaryTextBrush}"/>
+                                    <CheckBox Content="Mostrar participantes sem vídeo"
+                                              IsChecked="{Binding ShowParticipantsWithoutVideo, Mode=TwoWay}"
+                                              Foreground="{StaticResource PrimaryTextBrush}"/>
+                                    <CheckBox Content="Prévia de novas mensagens"
+                                              IsChecked="{Binding ShowNewMessagePreview, Mode=TwoWay}"
+                                              Foreground="{StaticResource PrimaryTextBrush}"/>
+                                    <CheckBox Content="Silenciar áudio da transmissão"
+                                              IsChecked="{Binding MuteStreamAudio, Mode=TwoWay}"
+                                              Foreground="{StaticResource PrimaryTextBrush}"/>
+                                    <Separator Background="{StaticResource PanelBorderBrush}"/>
+                                    <Button Content="Alternar microfone" Command="{Binding ToggleMicrophoneCommand}"
+                                            Background="{StaticResource RaisedSurfaceBrush}" Foreground="{StaticResource PrimaryTextBrush}"
+                                            HorizontalAlignment="Stretch" Padding="9,6"/>
+                                    <Button Content="Alternar áudio" Command="{Binding ToggleDeafenCommand}"
+                                            Background="{StaticResource RaisedSurfaceBrush}" Foreground="{StaticResource PrimaryTextBrush}"
+                                            HorizontalAlignment="Stretch" Padding="9,6"/>
+                                    <Button Content="Tela cheia" Command="{Binding ToggleVoiceStageFullscreenCommand}"
+                                            Background="{StaticResource RaisedSurfaceBrush}" Foreground="{StaticResource PrimaryTextBrush}"
+                                            HorizontalAlignment="Stretch" Padding="9,6"/>
+                                    <Button Content="Janela flutuante" Command="{Binding ToggleStagePopOutCommand}"
+                                            IsEnabled="{Binding HasActiveStream}"
+                                            Background="{StaticResource RaisedSurfaceBrush}" Foreground="{StaticResource PrimaryTextBrush}"
+                                            HorizontalAlignment="Stretch" Padding="9,6"/>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+
+                        <Grid Grid.Row="1">
+                            <ItemsControl ItemsSource="{Binding StageTiles}"
+                                          IsVisible="{Binding IsStageGridView}"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel Orientation="Horizontal" HorizontalAlignment="Center"/>
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="models:StageTile">
+                                        <ContentControl Content="{Binding}"
+                                                        ContentTemplate="{StaticResource VoiceStageTileTemplate}"
+                                                        Margin="6"/>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <Border IsVisible="{Binding ShowStageEmptyMessage}"
+                                    Background="{StaticResource RaisedSurfaceBrush}" BorderBrush="{StaticResource PanelBorderBrush}"
+                                    BorderThickness="1" CornerRadius="10" Padding="24"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <TextBlock Text="Aguardando participantes na chamada..."
+                                           Foreground="{StaticResource SecondaryTextBrush}" FontSize="14"/>
+                            </Border>
+
+                            <Grid IsVisible="{Binding IsStageFocusView}" RowDefinitions="*,Auto" RowSpacing="10">
+                                <Button Grid.Row="0"
+                                        Command="{Binding FocusStageTileCommand}"
+                                        CommandParameter="{Binding FocusedStageTile}"
+                                        Background="Transparent" BorderThickness="0" Padding="0"
+                                        HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
+                                    <Border Background="{StaticResource RaisedSurfaceBrush}"
+                                            BorderBrush="{Binding FocusedStageTile.IsFocusedBorderBrush}"
+                                            BorderThickness="2" CornerRadius="10" ClipToBounds="True"
+                                            MaxWidth="820" HorizontalAlignment="Stretch">
+                                        <Grid>
+                                            <Image Source="{Binding CurrentScreenFrame}"
+                                                   IsVisible="{Binding FocusedStageTile.ShowLocalScreen}" Stretch="Uniform"/>
+                                            <Image Source="{Binding RemoteScreenFrame}"
+                                                   IsVisible="{Binding FocusedStageTile.ShowRemoteScreen}" Stretch="Uniform"/>
+                                            <Image Source="{Binding CurrentCameraFrame}"
+                                                   IsVisible="{Binding FocusedStageTile.ShowLocalCamera}" Stretch="UniformToFill"/>
+                                            <Image Source="{Binding RemoteCameraFrame}"
+                                                   IsVisible="{Binding FocusedStageTile.ShowRemoteCamera}" Stretch="UniformToFill"/>
+                                            <Border IsVisible="{Binding FocusedStageTile.ShowAvatar}"
+                                                    Width="96" Height="96" CornerRadius="48"
+                                                    Background="{StaticResource SidebarBrush}"
+                                                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                    ClipToBounds="True">
+                                                <Grid>
+                                                    <Image Source="{Binding FocusedStageTile.AvatarBitmap}"
+                                                           IsVisible="{Binding FocusedStageTile.HasCustomAvatar}"
+                                                           Stretch="UniformToFill"/>
+                                                    <TextBlock Text="{Binding FocusedStageTile.Username}"
+                                                               IsVisible="{Binding !FocusedStageTile.HasCustomAvatar}"
+                                                               Foreground="{StaticResource PrimaryTextBrush}" FontWeight="Bold"
+                                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Grid>
+                                            </Border>
+                                            <Border IsVisible="{Binding FocusedStageTile.ShowWatchOverlay}"
+                                                    Background="#99000000">
+                                                <TextBlock Text="▶ Clique para assistir à transmissão"
+                                                           Foreground="White" FontWeight="SemiBold"
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            </Border>
+                                            <Border Background="#aa111116" Padding="12,8" VerticalAlignment="Bottom">
+                                                <Grid ColumnDefinitions="*,Auto">
+                                                    <TextBlock Text="{Binding FocusedStageTile.DisplayTitle}"
+                                                               Foreground="{StaticResource PrimaryTextBrush}" FontWeight="SemiBold"/>
+                                                    <TextBlock Grid.Column="1" Text="{Binding FocusedStageTile.RoleBadge}"
+                                                               Foreground="{StaticResource SecondaryTextBrush}" FontSize="11"/>
+                                                </Grid>
+                                            </Border>
+                                        </Grid>
+                                    </Border>
+                                </Button>
+
+                                <ScrollViewer Grid.Row="1" IsVisible="{Binding ShowStageSecondaryStrip}"
+                                              HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                                    <ItemsControl ItemsSource="{Binding StageSecondaryTiles}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <StackPanel Orientation="Horizontal" Spacing="8"/>
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="models:StageTile">
+                                                <ContentControl Content="{Binding}"
+                                                                ContentTemplate="{StaticResource VoiceStageTileTemplate}"/>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+                            </Grid>
+
+                            <Border IsVisible="{Binding IsScreenSharePickerVisible}"
+                                    Background="{StaticResource SidebarBrush}" BorderBrush="{StaticResource PanelBorderBrush}"
+                                    BorderThickness="1" CornerRadius="10" Padding="14"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center" Width="620" MaxHeight="430">
+                                <StackPanel Spacing="10">
+                                    <Grid ColumnDefinitions="*,Auto,Auto,Auto">
+                                        <TextBlock Text="Escolha uma janela ou tela" Foreground="{StaticResource PrimaryTextBrush}"
+                                                   FontWeight="Bold" VerticalAlignment="Center"/>
+                                        <Button Grid.Column="1" Content="Aplicativos" Command="{Binding SelectApplicationsTabCommand}"
+                                                Background="{Binding AppsTabBackground}" Foreground="{StaticResource PrimaryTextBrush}"
+                                                Padding="8,5" Margin="4,0"/>
+                                        <Button Grid.Column="2" Content="Telas" Command="{Binding SelectScreensTabCommand}"
+                                                Background="{Binding ScreensTabBackground}" Foreground="{StaticResource PrimaryTextBrush}"
+                                                Padding="8,5" Margin="4,0"/>
+                                        <Button Grid.Column="3" Content="↻" Command="{Binding RefreshCaptureSourcesCommand}"
+                                                Background="Transparent" Foreground="{StaticResource PrimaryTextBrush}"
+                                                Padding="8,5" ToolTip.Tip="Atualizar fontes"/>
+                                    </Grid>
+                                    <ScrollViewer MaxHeight="340" VerticalScrollBarVisibility="Auto">
+                                        <ItemsControl ItemsSource="{Binding AvailableCaptureSources}">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <WrapPanel Orientation="Horizontal" HorizontalAlignment="Center"/>
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate x:DataType="models:ScreenCaptureSource">
+                                                    <Button Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).SelectCaptureSourceCommand}"
+                                                            CommandParameter="{Binding}" Width="180" Padding="6" Margin="4"
+                                                            Background="{StaticResource RaisedSurfaceBrush}"
+                                                            Foreground="{StaticResource PrimaryTextBrush}">
+                                                        <StackPanel Spacing="5">
+                                                            <Border Height="92" Background="{StaticResource CanvasBrush}"
+                                                                    CornerRadius="5" ClipToBounds="True">
+                                                                <Image Source="{Binding Thumbnail}" Stretch="UniformToFill"/>
+                                                            </Border>
+                                                            <TextBlock Text="{Binding Title}" FontSize="11"
+                                                                       TextTrimming="CharacterEllipsis" MaxLines="1"/>
+                                                        </StackPanel>
+                                                    </Button>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </ScrollViewer>
+                                    <Button Content="Cancelar" Command="{Binding OpenOrStopScreenShareCommand}"
+                                            HorizontalAlignment="Right" Padding="10,5"/>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+
+                        <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <Button Content="🎙" Command="{Binding ToggleMicrophoneCommand}"
+                                    Background="{Binding MicBackground}" Foreground="{Binding MicForeground}"
+                                    Width="44" Height="42" ToolTip.Tip="Silenciar/ativar microfone"/>
+                            <Button Content="📷" Command="{Binding ToggleCameraCommand}"
+                                    Background="{Binding CameraButtonBackground}" Foreground="{Binding CameraButtonForeground}"
+                                    Width="44" Height="42" ToolTip.Tip="Ligar/desligar câmera"/>
+                            <Button Content="🖥" Command="{Binding OpenOrStopScreenShareCommand}"
+                                    IsVisible="{Binding !IsScreenSharing}"
+                                    Background="{StaticResource RaisedSurfaceBrush}" Foreground="{StaticResource PrimaryTextBrush}"
+                                    Width="44" Height="42" ToolTip.Tip="Compartilhar tela"/>
+                            <Button Content="↻" Command="{Binding ChangeCaptureSourceCommand}"
+                                    IsVisible="{Binding IsScreenSharing}"
+                                    Background="{StaticResource RaisedSurfaceBrush}" Foreground="{StaticResource PrimaryTextBrush}"
+                                    Width="44" Height="42" ToolTip.Tip="Trocar janela/tela compartilhada"/>
+                            <Button Content="🎧" Command="{Binding ToggleDeafenCommand}"
+                                    Background="{Binding DeafenBackground}" Foreground="{Binding DeafenForeground}"
+                                    Width="44" Height="42" ToolTip.Tip="Desativar/ativar áudio"/>
+                            <Button Content="⛶" Command="{Binding ToggleVoiceStageFullscreenCommand}"
+                                    Background="{StaticResource RaisedSurfaceBrush}" Foreground="{StaticResource PrimaryTextBrush}"
+                                    Width="44" Height="42" ToolTip.Tip="Tela cheia"/>
+                            <Button Content="⧉" Command="{Binding ToggleStagePopOutCommand}"
+                                    IsEnabled="{Binding HasActiveStream}"
+                                    Background="{StaticResource RaisedSurfaceBrush}" Foreground="{StaticResource PrimaryTextBrush}"
+                                    Width="44" Height="42" ToolTip.Tip="Janela flutuante"/>
+                            <Button Content="⏹" Command="{Binding LeaveVoiceCallCommand}"
+                                    Background="{StaticResource AccentDeepBrush}" Foreground="White"
+                                    Width="50" Height="42" ToolTip.Tip="Sair da chamada"/>
+                        </StackPanel>
+                    </Grid>
+                </Grid>
+
                 <!-- 3. BARRA INFERIOR DE MENSAGEM (Adaptável ao Tema) -->
                 <Border Grid.Row="2" Background="{StaticResource RaisedSurfaceBrush}"
                     IsVisible="{Binding ShowChatFeedAndComposer}"
@@ -1701,7 +1723,7 @@
             <!-- ========================================================================= -->
             <!-- COLUNA 3: LISTA DE MEMBROS ONLINE À DIREITA (Exibida apenas no Servidor)  -->
             <!-- ========================================================================= -->
-            <Border Grid.Column="3" Width="180"
+                <Border Grid.Column="3" Width="180"
                     IsVisible="{Binding ShowServerMembersSidebar}"
                     Background="{StaticResource SidebarBrush}"
                     BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1,0,0,0" Padding="10,14">
@@ -2399,6 +2421,157 @@
                     </StackPanel>
                     </ScrollViewer>
                 </StackPanel>
+            </Border>
+        </Border>
+
+        <!-- ========================================================================= -->
+        <!-- SELETOR DE TRANSMISSÃO DE TELA (Modal acima de qualquer tela/palco)       -->
+        <!-- ========================================================================= -->
+        <Border IsVisible="{Binding IsScreenSharePickerVisible}" Background="#C8000000" ZIndex="32">
+            <Border Background="#F209090b" BorderBrush="#3a2740" BorderThickness="1"
+                    CornerRadius="10" Padding="14" Width="740"
+                    HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Grid IsVisible="{Binding !IsScreenSharing}" RowDefinitions="Auto, *, Auto">
+                    <Border Grid.Row="0" Background="#040405" BorderBrush="#2e2336" BorderThickness="1" CornerRadius="6" Padding="4" Margin="0,0,0,12">
+                        <Grid ColumnDefinitions="*, *, Auto, Auto">
+                            <Button Grid.Column="0" Content="🗔  Aplicativos"
+                                    Command="{Binding SelectApplicationsTabCommand}"
+                                    Background="{Binding AppsTabBackground}" Foreground="#f4f4f5"
+                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                    FontWeight="SemiBold" Padding="10,7" CornerRadius="4"/>
+                            <Button Grid.Column="1" Content="🖥️  Tela Inteira"
+                                    Command="{Binding SelectScreensTabCommand}"
+                                    Background="{Binding ScreensTabBackground}" Foreground="#f4f4f5"
+                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                    FontWeight="SemiBold" Padding="10,7" CornerRadius="4"/>
+                            <Button Grid.Column="2" Content="🔄" ToolTip.Tip="Atualizar lista de janelas"
+                                    Command="{Binding RefreshCaptureSourcesCommand}"
+                                    Background="Transparent" Foreground="#a1a1aa"
+                                    Padding="10,7" Margin="4,0,0,0"/>
+                            <Button Grid.Column="3" Content="✕" ToolTip.Tip="Fechar seletor"
+                                    Command="{Binding OpenOrStopScreenShareCommand}"
+                                    Background="Transparent" Foreground="{StaticResource AccentBrush}"
+                                    Padding="10,7" Margin="2,0,0,0"/>
+                        </Grid>
+                    </Border>
+
+                    <ScrollViewer Grid.Row="1" MaxHeight="310" VerticalScrollBarVisibility="Auto">
+                        <ItemsControl ItemsSource="{Binding AvailableCaptureSources}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel Orientation="Horizontal" HorizontalAlignment="Center"/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="models:ScreenCaptureSource">
+                                    <Button Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).SelectCaptureSourceCommand}"
+                                            CommandParameter="{Binding}"
+                                            Background="#0f0f12" BorderBrush="#2e2336" BorderThickness="1"
+                                            Padding="6" Margin="5" CornerRadius="6"
+                                            Width="320">
+                                        <StackPanel Spacing="6">
+                                            <Border Background="#040405" BorderBrush="#3a2740" BorderThickness="1"
+                                                    CornerRadius="4" Height="160" ClipToBounds="True">
+                                                <Image Source="{Binding Thumbnail}" Stretch="UniformToFill"/>
+                                            </Border>
+                                            <TextBlock Text="{Binding Title}" Foreground="#f4f4f5"
+                                                       FontSize="12" FontWeight="SemiBold"
+                                                       TextTrimming="CharacterEllipsis" MaxLines="1"/>
+                                        </StackPanel>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                    <Border Grid.Row="1" IsVisible="{Binding IsStreamSettingsPopupOpen}"
+                            Background="#302835" BorderBrush="#4b3b4e" BorderThickness="1"
+                            CornerRadius="6" Padding="14" Width="300"
+                            HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,0,8">
+                        <StackPanel Spacing="10">
+                            <TextBlock Text="Modo de transmissão" Foreground="{StaticResource AccentBrush}" FontSize="12" FontWeight="Bold"/>
+                            <Button Command="{Binding SelectGamesPresetCommand}"
+                                    Background="#141418" BorderBrush="#2e2336" BorderThickness="1"
+                                    HorizontalAlignment="Stretch" Padding="10,8">
+                                <Grid ColumnDefinitions="*, Auto">
+                                    <StackPanel Spacing="2">
+                                        <TextBlock Text="Jogos" Foreground="#f4f4f5" FontWeight="SemiBold" FontSize="13"/>
+                                        <TextBlock Text="Vídeo mais suave (720p, 30fps)" Foreground="#a1a1aa" FontSize="11"/>
+                                    </StackPanel>
+                                    <RadioButton Grid.Column="1" IsChecked="{Binding IsGamesPreset}" IsHitTestVisible="False"/>
+                                </Grid>
+                            </Button>
+                            <Button Command="{Binding SelectClearTextPresetCommand}"
+                                    Background="#141418" BorderBrush="#2e2336" BorderThickness="1"
+                                    HorizontalAlignment="Stretch" Padding="10,8">
+                                <Grid ColumnDefinitions="*, Auto">
+                                    <StackPanel Spacing="2">
+                                        <TextBlock Text="Compartilhamento de tela" Foreground="#f4f4f5" FontWeight="SemiBold" FontSize="13"/>
+                                        <TextBlock Text="Texto mais claro (Fonte, 15fps)" Foreground="#a1a1aa" FontSize="11"/>
+                                    </StackPanel>
+                                    <RadioButton Grid.Column="1" IsChecked="{Binding IsClearTextPreset}" IsHitTestVisible="False"/>
+                                </Grid>
+                            </Button>
+                            <Button Command="{Binding SelectCustomPresetCommand}"
+                                    Background="#141418" BorderBrush="#2e2336" BorderThickness="1"
+                                    HorizontalAlignment="Stretch" Padding="10,8">
+                                <Grid ColumnDefinitions="*, Auto">
+                                    <TextBlock Text="Personalizada" Foreground="#f4f4f5" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center"/>
+                                    <RadioButton Grid.Column="1" IsChecked="{Binding IsCustomStreamPreset}" IsHitTestVisible="False"/>
+                                </Grid>
+                            </Button>
+                            <StackPanel IsVisible="{Binding IsCustomStreamPreset}" Spacing="8">
+                                <Separator Background="#2e2336" Height="1"/>
+                                <Grid ColumnDefinitions="*, 140">
+                                    <TextBlock Text="Resolução da tela" Foreground="#f4f4f5" FontSize="12" VerticalAlignment="Center"/>
+                                    <ComboBox Grid.Column="1" ItemsSource="{Binding ResolutionOptions}"
+                                              SelectedItem="{Binding SelectedResolution, Mode=TwoWay}"
+                                              HorizontalAlignment="Stretch" FontSize="12">
+                                        <ComboBox.ItemTemplate>
+                                            <DataTemplate x:DataType="models:ScreenResolutionOption">
+                                                <TextBlock Text="{Binding DisplayName}"/>
+                                            </DataTemplate>
+                                        </ComboBox.ItemTemplate>
+                                    </ComboBox>
+                                </Grid>
+                                <Grid ColumnDefinitions="*, 140">
+                                    <TextBlock Text="Taxa de quadros" Foreground="#f4f4f5" FontSize="12" VerticalAlignment="Center"/>
+                                    <ComboBox Grid.Column="1" ItemsSource="{Binding FpsOptions}"
+                                              SelectedItem="{Binding SelectedFps, Mode=TwoWay}"
+                                              HorizontalAlignment="Stretch" FontSize="12"/>
+                                </Grid>
+                            </StackPanel>
+                            <Separator Background="#2e2336" Height="1"/>
+                            <CheckBox Content="Silenciar áudio da transmissão"
+                                      IsChecked="{Binding MuteStreamAudio, Mode=TwoWay}"
+                                      Foreground="#f4f4f5" FontSize="12"/>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Grid.Row="2" BorderBrush="#2e2336" BorderThickness="0,1,0,0" Padding="0,10,0,0" Margin="0,6,0,0">
+                        <Grid ColumnDefinitions="*, Auto">
+                            <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding StreamPresetTitle}" Foreground="#f4f4f5" FontWeight="Bold" FontSize="13"/>
+                                <TextBlock Text="{Binding StreamPresetSubtitle}" Foreground="#a1a1aa" FontSize="11"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                <Border Background="#040405" BorderBrush="#3a2740" BorderThickness="1" CornerRadius="4" Padding="2">
+                                    <StackPanel Orientation="Horizontal" Spacing="2">
+                                        <Button Content="SD" Command="{Binding SelectSdPresetCommand}"
+                                                Background="{Binding SdButtonBackground}" Foreground="#f4f4f5"
+                                                FontSize="11" FontWeight="Bold" Padding="10,5"/>
+                                        <Button Content="HD" Command="{Binding SelectHdPresetCommand}"
+                                                Background="{Binding HdButtonBackground}" Foreground="{StaticResource AccentBrush}"
+                                                FontSize="11" FontWeight="Bold" Padding="10,5"/>
+                                    </StackPanel>
+                                </Border>
+                                <Button Content="⚙️" Command="{Binding ToggleStreamSettingsPopupCommand}"
+                                        Background="#141418" Foreground="#f4f4f5"
+                                        BorderBrush="#3a2740" BorderThickness="1"
+                                        FontSize="14" Padding="10,6" CornerRadius="4"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                </Grid>
             </Border>
         </Border>
 
