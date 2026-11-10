@@ -174,4 +174,32 @@ public partial class MainWindow : Window
 
         await vm.SendAttachmentAsync(file.Name, bytes, isImage);
     }
+
+    private async void UploadUserAvatar_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainViewModel vm)
+        {
+            return;
+        }
+
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Escolher foto de perfil (Avatar)",
+            AllowMultiple = false,
+            FileTypeFilter = new[]
+            {
+                FilePickerFileTypes.ImageAll
+            }
+        });
+
+        if (files.Count == 0)
+        {
+            return;
+        }
+
+        await using var stream = await files[0].OpenReadAsync();
+        using var ms = new MemoryStream();
+        await stream.CopyToAsync(ms);
+        await vm.SetUserAvatarAsync(ms.ToArray());
+    }
 }

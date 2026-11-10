@@ -261,6 +261,53 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private WriteableBitmap? _currentCameraFrame;
 
     [ObservableProperty]
+    private Bitmap? _remoteCameraFrame;
+
+    [ObservableProperty]
+    private bool _isRemoteCameraActive;
+
+    [ObservableProperty]
+    private string _customStatusText = "Disponível nas Sombras";
+
+    [ObservableProperty]
+    private Bitmap? _userAvatarBitmap;
+
+    private string? _userAvatarBase64;
+
+    public bool HasUserAvatar => UserAvatarBitmap is not null;
+
+    partial void OnUserAvatarBitmapChanged(Bitmap? value)
+    {
+        OnPropertyChanged(nameof(HasUserAvatar));
+    }
+
+    public async Task SetUserAvatarAsync(byte[] imageBytes)
+    {
+        try
+        {
+            using var ms = new System.IO.MemoryStream(imageBytes);
+            var bmp = new Bitmap(ms);
+            var old = UserAvatarBitmap;
+            UserAvatarBitmap = bmp;
+            old?.Dispose();
+            _userAvatarBase64 = Convert.ToBase64String(imageBytes);
+
+            var settings = CorvusSettingsService.Load();
+            settings.AvatarBase64 = _userAvatarBase64;
+            settings.CustomStatus = CustomStatusText;
+            CorvusSettingsService.Save(settings);
+
+            if (_networkClient.IsConnected)
+            {
+                await _networkClient.UpdateProfileAsync(CustomStatusText, _userAvatarBase64);
+            }
+        }
+        catch
+        {
+        }
+    }
+
+    [ObservableProperty]
     private string _cameraButtonBackground = "#121214";
 
     [ObservableProperty]
@@ -596,6 +643,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _streamAudioService.AudioPacketCaptured += _networkClient.TrySendAudioPacket;
         _voiceChatService.VoicePacketCaptured += _networkClient.TrySendVoicePacket;
         _cameraService.FrameCaptured += frame => CurrentCameraFrame = frame;
+        _cameraService.EncodedCameraPacketReady += _networkClient.TrySendCameraPacket;
         _voiceChatService.SpeakingStateChanged += isSpeaking =>
         {
             _ = _networkClient.SetSpeakingStatusAsync(isSpeaking);
@@ -612,6 +660,21 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _networkClient.ChatMessageReceived += msg => ChatMessages.Add(msg);
         _networkClient.RoomStateUpdated += OnRoomStateUpdated;
         _networkClient.RemoteScreenFrameReceived += OnRemoteFrameReceived;
+        _networkClient.RemoteCameraFrameReceived += frame =>
+        {
+            var old = RemoteCameraFrame;
+            RemoteCameraFrame = frame;
+            IsRemoteCameraActive = true;
+            old?.Dispose();
+        };
+        _networkClient.FriendsStateUpdated += friends =>
+        {
+            FriendsList.Clear();
+            foreach (var f in friends)
+            {
+                FriendsList.Add(f);
+            }
+        };
         _networkClient.RemoteStreamAudioReceived += OnRemoteAudioReceived;
         _networkClient.RemoteVoiceReceived += OnRemoteVoiceReceived;
         _networkClient.DirectCallSignalReceived += HandleDirectCallSignal;
@@ -633,6 +696,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 IsIncomingDirectCall = false;
                 IsConnectedToServer = false;
                 IsInVoiceCall = false;
+                IsRemoteCameraActive = false;
                 UserStatusText = "Online";
                 ConnectButtonText = "🔗 Conectar";
                 CurrentVoiceChannel = "Sem chamada";
@@ -643,6 +707,20 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
         var savedSettings = CorvusSettingsService.Load();
         Username = savedSettings.Username;
+        CustomStatusText = savedSettings.CustomStatus;
+        _userAvatarBase64 = savedSettings.AvatarBase64;
+        if (!string.IsNullOrWhiteSpace(_userAvatarBase64))
+        {
+            try
+            {
+                var bytes = Convert.FromBase64String(_userAvatarBase64);
+                using var ms = new System.IO.MemoryStream(bytes);
+                UserAvatarBitmap = new Bitmap(ms);
+            }
+            catch
+            {
+            }
+        }
         ServerAddress = savedSettings.ServerAddress;
         IsNoiseSuppressionEnabled = savedSettings.IsNoiseSuppressionEnabled;
         AudioGain = savedSettings.AudioGain;
@@ -716,6 +794,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         ServerConnectionStatus = "Conectando...";
         ChatMessages.Clear();
         await _networkClient.ConnectAsync(ServerAddress, Username);
+        await _networkClient.UpdateProfileAsync(CustomStatusText, _userAvatarBase64);
         IsConnectedToServer = true;
         IsInVoiceCall = true;
         _sfx.PlayJoinCall();
@@ -730,6 +809,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         CorvusSettingsService.Save(new CorvusUserSettings
         {
             Username = Username.Trim(),
+            CustomStatus = CustomStatusText.Trim(),
+            AvatarBase64 = _userAvatarBase64,
             ServerAddress = ServerAddress.Trim(),
             IsNoiseSuppressionEnabled = IsNoiseSuppressionEnabled,
             AudioGain = AudioGain,
@@ -935,7 +1016,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     }
 
     [RelayCommand]
-    private void AddFriend()
+    private async Task AddFriend()
     {
         var name = NewFriendUsername.Trim();
         if (string.IsNullOrEmpty(name))
@@ -943,13 +1024,43 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        if (!FriendsList.Any(f => f.Username.Equals(name, StringComparison.OrdinalIgnoreCase)))
+        NewFriendUsername = "";
+        if (_networkClient.IsConnected)
         {
-            var isOnline = AllServerMembers.Any(m => m.Username.Equals(name, StringComparison.OrdinalIgnoreCase));
-            FriendsList.Add(new FriendItem(name, isOnline ? "Online no servidor" : "Adicionado aos Amigos", isOnline));
+            await _networkClient.SendFriendRequestAsync(name);
+        }
+        else if (!FriendsList.Any(f => f.Username.Equals(name, StringComparison.OrdinalIgnoreCase)))
+        {
+            FriendsList.Add(new FriendItem(name, "Pedido de amizade enviado (Pendente)", false, "Amigo", "outgoing_pending"));
+        }
+    }
+
+    [RelayCommand]
+    private async Task AcceptFriendRequest(FriendItem? friend)
+    {
+        if (friend is null)
+        {
+            return;
         }
 
-        NewFriendUsername = "";
+        if (_networkClient.IsConnected)
+        {
+            await _networkClient.RespondToFriendRequestAsync(friend.Username, accept: true);
+        }
+    }
+
+    [RelayCommand]
+    private async Task DeclineFriendRequest(FriendItem? friend)
+    {
+        if (friend is null)
+        {
+            return;
+        }
+
+        if (_networkClient.IsConnected)
+        {
+            await _networkClient.RespondToFriendRequestAsync(friend.Username, accept: false);
+        }
     }
 
     [RelayCommand]
@@ -1292,6 +1403,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             CurrentCameraFrame = null;
             CameraButtonBackground = "#121214";
             CameraButtonForeground = "#a1a1aa";
+            _ = _networkClient.SetCameraStatusAsync(false);
         }
         else
         {
@@ -1299,6 +1411,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             IsCameraEnabled = true;
             CameraButtonBackground = "#991b1b";
             CameraButtonForeground = "#ffffff";
+            _ = _networkClient.SetCameraStatusAsync(true);
         }
     }
 
@@ -1756,7 +1869,23 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         CriptaChannelTitle = $"Cripta dos Jogos ({CriptaMembers.Count}/4)";
 
         var activeStreamer = members.FirstOrDefault(m =>
-            m.Channel == _activeChannelName && m.IsStreaming);
+            !m.Username.Equals(Username, StringComparison.OrdinalIgnoreCase) &&
+            m.IsStreaming &&
+            (m.Channel == _activeChannelName ||
+             (IsInDirectCall && m.Channel.StartsWith("direct-call:", StringComparison.Ordinal))));
+
+        var someoneHasCamera = members.Any(m =>
+            !m.Username.Equals(Username, StringComparison.OrdinalIgnoreCase) &&
+            m.IsCameraOn &&
+            (m.Channel == _activeChannelName ||
+             (IsInDirectCall && m.Channel.StartsWith("direct-call:", StringComparison.Ordinal))));
+        if (!someoneHasCamera && IsRemoteCameraActive)
+        {
+            IsRemoteCameraActive = false;
+            var oldCam = RemoteCameraFrame;
+            RemoteCameraFrame = null;
+            oldCam?.Dispose();
+        }
 
         if (activeStreamer is not null && !IsScreenSharing)
         {

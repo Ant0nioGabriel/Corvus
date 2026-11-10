@@ -1,3 +1,5 @@
+using Avalonia.Media.Imaging;
+
 namespace Corvus.Models;
 
 public sealed record RoomMember(
@@ -6,7 +8,10 @@ public sealed record RoomMember(
     string Role,
     string Channel,
     bool IsStreaming,
-    bool IsSpeaking = false)
+    bool IsSpeaking = false,
+    bool IsCameraOn = false,
+    string CustomStatus = "",
+    Bitmap? AvatarBitmap = null)
 {
     public bool IsAdmin => Role.Contains("Mestre", System.StringComparison.OrdinalIgnoreCase);
 
@@ -18,13 +23,17 @@ public sealed record RoomMember(
 
     public string UsernameForeground => IsSpeaking ? "#ffffff" : "#d4d4d8";
 
+    public bool HasCustomAvatar => AvatarBitmap is not null;
+
     public string ActivitySubtitle => Channel.StartsWith("direct-call:", System.StringComparison.Ordinal)
         ? "Em ligação direta"
-        : string.IsNullOrEmpty(Channel)
-            ? "Conectado ao servidor"
-            : IsStreaming
-                ? $"🔴 Transmitindo em {Channel}"
-                : $"🔊 Em voz ({Channel})";
+        : !string.IsNullOrWhiteSpace(CustomStatus)
+            ? CustomStatus
+            : string.IsNullOrEmpty(Channel)
+                ? "Conectado ao servidor"
+                : IsStreaming
+                    ? $"🔴 Transmitindo em {Channel}"
+                    : $"🔊 Em voz ({Channel})";
 
     public string DisplayText => IsStreaming
         ? $"🐦‍⬛ {Username} [{Role}]  🔴 AO VIVO"

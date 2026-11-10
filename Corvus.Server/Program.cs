@@ -24,6 +24,8 @@ var directCalls = new Dictionary<string, DirectCallSession>();
 var directCallsLock = new SemaphoreSlim(1, 1);
 var channels = new List<string> { "Catacumba Geral", "Cripta dos Jogos" };
 var chatHistory = new List<StoredChatMessage>();
+var friendships = new List<StoredFriendship>();
+var userProfiles = new Dictionary<string, StoredUserProfile>(StringComparer.OrdinalIgnoreCase);
 var channelsLock = new object();
 
 LoadServerState();
@@ -37,7 +39,9 @@ app.MapGet("/", () => Results.Ok(new
     uptimeMinutes = Math.Round((DateTime.UtcNow - startedAtUtc).TotalMinutes, 1),
     onlineUsers = clients.Count,
     channels,
-    storedMessages = chatHistory.Count
+    storedMessages = chatHistory.Count,
+    storedFriendships = friendships.Count,
+    storedProfiles = userProfiles.Count
 }));
 
 app.MapGet("/health", () => Results.Ok(new
@@ -67,12 +71,25 @@ app.Map("/ws", async context =>
     var isAdmin = username.Equals(adminUser, StringComparison.OrdinalIgnoreCase) || clients.IsEmpty;
     var role = isAdmin ? "Mestre (Admin)" : "Acólito";
 
+    string customStatus = "";
+    string? avatarBase64 = null;
+    lock (stateLock)
+    {
+        if (userProfiles.TryGetValue(username, out var savedProfile))
+        {
+            customStatus = savedProfile.CustomStatus;
+            avatarBase64 = savedProfile.AvatarBase64;
+        }
+    }
+
     var client = new ConnectedClient
     {
         Id = clientId,
         Username = username,
         Role = role,
         Channel = "Catacumba Geral",
+        CustomStatus = customStatus,
+        AvatarBase64 = avatarBase64,
         Socket = ws
     };
 
@@ -80,6 +97,7 @@ app.Map("/ws", async context =>
     Console.WriteLine($"[+] {client.Username} ({client.Role}) entrou em '{client.Channel}'");
 
     await BroadcastRoomStateAsync();
+    await BroadcastFriendsStateToAllAsync();
     await SendChatHistoryToClientAsync(client);
 
     var buffer = new byte[512 * 1024];
@@ -119,7 +137,7 @@ app.Map("/ws", async context =>
             }
             else if (result.MessageType == WebSocketMessageType.Binary)
             {
-                // Byte 0: 1 = Quadro de Tela (JPEG), 2 = Áudio da Transmissão (PCM), 3 = Voz do Microfone (RNNoise)
+                // Byte 0: 1 = Quadro de Tela (JPEG), 2 = Áudio da Transmissão (PCM), 3 = Voz do Microfone (RNNoise), 4 = Câmera (JPEG)
                 await ForwardMediaToChannelAsync(client, messageBytes);
             }
         }
@@ -134,6 +152,7 @@ app.Map("/ws", async context =>
         await CleanupDirectCallsAsync(client);
         Console.WriteLine($"[-] {client.Username} saiu.");
         await BroadcastRoomStateAsync();
+        await BroadcastFriendsStateToAllAsync();
     }
 });
 
@@ -149,6 +168,141 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
 
         switch (type)
         {
+            case "update_profile":
+            {
+                var customStatus = root.TryGetProperty("customStatus", out var csProp) && csProp.ValueKind == JsonValueKind.String
+                    ? csProp.GetString()?.Trim() ?? ""
+                    : sender.CustomStatus;
+                var avatarBase64 = root.TryGetProperty("avatarBase64", out var avProp) && avProp.ValueKind == JsonValueKind.String
+                    ? avProp.GetString()
+                    : sender.AvatarBase64;
+
+                sender.CustomStatus = customStatus;
+                if (!string.IsNullOrEmpty(avatarBase64))
+                {
+                    sender.AvatarBase64 = avatarBase64;
+                }
+
+                lock (stateLock)
+                {
+                    userProfiles[sender.Username] = new StoredUserProfile
+                    {
+                        Username = sender.Username,
+                        CustomStatus = sender.CustomStatus,
+                        AvatarBase64 = sender.AvatarBase64
+                    };
+                }
+                SaveServerState();
+                await BroadcastRoomStateAsync();
+                await BroadcastFriendsStateToAllAsync();
+                break;
+            }
+
+            case "friend_request":
+            {
+                var targetUsername = root.TryGetProperty("targetUser", out var targetProp)
+                    ? targetProp.GetString()?.Trim()
+                    : null;
+
+                if (string.IsNullOrWhiteSpace(targetUsername) ||
+                    targetUsername.Equals(sender.Username, StringComparison.OrdinalIgnoreCase))
+                {
+                    break;
+                }
+
+                lock (stateLock)
+                {
+                    var existing = friendships.FirstOrDefault(f =>
+                        (f.Requester.Equals(sender.Username, StringComparison.OrdinalIgnoreCase) &&
+                         f.Addressee.Equals(targetUsername, StringComparison.OrdinalIgnoreCase)) ||
+                        (f.Requester.Equals(targetUsername, StringComparison.OrdinalIgnoreCase) &&
+                         f.Addressee.Equals(sender.Username, StringComparison.OrdinalIgnoreCase)));
+
+                    if (existing is null)
+                    {
+                        friendships.Add(new StoredFriendship
+                        {
+                            Requester = sender.Username,
+                            Addressee = targetUsername,
+                            Status = "pending"
+                        });
+                    }
+                    else if (existing.Status == "pending" &&
+                             existing.Requester.Equals(targetUsername, StringComparison.OrdinalIgnoreCase))
+                    {
+                        // Se a outra pessoa já tinha enviado pedido para mim, aceita automaticamente!
+                        existing.Status = "accepted";
+                    }
+                }
+
+                SaveServerState();
+                await BroadcastFriendsStateToAllAsync();
+                break;
+            }
+
+            case "friend_response":
+            {
+                var requesterUsername = root.TryGetProperty("targetUser", out var targetProp)
+                    ? targetProp.GetString()?.Trim()
+                    : null;
+                var accept = root.TryGetProperty("accept", out var accProp) && accProp.GetBoolean();
+
+                if (string.IsNullOrWhiteSpace(requesterUsername))
+                {
+                    break;
+                }
+
+                lock (stateLock)
+                {
+                    var existing = friendships.FirstOrDefault(f =>
+                        (f.Requester.Equals(requesterUsername, StringComparison.OrdinalIgnoreCase) &&
+                         f.Addressee.Equals(sender.Username, StringComparison.OrdinalIgnoreCase)) ||
+                        (f.Requester.Equals(sender.Username, StringComparison.OrdinalIgnoreCase) &&
+                         f.Addressee.Equals(requesterUsername, StringComparison.OrdinalIgnoreCase)));
+
+                    if (existing is not null)
+                    {
+                        if (accept)
+                        {
+                            existing.Status = "accepted";
+                        }
+                        else
+                        {
+                            friendships.Remove(existing);
+                        }
+                    }
+                }
+
+                SaveServerState();
+                await BroadcastFriendsStateToAllAsync();
+                break;
+            }
+
+            case "friend_remove":
+            {
+                var targetUsername = root.TryGetProperty("targetUser", out var targetProp)
+                    ? targetProp.GetString()?.Trim()
+                    : null;
+
+                if (string.IsNullOrWhiteSpace(targetUsername))
+                {
+                    break;
+                }
+
+                lock (stateLock)
+                {
+                    friendships.RemoveAll(f =>
+                        (f.Requester.Equals(sender.Username, StringComparison.OrdinalIgnoreCase) &&
+                         f.Addressee.Equals(targetUsername, StringComparison.OrdinalIgnoreCase)) ||
+                        (f.Requester.Equals(targetUsername, StringComparison.OrdinalIgnoreCase) &&
+                         f.Addressee.Equals(sender.Username, StringComparison.OrdinalIgnoreCase)));
+                }
+
+                SaveServerState();
+                await BroadcastFriendsStateToAllAsync();
+                break;
+            }
+
             case "direct_call_request":
             {
                 var targetUsername = root.TryGetProperty("targetUser", out var targetProperty)
@@ -245,6 +399,7 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
                 }
 
                 await BroadcastRoomStateAsync();
+                await BroadcastFriendsStateToAllAsync();
                 await SendDirectCallSignalAsync(session.Caller, "direct_call_connected", session.Id, session.Callee.Username);
                 await SendDirectCallSignalAsync(session.Callee, "direct_call_connected", session.Id, session.Caller.Username);
                 break;
@@ -326,6 +481,7 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
                     await SendDirectCallSignalAsync(sender, "direct_call_ended", session.Id, peer.Username);
                     await SendDirectCallSignalAsync(peer, "direct_call_ended", session.Id, sender.Username);
                     await BroadcastRoomStateAsync();
+                    await BroadcastFriendsStateToAllAsync();
                 }
                 break;
             }
@@ -337,6 +493,7 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
                 sender.IsSpeaking = false;
                 Console.WriteLine($"[>] {sender.Username} mudou para '{sender.Channel}'");
                 await BroadcastRoomStateAsync();
+                await BroadcastFriendsStateToAllAsync();
                 break;
 
             case "leave_voice_call":
@@ -344,8 +501,10 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
                 sender.IsStreaming = false;
                 sender.IsWatchingStream = false;
                 sender.IsSpeaking = false;
+                sender.IsCameraOn = false;
                 Console.WriteLine($"[<] {sender.Username} saiu da chamada.");
                 await BroadcastRoomStateAsync();
+                await BroadcastFriendsStateToAllAsync();
                 break;
 
             case "stream_status":
@@ -360,6 +519,14 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
                         }
                     }
                 }
+                else if (sender.Channel.StartsWith("direct-call:", StringComparison.Ordinal))
+                {
+                    // Em chamadas diretas entre amigos, habilita automaticamente a recepção de tela para o par!
+                    foreach (var c in clients.Values.Where(c => c.Channel == sender.Channel && c.Id != sender.Id))
+                    {
+                        c.IsWatchingStream = true;
+                    }
+                }
                 Console.WriteLine($"[🖥️] {sender.Username} transmissão ativa = {sender.IsStreaming}");
                 await BroadcastRoomStateAsync();
                 break;
@@ -367,6 +534,11 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
             case "watch_stream":
                 sender.IsWatchingStream = root.GetProperty("watching").GetBoolean();
                 Console.WriteLine($"[👁️] {sender.Username} assistindo transmissão = {sender.IsWatchingStream}");
+                break;
+
+            case "camera_status":
+                sender.IsCameraOn = root.TryGetProperty("isCameraOn", out var camProp) && camProp.GetBoolean();
+                await BroadcastRoomStateAsync();
                 break;
 
             case "speaking_status":
@@ -464,7 +636,9 @@ async Task ForwardMediaToChannelAsync(ConnectedClient sender, byte[] payload)
         return;
     }
 
-    var isVoicePacket = payload[0] == 3;
+    var packetType = payload[0];
+    var isVoiceOrCamera = packetType is 3 or 4;
+    var isDirectCallChannel = sender.Channel.StartsWith("direct-call:", StringComparison.Ordinal);
     var tasks = new List<Task>();
 
     foreach (var other in clients.Values)
@@ -476,13 +650,14 @@ async Task ForwardMediaToChannelAsync(ConnectedClient sender, byte[] payload)
             continue;
         }
 
-        // Vídeo (1) e Áudio da tela (2) só vão para quem está assistindo; Voz (3) vai para todos na sala!
-        if (!isVoicePacket && !other.IsWatchingStream)
+        // Vídeo da tela (1) e Áudio da tela (2) vão para quem está assistindo (ou para o amigo na ligação direta);
+        // Voz (3) e Câmera (4) vão para todos na mesma sala/ligação!
+        if (!isVoiceOrCamera && !other.IsWatchingStream && !isDirectCallChannel)
         {
             continue;
         }
 
-        if (payload[0] == 1 && other.SendLock.CurrentCount == 0)
+        if ((packetType is 1 or 4) && other.SendLock.CurrentCount == 0)
         {
             continue;
         }
@@ -551,6 +726,8 @@ void ClearDirectCallState(DirectCallSession session)
     session.Callee.IsWatchingStream = false;
     session.Caller.IsSpeaking = false;
     session.Callee.IsSpeaking = false;
+    session.Caller.IsCameraOn = false;
+    session.Callee.IsCameraOn = false;
 }
 
 async Task CleanupDirectCallsAsync(ConnectedClient client)
@@ -621,32 +798,31 @@ async Task BroadcastChatMessageAsync(
 {
     var timestamp = DateTime.Now.ToString("HH:mm");
 
-    // Salva no histórico persistente do servidor quando for mensagem pública de canal
-    if (string.IsNullOrEmpty(targetUser))
+    // Salva no histórico persistente do servidor (tanto mensagens de canais quanto DMs entre amigos)
+    lock (stateLock)
     {
-        lock (stateLock)
+        chatHistory.Add(new StoredChatMessage
         {
-            chatHistory.Add(new StoredChatMessage
-            {
-                Sender = sender.Username,
-                Role = sender.Role,
-                Channel = sender.Channel,
-                Content = content,
-                ImageBase64 = imageBase64,
-                FileName = fileName,
-                FileSizeText = fileSizeText,
-                VoiceBase64 = voiceBase64,
-                VoiceDuration = voiceDuration,
-                Timestamp = timestamp
-            });
+            Sender = sender.Username,
+            Role = sender.Role,
+            Channel = sender.Channel,
+            Content = content,
+            ImageBase64 = imageBase64,
+            FileName = fileName,
+            FileSizeText = fileSizeText,
+            VoiceBase64 = voiceBase64,
+            VoiceDuration = voiceDuration,
+            TargetUser = targetUser,
+            SenderAvatarBase64 = sender.AvatarBase64,
+            Timestamp = timestamp
+        });
 
-            if (chatHistory.Count > 50)
-            {
-                chatHistory.RemoveAt(0);
-            }
+        if (chatHistory.Count > 200)
+        {
+            chatHistory.RemoveAt(0);
         }
-        SaveServerState();
     }
+    SaveServerState();
 
     var msgObj = new
     {
@@ -661,6 +837,7 @@ async Task BroadcastChatMessageAsync(
         voiceBase64,
         voiceDuration,
         targetUser,
+        senderAvatarBase64 = sender.AvatarBase64,
         timestamp
     };
 
@@ -701,7 +878,12 @@ async Task SendChatHistoryToClientAsync(ConnectedClient target)
     StoredChatMessage[] snapshot;
     lock (stateLock)
     {
-        snapshot = chatHistory.ToArray();
+        snapshot = chatHistory
+            .Where(m => string.IsNullOrEmpty(m.TargetUser) ||
+                        m.Sender.Equals(target.Username, StringComparison.OrdinalIgnoreCase) ||
+                        m.TargetUser.Equals(target.Username, StringComparison.OrdinalIgnoreCase))
+            .TakeLast(80)
+            .ToArray();
     }
 
     foreach (var item in snapshot)
@@ -723,7 +905,8 @@ async Task SendChatHistoryToClientAsync(ConnectedClient target)
             fileSizeText = item.FileSizeText,
             voiceBase64 = item.VoiceBase64,
             voiceDuration = item.VoiceDuration,
-            targetUser = (string?)null,
+            targetUser = item.TargetUser,
+            senderAvatarBase64 = item.SenderAvatarBase64,
             timestamp = item.Timestamp
         };
 
@@ -747,6 +930,117 @@ async Task SendChatHistoryToClientAsync(ConnectedClient target)
     }
 }
 
+async Task BroadcastFriendsStateToAllAsync()
+{
+    foreach (var client in clients.Values)
+    {
+        await SendFriendsStateToClientAsync(client);
+    }
+}
+
+async Task SendFriendsStateToClientAsync(ConnectedClient target)
+{
+    if (target.Socket.State != WebSocketState.Open)
+    {
+        return;
+    }
+
+    StoredFriendship[] userFriendships;
+    Dictionary<string, StoredUserProfile> profilesSnapshot;
+    lock (stateLock)
+    {
+        userFriendships = friendships
+            .Where(f => f.Requester.Equals(target.Username, StringComparison.OrdinalIgnoreCase) ||
+                        f.Addressee.Equals(target.Username, StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        profilesSnapshot = new Dictionary<string, StoredUserProfile>(userProfiles, StringComparer.OrdinalIgnoreCase);
+    }
+
+    var friendsPayload = userFriendships.Select(f =>
+    {
+        var isRequester = f.Requester.Equals(target.Username, StringComparison.OrdinalIgnoreCase);
+        var peerUsername = isRequester ? f.Addressee : f.Requester;
+        var onlineClient = clients.Values.FirstOrDefault(c =>
+            c.Username.Equals(peerUsername, StringComparison.OrdinalIgnoreCase));
+        profilesSnapshot.TryGetValue(peerUsername, out var savedProfile);
+
+        var isOnline = onlineClient is not null;
+        var relationState = f.Status == "accepted"
+            ? "accepted"
+            : (isRequester ? "outgoing_pending" : "incoming_pending");
+
+        string statusText;
+        if (relationState == "incoming_pending")
+        {
+            statusText = "Pedido de amizade recebido";
+        }
+        else if (relationState == "outgoing_pending")
+        {
+            statusText = "Pedido de amizade enviado (Pendente)";
+        }
+        else if (onlineClient is not null)
+        {
+            if (!string.IsNullOrWhiteSpace(onlineClient.CustomStatus))
+            {
+                statusText = onlineClient.CustomStatus;
+            }
+            else if (onlineClient.Channel.StartsWith("direct-call:", StringComparison.Ordinal))
+            {
+                statusText = "Em ligação direta";
+            }
+            else if (!string.IsNullOrEmpty(onlineClient.Channel))
+            {
+                statusText = $"Em voz ({onlineClient.Channel})";
+            }
+            else
+            {
+                statusText = "Online no servidor";
+            }
+        }
+        else
+        {
+            statusText = !string.IsNullOrWhiteSpace(savedProfile?.CustomStatus)
+                ? $"Offline • {savedProfile.CustomStatus}"
+                : "Offline";
+        }
+
+        return new
+        {
+            username = peerUsername,
+            statusText,
+            isOnline,
+            relationState,
+            avatarBase64 = onlineClient?.AvatarBase64 ?? savedProfile?.AvatarBase64
+        };
+    }).ToArray();
+
+    var payloadBytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
+    {
+        type = "friends_state",
+        friends = friendsPayload
+    }));
+
+    await target.SendLock.WaitAsync();
+    try
+    {
+        if (target.Socket.State == WebSocketState.Open)
+        {
+            await target.Socket.SendAsync(
+                new ArraySegment<byte>(payloadBytes),
+                WebSocketMessageType.Text,
+                true,
+                CancellationToken.None);
+        }
+    }
+    catch
+    {
+    }
+    finally
+    {
+        target.SendLock.Release();
+    }
+}
+
 async Task BroadcastRoomStateAsync()
 {
     string[] currentChannels;
@@ -762,7 +1056,10 @@ async Task BroadcastRoomStateAsync()
         role = c.Role,
         channel = c.Channel,
         isStreaming = c.IsStreaming,
-        isSpeaking = c.IsSpeaking
+        isSpeaking = c.IsSpeaking,
+        isCameraOn = c.IsCameraOn,
+        customStatus = c.CustomStatus,
+        avatarBase64 = c.AvatarBase64
     }).ToArray();
 
     foreach (var client in clients.Values)
@@ -830,7 +1127,25 @@ void LoadServerState()
         lock (stateLock)
         {
             chatHistory.Clear();
-            chatHistory.AddRange(state.ChatHistory.TakeLast(50));
+            chatHistory.AddRange(state.ChatHistory.TakeLast(200));
+
+            friendships.Clear();
+            if (state.Friendships is not null)
+            {
+                friendships.AddRange(state.Friendships);
+            }
+
+            userProfiles.Clear();
+            if (state.UserProfiles is not null)
+            {
+                foreach (var profile in state.UserProfiles)
+                {
+                    if (!string.IsNullOrWhiteSpace(profile.Username))
+                    {
+                        userProfiles[profile.Username] = profile;
+                    }
+                }
+            }
         }
     }
     catch (Exception ex)
@@ -851,7 +1166,9 @@ void SaveServerState()
                 snapshot = new PersistedServerState
                 {
                     Channels = channels.ToList(),
-                    ChatHistory = chatHistory.TakeLast(50).ToList()
+                    ChatHistory = chatHistory.TakeLast(200).ToList(),
+                    Friendships = friendships.ToList(),
+                    UserProfiles = userProfiles.Values.ToList()
                 };
             }
         }
@@ -898,11 +1215,14 @@ sealed class ConnectedClient
     public required string Username { get; set; }
     public required string Role { get; set; }
     public required string Channel { get; set; }
+    public string CustomStatus { get; set; } = "";
+    public string? AvatarBase64 { get; set; }
     public string? PendingCallId { get; set; }
     public string? ActiveCallId { get; set; }
     public bool IsStreaming { get; set; }
     public bool IsWatchingStream { get; set; }
     public bool IsSpeaking { get; set; }
+    public bool IsCameraOn { get; set; }
     public required WebSocket Socket { get; init; }
     public SemaphoreSlim SendLock { get; } = new(1, 1);
 }
@@ -926,11 +1246,29 @@ sealed class StoredChatMessage
     public string? FileSizeText { get; set; }
     public string? VoiceBase64 { get; set; }
     public string? VoiceDuration { get; set; }
+    public string? TargetUser { get; set; }
+    public string? SenderAvatarBase64 { get; set; }
     public string Timestamp { get; set; } = "";
+}
+
+sealed class StoredFriendship
+{
+    public string Requester { get; set; } = "";
+    public string Addressee { get; set; } = "";
+    public string Status { get; set; } = "pending";
+}
+
+sealed class StoredUserProfile
+{
+    public string Username { get; set; } = "";
+    public string CustomStatus { get; set; } = "";
+    public string? AvatarBase64 { get; set; }
 }
 
 sealed class PersistedServerState
 {
     public List<string> Channels { get; set; } = new();
     public List<StoredChatMessage> ChatHistory { get; set; } = new();
+    public List<StoredFriendship> Friendships { get; set; } = new();
+    public List<StoredUserProfile> UserProfiles { get; set; } = new();
 }

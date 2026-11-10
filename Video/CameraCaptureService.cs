@@ -29,6 +29,8 @@ public sealed class CameraCaptureService : IDisposable
 
     public event Action<WriteableBitmap>? FrameCaptured;
 
+    public event Action<byte[]>? EncodedCameraPacketReady;
+
     public void Start(string username)
     {
         if (IsRunning)
@@ -173,9 +175,23 @@ public sealed class CameraCaptureService : IDisposable
                             Interlocked.Exchange(ref frameInFlight, 0);
                         }
                     }, DispatcherPriority.Render);
+
+                    if (EncodedCameraPacketReady is not null)
+                    {
+                        try
+                        {
+                            using var ms = new System.IO.MemoryStream();
+                            ms.WriteByte(4); // Pacote tipo 4 = Quadro de Câmera (JPEG)
+                            gdiBitmap.Save(ms, ImageFormat.Jpeg);
+                            EncodedCameraPacketReady.Invoke(ms.ToArray());
+                        }
+                        catch
+                        {
+                        }
+                    }
                 }
 
-                Thread.Sleep(33); // ~30 FPS
+                Thread.Sleep(50); // ~20 FPS
             }
         }
         finally

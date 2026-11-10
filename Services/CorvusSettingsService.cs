@@ -9,6 +9,8 @@ public sealed class CorvusUserSettings
     public const string DefaultCloudServer = "corvus-v51b.onrender.com";
 
     public string Username { get; set; } = "Mestre";
+    public string CustomStatus { get; set; } = "Disponível nas Sombras";
+    public string? AvatarBase64 { get; set; }
     public string ServerAddress { get; set; } = DefaultCloudServer;
     public bool IsNoiseSuppressionEnabled { get; set; } = true;
     public double AudioGain { get; set; } = 2.0;
@@ -65,6 +67,7 @@ public static class CorvusSettingsService
         var defaultSettings = new CorvusUserSettings
         {
             Username = "Mestre",
+            CustomStatus = "Disponível nas Sombras",
             ServerAddress = Environment.GetEnvironmentVariable("CORVUS_SERVER_URL")
                             ?? CorvusUserSettings.DefaultCloudServer,
             IsNoiseSuppressionEnabled = true,

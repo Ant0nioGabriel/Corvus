@@ -20,6 +20,7 @@ public sealed class CorvusNetworkClient : IDisposable
     private CancellationTokenSource? _cts;
     private readonly SemaphoreSlim _sendLock = new(1, 1);
     private int _isSendingVideoFrame;
+    private int _isSendingCameraFrame;
     private int _isSendingAudioPacket;
     private int _isSendingVoicePacket;
 
@@ -29,9 +30,11 @@ public sealed class CorvusNetworkClient : IDisposable
         IsConnected && Volatile.Read(ref _isSendingVideoFrame) == 0;
 
     public event Action<IReadOnlyList<RoomMember>>? RoomStateUpdated;
+    public event Action<IReadOnlyList<FriendItem>>? FriendsStateUpdated;
     public event Action<IReadOnlyList<string>, string, string>? ServerMetadataUpdated;
     public event Action<ChatMessage>? ChatMessageReceived;
     public event Action<Bitmap>? RemoteScreenFrameReceived;
+    public event Action<Bitmap>? RemoteCameraFrameReceived;
     public event Action<byte[], int, int>? RemoteStreamAudioReceived;
     public event Action<byte[], int, int>? RemoteVoiceReceived;
     public event Action<string>? ConnectionStatusChanged;
@@ -105,6 +108,45 @@ public sealed class CorvusNetworkClient : IDisposable
         }
     }
 
+    public async Task UpdateProfileAsync(string customStatus, string? avatarBase64)
+    {
+        var payload = JsonSerializer.Serialize(new
+        {
+            type = "update_profile",
+            customStatus,
+            avatarBase64
+        });
+        await SendTextAsync(payload);
+    }
+
+    public async Task SendFriendRequestAsync(string targetUser)
+    {
+        await SendTextAsync(JsonSerializer.Serialize(new
+        {
+            type = "friend_request",
+            targetUser
+        }));
+    }
+
+    public async Task RespondToFriendRequestAsync(string targetUser, bool accept)
+    {
+        await SendTextAsync(JsonSerializer.Serialize(new
+        {
+            type = "friend_response",
+            targetUser,
+            accept
+        }));
+    }
+
+    public async Task RemoveFriendAsync(string targetUser)
+    {
+        await SendTextAsync(JsonSerializer.Serialize(new
+        {
+            type = "friend_remove",
+            targetUser
+        }));
+    }
+
     public async Task JoinChannelAsync(string channelName)
     {
         var payload = JsonSerializer.Serialize(new
@@ -119,8 +161,7 @@ public sealed class CorvusNetworkClient : IDisposable
     {
         var payload = JsonSerializer.Serialize(new
         {
-            type = "join_channel",
-            channel = string.Empty
+            type = "leave_voice_call"
         });
         await SendTextAsync(payload);
     }
@@ -177,6 +218,16 @@ public sealed class CorvusNetworkClient : IDisposable
         {
             type = "watch_stream",
             watching
+        });
+        await SendTextAsync(payload);
+    }
+
+    public async Task SetCameraStatusAsync(bool isCameraOn)
+    {
+        var payload = JsonSerializer.Serialize(new
+        {
+            type = "camera_status",
+            isCameraOn
         });
         await SendTextAsync(payload);
     }
@@ -260,6 +311,26 @@ public sealed class CorvusNetworkClient : IDisposable
             finally
             {
                 Interlocked.Exchange(ref _isSendingVideoFrame, 0);
+            }
+        });
+    }
+
+    public void TrySendCameraPacket(byte[] cameraPacket)
+    {
+        if (!IsConnected || Interlocked.CompareExchange(ref _isSendingCameraFrame, 1, 0) != 0)
+        {
+            return;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await SendBinaryAsync(cameraPacket);
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _isSendingCameraFrame, 0);
             }
         });
     }
@@ -385,20 +456,23 @@ public sealed class CorvusNetworkClient : IDisposable
                 {
                     if (data[0] == 1)
                     {
-                        // Decodifica o JPEG na thread de background para não travar a UI!
                         using var imgStream = new MemoryStream(data, 1, data.Length - 1, writable: false);
                         var bitmap = new Bitmap(imgStream);
                         Dispatcher.UIThread.Post(() => RemoteScreenFrameReceived?.Invoke(bitmap));
                     }
                     else if (data[0] == 2)
                     {
-                        // Pacote de áudio da transmissão
                         RemoteStreamAudioReceived?.Invoke(data, 1, data.Length - 1);
                     }
                     else if (data[0] == 3)
                     {
-                        // Pacote de voz do microfone com RNNoise
                         RemoteVoiceReceived?.Invoke(data, 1, data.Length - 1);
+                    }
+                    else if (data[0] == 4)
+                    {
+                        using var camStream = new MemoryStream(data, 1, data.Length - 1, writable: false);
+                        var camBitmap = new Bitmap(camStream);
+                        Dispatcher.UIThread.Post(() => RemoteCameraFrameReceived?.Invoke(camBitmap));
                     }
                 }
             }
@@ -414,6 +488,28 @@ public sealed class CorvusNetworkClient : IDisposable
                 RoomStateUpdated?.Invoke(Array.Empty<RoomMember>());
             });
         }
+    }
+
+    private static Bitmap? TryDecodeAvatar(JsonElement parent, string propertyName)
+    {
+        try
+        {
+            if (parent.TryGetProperty(propertyName, out var prop) &&
+                prop.ValueKind == JsonValueKind.String)
+            {
+                var b64 = prop.GetString();
+                if (!string.IsNullOrWhiteSpace(b64))
+                {
+                    var bytes = Convert.FromBase64String(b64);
+                    using var ms = new MemoryStream(bytes);
+                    return new Bitmap(ms);
+                }
+            }
+        }
+        catch
+        {
+        }
+        return null;
     }
 
     private void HandleServerJson(string json)
@@ -441,20 +537,35 @@ public sealed class CorvusNetworkClient : IDisposable
                 return;
             }
 
-            if (type == "chat_message")
+            if (type == "friends_state")
             {
-                Bitmap? attachmentBmp = null;
-                if (root.TryGetProperty("imageBase64", out var imgProp) &&
-                    imgProp.ValueKind == JsonValueKind.String)
+                var friends = new List<FriendItem>();
+                if (root.TryGetProperty("friends", out var friendsArray) &&
+                    friendsArray.ValueKind == JsonValueKind.Array)
                 {
-                    var b64 = imgProp.GetString();
-                    if (!string.IsNullOrEmpty(b64))
+                    foreach (var item in friendsArray.EnumerateArray())
                     {
-                        var imgBytes = Convert.FromBase64String(b64);
-                        using var ms = new MemoryStream(imgBytes);
-                        attachmentBmp = new Bitmap(ms);
+                        var fUser = item.TryGetProperty("username", out var uProp) ? uProp.GetString() ?? "" : "";
+                        var fStatus = item.TryGetProperty("statusText", out var sProp) ? sProp.GetString() ?? "Offline" : "Offline";
+                        var fOnline = item.TryGetProperty("isOnline", out var oProp) && oProp.GetBoolean();
+                        var fRelation = item.TryGetProperty("relationState", out var rProp) ? rProp.GetString() ?? "accepted" : "accepted";
+                        var fAvatar = TryDecodeAvatar(item, "avatarBase64");
+
+                        if (!string.IsNullOrWhiteSpace(fUser))
+                        {
+                            friends.Add(new FriendItem(fUser, fStatus, fOnline, "Amigo", fRelation, fAvatar));
+                        }
                     }
                 }
+
+                Dispatcher.UIThread.Post(() => FriendsStateUpdated?.Invoke(friends));
+                return;
+            }
+
+            if (type == "chat_message")
+            {
+                Bitmap? attachmentBmp = TryDecodeAvatar(root, "imageBase64");
+                Bitmap? senderAvatarBmp = TryDecodeAvatar(root, "senderAvatarBase64");
 
                 byte[]? voiceBytes = null;
                 if (root.TryGetProperty("voiceBase64", out var vbProp) &&
@@ -476,6 +587,9 @@ public sealed class CorvusNetworkClient : IDisposable
                 var voiceDuration = root.TryGetProperty("voiceDuration", out var vdProp) && vdProp.ValueKind == JsonValueKind.String
                     ? vdProp.GetString()
                     : null;
+                var targetUser = root.TryGetProperty("targetUser", out var tuProp) && tuProp.ValueKind == JsonValueKind.String
+                    ? tuProp.GetString()
+                    : null;
 
                 var msg = new ChatMessage(
                     root.GetProperty("sender").GetString() ?? "Sombra",
@@ -487,7 +601,9 @@ public sealed class CorvusNetworkClient : IDisposable
                     fileName,
                     fileSizeText,
                     voiceBytes,
-                    voiceDuration);
+                    voiceDuration,
+                    targetUser,
+                    senderAvatarBmp);
 
                 Dispatcher.UIThread.Post(() => ChatMessageReceived?.Invoke(msg));
                 return;
@@ -518,13 +634,22 @@ public sealed class CorvusNetworkClient : IDisposable
             foreach (var item in root.GetProperty("members").EnumerateArray())
             {
                 var isSpeaking = item.TryGetProperty("isSpeaking", out var spk) && spk.GetBoolean();
+                var isCamOn = item.TryGetProperty("isCameraOn", out var cam) && cam.GetBoolean();
+                var customStatus = item.TryGetProperty("customStatus", out var cs) && cs.ValueKind == JsonValueKind.String
+                    ? cs.GetString() ?? ""
+                    : "";
+                var avatarBmp = TryDecodeAvatar(item, "avatarBase64");
+
                 list.Add(new RoomMember(
                     item.GetProperty("id").GetString() ?? "",
                     item.GetProperty("username").GetString() ?? "Sombra",
                     item.GetProperty("role").GetString() ?? "Acólito",
                     item.GetProperty("channel").GetString() ?? "Catacumba Geral",
                     item.GetProperty("isStreaming").GetBoolean(),
-                    isSpeaking));
+                    isSpeaking,
+                    isCamOn,
+                    customStatus,
+                    avatarBmp));
             }
 
             Dispatcher.UIThread.Post(() =>

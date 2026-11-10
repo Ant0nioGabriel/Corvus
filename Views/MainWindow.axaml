@@ -988,20 +988,42 @@
                                             <DataTemplate x:DataType="models:FriendItem">
                                                 <Border Background="#302835" BorderBrush="#453847" BorderThickness="1" CornerRadius="6" Padding="12,8">
                                                     <Grid ColumnDefinitions="Auto, *, Auto">
-                                                        <Border Grid.Column="0" Width="36" Height="36" CornerRadius="5"
+                                                        <Border Grid.Column="0" Width="36" Height="36" CornerRadius="18"
                                                                 ClipToBounds="True" Background="#18181b" Margin="0,0,12,0">
-                                                            <Image Source="/Assets/CorvusIcon.png" Stretch="UniformToFill"/>
+                                                            <Grid>
+                                                                <Image Source="/Assets/CorvusIcon.png"
+                                                                       IsVisible="{Binding !HasCustomAvatar}"
+                                                                       Stretch="UniformToFill"/>
+                                                                <Image Source="{Binding AvatarBitmap}"
+                                                                       IsVisible="{Binding HasCustomAvatar}"
+                                                                       Stretch="UniformToFill"/>
+                                                            </Grid>
                                                         </Border>
                                                         <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                                             <TextBlock Text="{Binding Username}" Foreground="#f4f4f5" FontWeight="Bold" FontSize="14"/>
                                                             <TextBlock Text="{Binding StatusText}" Foreground="#a1a1aa" FontSize="12"/>
                                                         </StackPanel>
-                                                        <Button Grid.Column="2" Content="💬 Enviar DM"
-                                                                Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).StartDirectMessageCommand}"
-                                                                CommandParameter="{Binding}"
-                                                                Background="{StaticResource RaisedSurfaceBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
-                                                                Foreground="#f4f4f5"
-                                                                FontWeight="SemiBold" FontSize="12" Padding="12,6" CornerRadius="4"/>
+                                                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                                            <Button Content="✓ Aceitar"
+                                                                    IsVisible="{Binding IsIncomingPending}"
+                                                                    Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).AcceptFriendRequestCommand}"
+                                                                    CommandParameter="{Binding}"
+                                                                    Background="#23a55a" Foreground="#ffffff"
+                                                                    FontWeight="Bold" FontSize="12" Padding="10,6" CornerRadius="4"/>
+                                                            <Button Content="✕ Recusar"
+                                                                    IsVisible="{Binding IsIncomingPending}"
+                                                                    Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).DeclineFriendRequestCommand}"
+                                                                    CommandParameter="{Binding}"
+                                                                    Background="#7f1322" Foreground="#ffffff"
+                                                                    FontWeight="SemiBold" FontSize="12" Padding="10,6" CornerRadius="4"/>
+                                                            <Button Content="💬 Enviar DM"
+                                                                    IsVisible="{Binding IsAccepted}"
+                                                                    Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).StartDirectMessageCommand}"
+                                                                    CommandParameter="{Binding}"
+                                                                    Background="{StaticResource RaisedSurfaceBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
+                                                                    Foreground="#f4f4f5"
+                                                                    FontWeight="SemiBold" FontSize="12" Padding="12,6" CornerRadius="4"/>
+                                                        </StackPanel>
                                                     </Grid>
                                                 </Border>
                                             </DataTemplate>
@@ -1026,6 +1048,19 @@
                                     </Grid>
                                     <Border Background="#030304" CornerRadius="4" ClipToBounds="True" Height="200">
                                         <Image Source="{Binding CurrentCameraFrame}" Stretch="UniformToFill"/>
+                                    </Border>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Palco de Câmera Remota do Amigo -->
+                            <Border IsVisible="{Binding IsRemoteCameraActive}"
+                                    Background="#E609090b" BorderBrush="#23a55a" BorderThickness="1.5"
+                                    CornerRadius="6" Padding="8" HorizontalAlignment="Center" Width="380">
+                                <StackPanel Spacing="6">
+                                    <TextBlock Text="📹 Câmera do Amigo (Ao Vivo)"
+                                               Foreground="#4ade80" FontWeight="Bold" FontSize="12" VerticalAlignment="Center"/>
+                                    <Border Background="#030304" CornerRadius="4" ClipToBounds="True" Height="200">
+                                        <Image Source="{Binding RemoteCameraFrame}" Stretch="UniformToFill"/>
                                     </Border>
                                 </StackPanel>
                             </Border>
@@ -1797,6 +1832,18 @@
                                     <TextBlock Text="Endereço do Servidor (Cloud ou Local)" Foreground="#f4f4f5" FontWeight="SemiBold" FontSize="12"/>
                                     <TextBox Text="{Binding ServerAddress, Mode=TwoWay}" PlaceholderText="corvus-v51b.onrender.com"/>
                                 </StackPanel>
+                            </Grid>
+
+                            <Grid ColumnDefinitions="*, 12, Auto" VerticalAlignment="Bottom">
+                                <StackPanel Grid.Column="0" Spacing="4">
+                                    <TextBlock Text="Seu Status Personalizado" Foreground="#f4f4f5" FontWeight="SemiBold" FontSize="12"/>
+                                    <TextBox Text="{Binding CustomStatusText, Mode=TwoWay}" PlaceholderText="Ex: Disponível nas Sombras"/>
+                                </StackPanel>
+
+                                <Button Grid.Column="2" Content="📷 Trocar Foto de Perfil"
+                                        Click="UploadUserAvatar_Click"
+                                        Background="{StaticResource RaisedSurfaceBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
+                                        Foreground="#f4f4f5" FontWeight="SemiBold" FontSize="12" Padding="12,7" CornerRadius="4"/>
                             </Grid>
 
                             <Grid ColumnDefinitions="*, Auto, Auto" VerticalAlignment="Center">
