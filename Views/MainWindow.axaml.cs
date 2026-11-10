@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.IO;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -282,5 +283,28 @@ public partial class MainWindow : Window
         using var ms = new MemoryStream();
         await stream.CopyToAsync(ms);
         await vm.SetUserAvatarAsync(ms.ToArray());
+    }
+
+    private void CloseUserProfileCard_PointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (DataContext is MainViewModel vm)
+        {
+            vm.CloseUserProfileCardCommand.Execute(null);
+        }
+    }
+
+    private async void CopyVoiceInvite_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainViewModel vm)
+        {
+            return;
+        }
+
+        if (Clipboard is not null)
+        {
+            await Clipboard.SetTextAsync(vm.CurrentServerInviteLink);
+        }
+
+        _ = vm.CopyVoiceInviteCommand.ExecuteAsync(null);
     }
 }

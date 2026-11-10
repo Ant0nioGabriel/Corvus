@@ -35,12 +35,41 @@
             <GradientStop Color="#9e243b" Offset="1.0"/>
         </LinearGradientBrush>
 
+        <!-- Sobrescreve recursos padrão do FluentTheme para evitar fundo preto e borda vermelha de foco nas caixas de texto -->
+        <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="Transparent"/>
+        <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="Transparent"/>
+        <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#e65b6c"/>
+        <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="#55263a"/>
+
     </Window.Resources>
 
     <Window.Styles>
         <Style Selector="Button">
             <Setter Property="CornerRadius" Value="4"/>
             <Setter Property="Cursor" Value="Hand"/>
+        </Style>
+
+        <!-- Caixa de texto sem borda/fundo em foco ou hover (Barra de digitação do chat e barra de busca) -->
+        <Style Selector="TextBox.seamless-input">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="FocusAdorner" Value="{x:Null}"/>
+        </Style>
+        <Style Selector="TextBox.seamless-input /template/ Border#PART_BorderElement">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+        </Style>
+        <Style Selector="TextBox.seamless-input:pointerover /template/ Border#PART_BorderElement">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+        </Style>
+        <Style Selector="TextBox.seamless-input:focus /template/ Border#PART_BorderElement">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
         </Style>
     </Window.Styles>
 
@@ -71,12 +100,13 @@
 
                         <Separator Background="#3a2740" Width="34" Height="1" Margin="0,2"/>
 
-                        <!-- Servidor Principal Corvus (Nuvem Oficial) -->
+                        <!-- Servidor Principal Corvus (Exibido apenas se entrou por convite) -->
                         <Button Command="{Binding SelectPrimaryServerCommand}"
+                                IsVisible="{Binding HasJoinedPrimaryServer}"
                                 Width="44" Height="44" CornerRadius="22" Background="{StaticResource SidebarBrush}"
                                 HorizontalAlignment="Center" VerticalAlignment="Center"
                                 BorderBrush="{StaticResource AccentBrush}" BorderThickness="1.5" Padding="0"
-                                ToolTip.Tip="CORVUS (Servidor Oficial)">
+                                ToolTip.Tip="CORVUS (Servidor)">
                             <Border Width="40" Height="40" CornerRadius="20" ClipToBounds="True" Background="#e4e4e7">
                                 <Image Source="/Assets/CorvusIcon.png" Width="40" Height="40" Stretch="UniformToFill"/>
                             </Border>
@@ -151,10 +181,10 @@
                                        TextTrimming="CharacterEllipsis" MaxLines="1"/>
                         </StackPanel>
 
-                        <Button Grid.Column="1" Command="{Binding ToggleAddServerPopupCommand}"
+                        <Button Grid.Column="1" Click="CopyVoiceInvite_Click"
                                 IsVisible="{Binding IsServerChannelContext}"
                                 Background="Transparent" Padding="6" CornerRadius="4"
-                                ToolTip.Tip="Criar ou conectar a outro servidor">
+                                ToolTip.Tip="Copiar link de convite do servidor">
                             <Path Fill="{StaticResource AccentBrush}" Width="15" Height="15" Stretch="Uniform"
                                   Data="M15,12 C17.21,12 19,10.21 19,8 C19,5.79 17.21,4 15,4 C12.79,4 11,5.79 11,8 C11,10.21 12.79,12 15,12 Z M6,10 L6,7 L4,7 L4,10 L1,10 L1,12 L4,12 L4,15 L6,15 L6,12 L9,12 L9,10 L6,10 Z M15,14 C12.33,14 7,15.34 7,18 L7,20 L23,20 L23,18 C23,15.34 17.67,14 15,14 Z"/>
                         </Button>
@@ -605,11 +635,16 @@
                                           Data="M3,17 L6,17 L6,21 L3,21 Z M8,13 L11,13 L11,21 L8,21 Z M13,9 L16,9 L16,21 L13,21 Z M18,4 L21,4 L21,21 L18,21 Z"/>
                                 </Border>
 
-                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
-                                    <TextBlock Text="{Binding UserStatusText}" Foreground="#23a55a" FontWeight="SemiBold" FontSize="12"/>
-                                    <TextBlock Text="{Binding CurrentVoiceChannel}" Foreground="{StaticResource SecondaryTextBrush}" FontSize="11"
-                                               TextTrimming="CharacterEllipsis" MaxLines="1"/>
-                                </StackPanel>
+                                <Button Grid.Column="1" Command="{Binding OpenActiveVoiceStageCommand}"
+                                        Background="Transparent" BorderThickness="0" Padding="2,1"
+                                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                        ToolTip.Tip="Abrir palco da chamada de voz">
+                                    <StackPanel VerticalAlignment="Center" Spacing="1">
+                                        <TextBlock Text="{Binding UserStatusText}" Foreground="#23a55a" FontWeight="SemiBold" FontSize="12"/>
+                                        <TextBlock Text="{Binding CurrentVoiceChannel}" Foreground="{StaticResource SecondaryTextBrush}" FontSize="11"
+                                                   TextTrimming="CharacterEllipsis" MaxLines="1"/>
+                                    </StackPanel>
+                                </Button>
 
                                 <Button Grid.Column="2" Command="{Binding ToggleNoiseSuppressionPopupCommand}"
                                         Background="{Binding NoiseSuppressionButtonBackground}"
@@ -856,7 +891,8 @@
                             <Border Background="{StaticResource RaisedSurfaceBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
                                     CornerRadius="8" Padding="10,5" Width="196" VerticalAlignment="Center">
                                 <Grid ColumnDefinitions="*, Auto">
-                                    <TextBox Grid.Column="0" Text="{Binding SearchQuery, Mode=TwoWay}"
+                                    <TextBox Grid.Column="0" Classes="seamless-input"
+                                             Text="{Binding SearchQuery, Mode=TwoWay}"
                                              PlaceholderText="{Binding SearchPlaceholderText}"
                                              Background="Transparent" BorderThickness="0"
                                              Foreground="{StaticResource PrimaryTextBrush}" FontSize="12" Padding="0"
@@ -877,8 +913,116 @@
                     <!-- ================================================================= -->
                     <Grid RowDefinitions="Auto, *">
 
-                        <!-- 2A. Palco de Ligação Direta + Banner de Transmissão + Câmera + Painel de Amigos -->
+                        <!-- 2A. Palco de Ligação Direta + Palco do Canal de Voz + Banner de Transmissão + Câmera + Painel de Amigos -->
                         <StackPanel Grid.Row="0" Spacing="10">
+
+                            <!-- PALCO DO CANAL DE VOZ DO SERVIDOR (Estilo Discord: Cards de Participantes + Card Degradê + Convidar para Voz) -->
+                            <Border IsVisible="{Binding IsVoiceChannelStageVisible}"
+                                    Background="#050507"
+                                    Padding="24,22,24,20"
+                                    MinHeight="470"
+                                    HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
+                                <Grid RowDefinitions="*, Auto, Auto" RowSpacing="14" HorizontalAlignment="Center" VerticalAlignment="Center">
+
+                                    <!-- 1. Grade de Cards dos Participantes na Chamada de Voz -->
+                                    <ItemsControl Grid.Row="0" ItemsSource="{Binding ActiveVoiceChannelMembers}" HorizontalAlignment="Center">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <WrapPanel Orientation="Horizontal" HorizontalAlignment="Center"/>
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="models:RoomMember">
+                                                <Border Width="490" Height="215" CornerRadius="12"
+                                                        Background="#292726"
+                                                        BorderBrush="{Binding SpeakingBorderBrush}" BorderThickness="2"
+                                                        Margin="6" ClipToBounds="True">
+                                                    <Grid>
+                                                        <!-- Avatar Circular Centralizado (igual ao Discord) -->
+                                                        <Border Width="84" Height="84" CornerRadius="42" ClipToBounds="True"
+                                                                Background="#ffffff"
+                                                                BorderBrush="{Binding SpeakingBorderBrush}" BorderThickness="3"
+                                                                HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                            <Grid>
+                                                                <Image Source="/Assets/CorvusIcon.png" IsVisible="{Binding !HasCustomAvatar}" Stretch="UniformToFill"/>
+                                                                <Image Source="{Binding AvatarBitmap}" IsVisible="{Binding HasCustomAvatar}" Width="84" Height="84" Stretch="UniformToFill"/>
+                                                            </Grid>
+                                                        </Border>
+
+                                                        <!-- Nome do participante no canto inferior esquerdo do card -->
+                                                        <Border Background="#9909090b" CornerRadius="6" Padding="10,4"
+                                                                HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="12,0,0,10">
+                                                            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                                                <TextBlock Text="{Binding Username}" Foreground="#f4f4f5" FontWeight="SemiBold" FontSize="12"/>
+                                                                <TextBlock Text="{Binding RoleBadge}" FontSize="11" VerticalAlignment="Center"/>
+                                                            </StackPanel>
+                                                        </Border>
+                                                    </Grid>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+
+                                    <!-- 2. Card Inferior com Degradê Roxo/Carmesim e Ilustração Central (Estilo Discord) -->
+                                    <Border Grid.Row="1" Width="490" Height="175" CornerRadius="12"
+                                            BorderBrush="#2a162d" BorderThickness="1"
+                                            HorizontalAlignment="Center" ClipToBounds="True"
+                                            IsVisible="{Binding !HasActiveStream}">
+                                        <Border.Background>
+                                            <LinearGradientBrush StartPoint="50%,0%" EndPoint="50%,100%">
+                                                <GradientStop Color="#4c133b" Offset="0.0"/>
+                                                <GradientStop Color="#24091e" Offset="0.52"/>
+                                                <GradientStop Color="#060508" Offset="1.0"/>
+                                            </LinearGradientBrush>
+                                        </Border.Background>
+                                        <Grid HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <StackPanel Orientation="Horizontal" Spacing="-8" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                <!-- Casco/Escudo Neon Roxo -->
+                                                <Border Width="68" Height="56" CornerRadius="28" Background="#a855f7" BorderBrush="#3b0764" BorderThickness="3"
+                                                        VerticalAlignment="Bottom" Margin="0,0,0,6">
+                                                    <TextBlock Text="🛡️" FontSize="30" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Border>
+                                                <!-- Troféu Estrela Azul/Roxo -->
+                                                <Border Width="76" Height="76" CornerRadius="18" Background="#6366f1" BorderBrush="#312e81" BorderThickness="3"
+                                                        VerticalAlignment="Center">
+                                                    <TextBlock Text="🏆" FontSize="38" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Border>
+                                                <!-- Cristal Verde Esmeralda -->
+                                                <Border Width="44" Height="44" CornerRadius="12" Background="#10b981" BorderBrush="#064e3b" BorderThickness="2.5"
+                                                        VerticalAlignment="Bottom" Margin="-12,0,0,-4">
+                                                    <TextBlock Text="💎" FontSize="22" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Border>
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+
+                                    <!-- 3. Botões Inferiores: "Convidar para voz" e "Escolher atividade / Compartilhar tela" -->
+                                    <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="10"
+                                                HorizontalAlignment="Center" Margin="0,4,0,0">
+                                        <Button Click="CopyVoiceInvite_Click"
+                                                Background="#18181b" BorderBrush="#2e2e34" BorderThickness="1"
+                                                CornerRadius="8" Padding="16,9"
+                                                ToolTip.Tip="Copiar convite do servidor para enviar ao seu amigo">
+                                            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                                <Path Fill="#f4f4f5" Width="15" Height="15" Stretch="Uniform"
+                                                      Data="M15,12 C17.21,12 19,10.21 19,8 C19,5.79 17.21,4 15,4 C12.79,4 11,5.79 11,8 C11,10.21 12.79,12 15,12 Z M6,10 L6,7 L4,7 L4,10 L1,10 L1,12 L4,12 L4,15 L6,15 L6,12 L9,12 L9,10 L6,10 Z M15,14 C12.33,14 7,15.34 7,18 L7,20 L23,20 L23,18 C23,15.34 17.67,14 15,14 Z"/>
+                                                <TextBlock Text="{Binding VoiceInviteButtonText}" Foreground="#f4f4f5" FontWeight="SemiBold" FontSize="13"/>
+                                            </StackPanel>
+                                        </Button>
+
+                                        <Button Command="{Binding OpenOrStopScreenShareCommand}"
+                                                Background="#18181b" BorderBrush="#2e2e34" BorderThickness="1"
+                                                CornerRadius="8" Padding="16,9"
+                                                ToolTip.Tip="Compartilhar tela ou aplicativo na chamada">
+                                            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                                <TextBlock Text="❖" Foreground="#f4f4f5" FontSize="14" VerticalAlignment="Center"/>
+                                                <TextBlock Text="Escolher atividade" Foreground="#f4f4f5" FontWeight="SemiBold" FontSize="13"/>
+                                            </StackPanel>
+                                        </Button>
+                                    </StackPanel>
+
+                                </Grid>
+                            </Border>
 
                             <!-- PALCO DE LIGAÇÃO DIRETA (Estilo Imagem de Referência: 2 Avatares Redondos + Barra de Controle em Pílulas) -->
                             <Border IsVisible="{Binding IsDirectCallStageVisible}"
@@ -1371,7 +1515,7 @@
 
                         <!-- 2B. Feed de mensagens -->
                         <ScrollViewer Grid.Row="1" Background="Transparent" VerticalScrollBarVisibility="Auto" Padding="20,16"
-                                      IsVisible="{Binding !IsFriendsViewVisible}">
+                                      IsVisible="{Binding ShowChatFeedAndComposer}">
                             <StackPanel Spacing="14" VerticalAlignment="Bottom">
 
                                 <!-- Boas-vindas ao canal ou conversa direta -->
@@ -1487,7 +1631,7 @@
 
                 <!-- 3. BARRA INFERIOR DE MENSAGEM (Adaptável ao Tema) -->
                 <Border Grid.Row="2" Background="{StaticResource RaisedSurfaceBrush}"
-                    IsVisible="{Binding !IsFriendsViewVisible}"
+                    IsVisible="{Binding ShowChatFeedAndComposer}"
                     BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
                     CornerRadius="12" Margin="12,4,12,12" Padding="{Binding ChatComposerPadding}">
                     <Grid RowDefinitions="Auto,Auto" RowSpacing="4">
@@ -1521,6 +1665,7 @@
                         </Button>
 
                         <TextBox Grid.Column="1"
+                             Classes="seamless-input"
                              Text="{Binding ChatInputText, Mode=TwoWay}"
                              PlaceholderText="{Binding ChatPlaceholderText}"
                              KeyDown="ChatInputTextBox_KeyDown"
@@ -1805,17 +1950,17 @@
                                    FontFamily="Georgia, serif"
                                    Foreground="#f4f4f5" FontSize="22" FontWeight="Bold"
                                    HorizontalAlignment="Center"/>
-                        <TextBlock Text="Insira o endereço ou IP do servidor Corvus abaixo para entrar."
+                        <TextBlock Text="Insira um convite de servidor abaixo para entrar em um servidor existente."
                                    Foreground="#a1a1aa" FontSize="13" TextAlignment="Center" TextWrapping="Wrap"/>
 
                         <StackPanel Spacing="6">
-                            <TextBlock Text="NOME DO SERVIDOR" Foreground="#a1a1aa" FontWeight="Bold" FontSize="11"/>
-                            <TextBox Text="{Binding NewServerName, Mode=TwoWay}" PlaceholderText="Ex: Servidor dos Amigos"/>
+                            <TextBlock Text="LINK OU CÓDIGO DE CONVITE *" Foreground="#a1a1aa" FontWeight="Bold" FontSize="11"/>
+                            <TextBox Text="{Binding NewServerAddress, Mode=TwoWay}" PlaceholderText="Ex: corvus://convite/CORVUS"/>
                         </StackPanel>
 
                         <StackPanel Spacing="6">
-                            <TextBlock Text="ENDEREÇO DO SERVIDOR *" Foreground="#a1a1aa" FontWeight="Bold" FontSize="11"/>
-                            <TextBox Text="{Binding NewServerAddress, Mode=TwoWay}" PlaceholderText="corvus-v51b.onrender.com"/>
+                            <TextBlock Text="APELIDO DO SERVIDOR (OPCIONAL)" Foreground="#a1a1aa" FontWeight="Bold" FontSize="11"/>
+                            <TextBox Text="{Binding NewServerName, Mode=TwoWay}" PlaceholderText="Ex: Servidor dos Amigos"/>
                         </StackPanel>
 
                         <Grid ColumnDefinitions="Auto, *, Auto" Margin="0,12,0,0">
@@ -1839,9 +1984,9 @@
         <!-- POPOUT DE PERFIL DO USUÁRIO (Abre ao clicar no perfil na barra inferior)  -->
         <!-- ========================================================================= -->
         <Grid IsVisible="{Binding IsUserProfileCardOpen}" ZIndex="30">
-            <!-- Fundo transparente para fechar ao clicar fora -->
-            <Button Command="{Binding CloseUserProfileCardCommand}"
-                    Background="#01000000" BorderThickness="0" CornerRadius="0"
+            <!-- Fundo transparente para fechar ao clicar fora (Border sem efeito esbranquiçado de hover) -->
+            <Border Background="#01000000"
+                    PointerPressed="CloseUserProfileCard_PointerPressed"
                     HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
 
             <!-- Cartão de Perfil nas cores do Corvus -->

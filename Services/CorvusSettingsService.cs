@@ -22,6 +22,8 @@ public sealed class CorvusUserSettings
     public bool ShowChatEmojiButton { get; set; } = true;
     public bool IsChatComposerCompact { get; set; } = true;
     public string ThemeMode { get; set; } = "Padrao";
+    public bool HasJoinedServer { get; set; }
+    public string JoinedServerName { get; set; } = "";
 }
 
 public static class CorvusSettingsService

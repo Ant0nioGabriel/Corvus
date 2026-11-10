@@ -56,6 +56,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     public ObservableCollection<RoomMember> CatacumbaMembers { get; } = new();
     public ObservableCollection<RoomMember> CriptaMembers { get; } = new();
     public ObservableCollection<RoomMember> AllServerMembers { get; } = new();
+    public ObservableCollection<RoomMember> ActiveVoiceChannelMembers { get; } = new();
     public ObservableCollection<VoiceChannelGroup> CustomChannels { get; } = new();
     public ObservableCollection<ServerNode> Servers { get; } = new();
     public ObservableCollection<ChatMessage> ChatMessages { get; } = new();
@@ -66,7 +67,16 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     };
 
     [ObservableProperty]
-    private bool _isFriendsViewVisible;
+    private bool _hasJoinedPrimaryServer;
+
+    [ObservableProperty]
+    private bool _isVoiceChannelStageVisible;
+
+    [ObservableProperty]
+    private string _voiceInviteButtonText = "Convidar para voz";
+
+    [ObservableProperty]
+    private bool _isFriendsViewVisible = true;
 
     [ObservableProperty]
     private bool _isMembersSidebarOpen = true;
@@ -83,9 +93,13 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     public bool IsServerChannelContext => !IsDirectMessageContext;
 
-    public bool ShowServerMembersSidebar => IsServerChannelContext && IsMembersSidebarOpen;
+    public bool ShowServerMembersSidebar => IsServerChannelContext && IsMembersSidebarOpen && !IsVoiceChannelStageVisible;
 
-    public string ChannelTopicText => $"Este é um bom lugar para conversar em #{ActiveTextChannel}";
+    public bool ShowChatFeedAndComposer => !IsFriendsViewVisible && !IsVoiceChannelStageVisible;
+
+    public string ChannelTopicText => IsVoiceChannelStageVisible
+        ? $"Canal de voz ativo em {CurrentServerName}"
+        : $"Este é um bom lugar para conversar em #{ActiveTextChannel}";
 
     public string SearchPlaceholderText => IsDirectMessageActive
         ? $"Buscar {ActiveDmTargetUser}"
@@ -105,10 +119,16 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(IsDirectMessageContext));
         OnPropertyChanged(nameof(IsServerChannelContext));
         OnPropertyChanged(nameof(ShowServerMembersSidebar));
+        OnPropertyChanged(nameof(ShowChatFeedAndComposer));
         OnPropertyChanged(nameof(ChannelTopicText));
         OnPropertyChanged(nameof(SearchPlaceholderText));
         OnPropertyChanged(nameof(ChatWelcomeTitle));
         OnPropertyChanged(nameof(ChatWelcomeSubtitle));
+    }
+
+    partial void OnIsVoiceChannelStageVisibleChanged(bool value)
+    {
+        NotifyHeaderAndSidebarStateChanged();
     }
 
     partial void OnActiveDmTargetUserChanged(string? value)
@@ -437,7 +457,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private string _chatComposerSettingsStatus = "";
 
     [ObservableProperty]
-    private string _chatHeaderTitle = "geral";
+    private string _chatHeaderTitle = "Amigos";
 
     [ObservableProperty]
     private string _searchQuery = "";
@@ -455,7 +475,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private string _connectButtonText = "🔗 Conectar";
 
     [ObservableProperty]
-    private string _currentVoiceChannel = "🦇 Catacumba Geral";
+    private string _currentVoiceChannel = "Sem chamada";
 
     [ObservableProperty]
     private string _catacumbaChannelTitle = "🕯️ Catacumba Geral (0/4)";
@@ -711,6 +731,15 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         AuthEmailInput = UserEmail;
         AuthUsernameInput = Username;
         IsAuthScreenVisible = !savedSettings.IsAuthenticated || string.IsNullOrWhiteSpace(UserEmail);
+        HasJoinedPrimaryServer = savedSettings.HasJoinedServer;
+        if (!string.IsNullOrWhiteSpace(savedSettings.JoinedServerName))
+        {
+            CurrentServerName = savedSettings.JoinedServerName;
+        }
+        IsFriendsViewVisible = true;
+        IsVoiceChannelStageVisible = false;
+        ChatHeaderTitle = "Amigos";
+        CurrentVoiceChannel = "Sem chamada";
         CustomStatusText = savedSettings.CustomStatus;
         _userAvatarBase64 = savedSettings.AvatarBase64;
         if (!string.IsNullOrWhiteSpace(_userAvatarBase64))
@@ -803,13 +832,13 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         ServerConnectionStatus = "Conectando...";
         ChatMessages.Clear();
         await _networkClient.ConnectAsync(ServerAddress, Username);
+        await _networkClient.LeaveVoiceCallAsync();
         await _networkClient.UpdateProfileAsync(CustomStatusText, _userAvatarBase64);
         IsConnectedToServer = true;
-        IsInVoiceCall = true;
-        _sfx.PlayJoinCall();
-        UserStatusText = "Voz conectada";
+        IsInVoiceCall = false;
+        UserStatusText = "Online";
+        CurrentVoiceChannel = "Sem chamada";
         ConnectButtonText = "❌ Desconectar";
-        StartVoiceCapture();
     }
 
     [RelayCommand]
@@ -830,7 +859,9 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             ShowChatSendButton = ShowChatSendButton,
             ShowChatEmojiButton = ShowChatEmojiButton,
             IsChatComposerCompact = IsChatComposerCompact,
-            ThemeMode = SelectedThemeMode
+            ThemeMode = SelectedThemeMode,
+            HasJoinedServer = HasJoinedPrimaryServer,
+            JoinedServerName = CurrentServerName
         });
 
         try
@@ -906,6 +937,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
                 await _networkClient.DisconnectAsync();
                 IsConnectedToServer = false;
+                IsVoiceChannelStageVisible = false;
                 UserStatusText = "Online";
                 ConnectButtonText = "🔗 Conectar";
                 CurrentVoiceChannel = "Sem chamada";
@@ -915,20 +947,14 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             }
             else
             {
-                ServerConnectionStatus = "Conectando...";
-                await _networkClient.ConnectAsync(ServerAddress, Username);
-                IsConnectedToServer = true;
-                IsInVoiceCall = true;
-                _sfx.PlayJoinCall();
-                UserStatusText = "Voz conectada";
-                ConnectButtonText = "❌ Desconectar";
-                StartVoiceCapture();
+                await ConnectToServerInternalAsync();
             }
         }
         catch (Exception ex)
         {
             IsConnectedToServer = false;
             IsInVoiceCall = false;
+            IsVoiceChannelStageVisible = false;
             UserStatusText = "Online";
             ConnectButtonText = "🔗 Conectar";
             ServerConnectionStatus = $"Falha ao conectar: {ex.Message}";
@@ -964,6 +990,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             _voiceChatService.StopCapture();
             _voiceChatService.StopPlayback();
             IsInVoiceCall = false;
+            IsVoiceChannelStageVisible = false;
+            ActiveVoiceChannelMembers.Clear();
             CurrentVoiceChannel = "Sem chamada";
             UserStatusText = "Online";
             IsSomeoneStreamingInChannel = false;
@@ -1004,6 +1032,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private void SelectTextChannel(string channel)
     {
         IsFriendsViewVisible = false;
+        IsVoiceChannelStageVisible = false;
         ActiveDmTargetUser = null;
         ActiveTextChannel = channel;
         ChatHeaderTitle = channel;
@@ -1023,6 +1052,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private void OpenFriendsView()
     {
         ActiveDmTargetUser = null;
+        IsVoiceChannelStageVisible = false;
         IsFriendsViewVisible = true;
         ChatHeaderTitle = "Amigos";
     }
@@ -1084,6 +1114,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         }
 
         IsFriendsViewVisible = false;
+        IsVoiceChannelStageVisible = false;
         ActiveDmTargetUser = friend.Username;
         ChatHeaderTitle = friend.Username;
         ChatPlaceholderText = $"Conversar com @{friend.Username}";
@@ -1540,21 +1571,103 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     {
         if (!_networkClient.IsConnected)
         {
+            try
+            {
+                await ConnectToServerInternalAsync();
+            }
+            catch
+            {
+                return;
+            }
+        }
+
+        var alreadyInThisChannel = IsInVoiceCall &&
+                                   string.Equals(_activeChannelName, channelName, StringComparison.OrdinalIgnoreCase);
+
+        if (!alreadyInThisChannel)
+        {
+            var rejoiningCall = !IsInVoiceCall;
+            await StopWatchingRemoteStream();
+            await _networkClient.JoinChannelAsync(channelName);
+            _activeChannelName = channelName;
+            CurrentVoiceChannel = $"{channelName} / {CurrentServerName}";
+            IsInVoiceCall = true;
+            UserStatusText = "Voz conectada";
+
+            if (rejoiningCall)
+            {
+                StartVoiceCapture();
+                _sfx.PlayJoinCall();
+            }
+        }
+
+        // Ao clicar no canal de voz, abre o palco estilo Discord na área central
+        ActiveDmTargetUser = null;
+        IsFriendsViewVisible = false;
+        IsVoiceChannelStageVisible = true;
+        ChatHeaderTitle = channelName;
+        RefreshActiveVoiceChannelMembers();
+    }
+
+    [RelayCommand]
+    private void OpenActiveVoiceStage()
+    {
+        if (!IsInVoiceCall || IsInDirectCall)
+        {
             return;
         }
 
-        var rejoiningCall = !IsInVoiceCall;
-        await StopWatchingRemoteStream();
-        await _networkClient.JoinChannelAsync(channelName);
-        _activeChannelName = channelName;
-        CurrentVoiceChannel = $"{channelName} / {CurrentServerName}";
-        IsInVoiceCall = true;
-        UserStatusText = "Voz conectada";
+        ActiveDmTargetUser = null;
+        IsFriendsViewVisible = false;
+        IsVoiceChannelStageVisible = true;
+        ChatHeaderTitle = _activeChannelName;
+        RefreshActiveVoiceChannelMembers();
+    }
 
-        if (rejoiningCall)
+    public string CurrentServerInviteLink =>
+        $"corvus://convite/{Uri.EscapeDataString(string.IsNullOrWhiteSpace(CurrentServerName) ? "CORVUS" : CurrentServerName)}";
+
+    [RelayCommand]
+    private async Task CopyVoiceInvite()
+    {
+        VoiceInviteButtonText = "✓ Convite copiado!";
+        await Task.Delay(2200);
+        VoiceInviteButtonText = "Convidar para voz";
+    }
+
+    private void RefreshActiveVoiceChannelMembers()
+    {
+        ActiveVoiceChannelMembers.Clear();
+        if (!IsInVoiceCall)
         {
-            StartVoiceCapture();
-            _sfx.PlayJoinCall();
+            return;
+        }
+
+        IEnumerable<RoomMember> source = _activeChannelName switch
+        {
+            "Catacumba Geral" => CatacumbaMembers,
+            "Cripta dos Jogos" => CriptaMembers,
+            _ => CustomChannels.FirstOrDefault(c => c.Name.Equals(_activeChannelName, StringComparison.OrdinalIgnoreCase))?.Members
+                 ?? Enumerable.Empty<RoomMember>()
+        };
+
+        foreach (var member in source)
+        {
+            ActiveVoiceChannelMembers.Add(member);
+        }
+
+        if (ActiveVoiceChannelMembers.Count == 0)
+        {
+            ActiveVoiceChannelMembers.Add(new RoomMember(
+                Id: "local",
+                Username: Username,
+                Channel: _activeChannelName,
+                Role: CurrentUserRoleText,
+                IsStreaming: IsScreenSharing,
+                IsSpeaking: false,
+                IsCameraOn: IsCameraEnabled,
+                CustomStatus: CustomStatusText,
+                AvatarBitmap: UserAvatarBitmap));
         }
     }
 
@@ -1612,6 +1725,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private void GoToJoinServerStep()
     {
+        NewServerName = "";
+        NewServerAddress = "";
         SetServerModalStep(4);
     }
 
@@ -1637,12 +1752,66 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private async Task CreateServer()
     {
-        var name = string.IsNullOrWhiteSpace(NewServerName)
+        var rawInviteOrAddress = (NewServerAddress ?? "").Trim();
+        var rawName = (NewServerName ?? "").Trim();
+
+        // Se o usuário entrou pelo passo de Convite ("Entrar em um servidor")
+        if (IsServerStepJoin)
+        {
+            var invite = !string.IsNullOrWhiteSpace(rawInviteOrAddress) ? rawInviteOrAddress : rawName;
+            if (string.IsNullOrWhiteSpace(invite))
+            {
+                invite = "CORVUS";
+            }
+
+            string parsedServerName = rawName;
+            string parsedAddress = CorvusUserSettings.DefaultCloudServer;
+
+            if (invite.StartsWith("corvus://convite/", StringComparison.OrdinalIgnoreCase))
+            {
+                var slug = Uri.UnescapeDataString(invite["corvus://convite/".Length..].Trim('/'));
+                if (!string.IsNullOrWhiteSpace(slug))
+                {
+                    parsedServerName = slug;
+                }
+            }
+            else if (invite.Contains('.') || invite.Contains(':') || invite.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+            {
+                parsedAddress = invite;
+                if (string.IsNullOrWhiteSpace(parsedServerName))
+                {
+                    parsedServerName = "CORVUS";
+                }
+            }
+            else if (string.IsNullOrWhiteSpace(parsedServerName))
+            {
+                parsedServerName = invite;
+            }
+
+            if (string.IsNullOrWhiteSpace(parsedServerName))
+            {
+                parsedServerName = "CORVUS";
+            }
+
+            if (parsedServerName.Equals("CORVUS", StringComparison.OrdinalIgnoreCase))
+            {
+                HasJoinedPrimaryServer = true;
+                SaveJoinedServerSetting("CORVUS");
+                SetServerModalStep(0);
+                await SelectPrimaryServer();
+                return;
+            }
+
+            rawName = parsedServerName;
+            rawInviteOrAddress = parsedAddress;
+        }
+
+        var name = string.IsNullOrWhiteSpace(rawName)
             ? $"Santuário de {Username}"
-            : NewServerName.Trim();
-        var addr = string.IsNullOrWhiteSpace(NewServerAddress)
+            : rawName;
+        var addr = string.IsNullOrWhiteSpace(rawInviteOrAddress)
             ? CorvusUserSettings.DefaultCloudServer
-            : NewServerAddress.Trim();
+            : rawInviteOrAddress;
 
         var initials = string.Concat(
             name.Split(' ', StringSplitOptions.RemoveEmptyEntries)
@@ -1656,19 +1825,29 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         var node = new ServerNode(name, addr, initials, NewServerIconPreview);
         Servers.Add(node);
         CurrentServerName = name.ToUpperInvariant();
+        SaveJoinedServerSetting(CurrentServerName);
         SetServerModalStep(0);
         await SelectServer(node);
+    }
+
+    private void SaveJoinedServerSetting(string serverName)
+    {
+        var settings = CorvusSettingsService.Load();
+        settings.HasJoinedServer = HasJoinedPrimaryServer || Servers.Count > 0;
+        settings.JoinedServerName = serverName;
+        CorvusSettingsService.Save(settings);
     }
 
     [RelayCommand]
     private async Task SelectPrimaryServer()
     {
+        HasJoinedPrimaryServer = true;
         CurrentServerName = "CORVUS";
         SelectTextChannel(string.IsNullOrWhiteSpace(ActiveTextChannel) ? "geral" : ActiveTextChannel);
         ServerAddress = CorvusUserSettings.DefaultCloudServer;
         if (!_networkClient.IsConnected)
         {
-            await ToggleServerConnection();
+            await ConnectToServerInternalAsync();
         }
     }
 
@@ -1682,12 +1861,16 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
         CurrentServerName = server.Name.ToUpperInvariant();
         SelectTextChannel(string.IsNullOrWhiteSpace(ActiveTextChannel) ? "geral" : ActiveTextChannel);
-        ServerAddress = server.Address;
-        if (_networkClient.IsConnected)
+        var targetAddr = string.IsNullOrWhiteSpace(server.Address) ? CorvusUserSettings.DefaultCloudServer : server.Address;
+        if (!string.Equals(ServerAddress, targetAddr, StringComparison.OrdinalIgnoreCase) || !_networkClient.IsConnected)
         {
-            await ToggleServerConnection();
+            ServerAddress = targetAddr;
+            if (_networkClient.IsConnected)
+            {
+                await _networkClient.DisconnectAsync();
+            }
+            await ConnectToServerInternalAsync();
         }
-        await ToggleServerConnection();
     }
 
     [RelayCommand]
@@ -1881,6 +2064,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         OnlineMembersHeader = $"MEMBROS ONLINE — {AllServerMembers.Count}";
         CatacumbaChannelTitle = $"Catacumba Geral ({CatacumbaMembers.Count}/4)";
         CriptaChannelTitle = $"Cripta dos Jogos ({CriptaMembers.Count}/4)";
+        RefreshActiveVoiceChannelMembers();
 
         var activeStreamer = members.FirstOrDefault(m =>
             !m.Username.Equals(Username, StringComparison.OrdinalIgnoreCase) &&
@@ -2610,10 +2794,33 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     private string _userPresenceBrush = "#4ade80";
 
-    public string UserHandleText =>
-        string.IsNullOrWhiteSpace(Username)
-            ? "corvus0143"
-            : $"{Username.Trim().ToLowerInvariant().Replace(" ", "")}0143";
+    private static string ComputeUniqueUserTag(string username, string email)
+    {
+        var seed = $"{username.Trim().ToLowerInvariant()}|{email.Trim().ToLowerInvariant()}";
+        uint hash = 2166136261u;
+        foreach (var ch in seed)
+        {
+            hash ^= ch;
+            hash *= 16777619u;
+        }
+        var num = (int)(hash % 9000u) + 1000;
+        if (num == 143)
+        {
+            num = 5821;
+        }
+        return num.ToString("D4");
+    }
+
+    public string UserHandleText
+    {
+        get
+        {
+            var clean = string.IsNullOrWhiteSpace(Username)
+                ? "corvus"
+                : Username.Trim().ToLowerInvariant().Replace(" ", "");
+            return $"{clean}#{ComputeUniqueUserTag(clean, UserEmail)}";
+        }
+    }
 
     partial void OnUsernameChanged(string value)
     {
@@ -2764,6 +2971,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     partial void OnUserEmailChanged(string value)
     {
         OnPropertyChanged(nameof(UserEmailDisplayText));
+        OnPropertyChanged(nameof(UserHandleText));
     }
 
     partial void OnIsRegisterModeChanged(bool value)
@@ -2875,6 +3083,19 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             }
 
             var settings = CorvusSettingsService.Load();
+            if (IsRegisterMode)
+            {
+                HasJoinedPrimaryServer = false;
+                Servers.Clear();
+                settings.HasJoinedServer = false;
+                settings.JoinedServerName = "";
+            }
+            IsFriendsViewVisible = true;
+            IsVoiceChannelStageVisible = false;
+            ActiveDmTargetUser = null;
+            ChatHeaderTitle = "Amigos";
+            CurrentVoiceChannel = "Sem chamada";
+
             settings.Username = Username;
             settings.Email = UserEmail;
             settings.IsAuthenticated = true;
