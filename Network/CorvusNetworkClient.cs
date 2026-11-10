@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Net.Http;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
@@ -14,8 +15,17 @@ namespace Corvus.Network;
 
 public sealed record DirectCallSignal(string Type, string CallId, string Username, string Message);
 
+public sealed record AuthResult(
+    bool Ok,
+    string Message,
+    string Username = "",
+    string Email = "",
+    string CustomStatus = "",
+    string? AvatarBase64 = null);
+
 public sealed class CorvusNetworkClient : IDisposable
 {
+    private static readonly HttpClient AuthHttpClient = new() { Timeout = TimeSpan.FromSeconds(20) };
     private ClientWebSocket? _ws;
     private CancellationTokenSource? _cts;
     private readonly SemaphoreSlim _sendLock = new(1, 1);
@@ -74,6 +84,74 @@ public sealed class CorvusNetworkClient : IDisposable
 
         ConnectionStatusChanged?.Invoke($"Conectado a {cleanAddress}");
         _ = Task.Run(() => ReceiveLoopAsync(_ws, _cts.Token));
+    }
+
+    private static string BuildHttpBaseUrl(string serverAddress)
+    {
+        var raw = serverAddress.Trim();
+        var useSecure = raw.StartsWith("wss://", StringComparison.OrdinalIgnoreCase) ||
+                        raw.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+
+        var cleanAddress = raw
+            .Replace("wss://", "", StringComparison.OrdinalIgnoreCase)
+            .Replace("ws://", "", StringComparison.OrdinalIgnoreCase)
+            .Replace("https://", "", StringComparison.OrdinalIgnoreCase)
+            .Replace("http://", "", StringComparison.OrdinalIgnoreCase)
+            .TrimEnd('/');
+
+        if (!useSecure &&
+            !raw.StartsWith("ws://", StringComparison.OrdinalIgnoreCase) &&
+            !raw.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
+            !cleanAddress.Contains(':') &&
+            !cleanAddress.StartsWith("localhost", StringComparison.OrdinalIgnoreCase))
+        {
+            useSecure = true;
+        }
+
+        var scheme = useSecure ? "https" : "http";
+        return $"{scheme}://{cleanAddress}";
+    }
+
+    public async Task<AuthResult> RegisterAccountAsync(string serverAddress, string email, string username, string password)
+    {
+        return await SendAuthRequestAsync(
+            $"{BuildHttpBaseUrl(serverAddress)}/auth/register",
+            new { email, username, password });
+    }
+
+    public async Task<AuthResult> LoginAccountAsync(string serverAddress, string email, string password)
+    {
+        return await SendAuthRequestAsync(
+            $"{BuildHttpBaseUrl(serverAddress)}/auth/login",
+            new { email, password });
+    }
+
+    private static async Task<AuthResult> SendAuthRequestAsync(string url, object bodyObj)
+    {
+        try
+        {
+            var payload = JsonSerializer.Serialize(bodyObj);
+            using var content = new StringContent(payload, Encoding.UTF8, "application/json");
+            using var response = await AuthHttpClient.PostAsync(url, content);
+            var json = await response.Content.ReadAsStringAsync();
+
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            var ok = root.TryGetProperty("ok", out var okProp) && okProp.GetBoolean();
+            var message = root.TryGetProperty("message", out var msgProp) ? msgProp.GetString() ?? "" : "";
+            var username = root.TryGetProperty("username", out var usProp) ? usProp.GetString() ?? "" : "";
+            var email = root.TryGetProperty("email", out var emProp) ? emProp.GetString() ?? "" : "";
+            var customStatus = root.TryGetProperty("customStatus", out var csProp) ? csProp.GetString() ?? "" : "";
+            var avatarBase64 = root.TryGetProperty("avatarBase64", out var avProp) && avProp.ValueKind == JsonValueKind.String
+                ? avProp.GetString()
+                : null;
+
+            return new AuthResult(ok, message, username, email, customStatus, avatarBase64);
+        }
+        catch (Exception ex)
+        {
+            return new AuthResult(false, $"Não foi possível conectar ao servidor ({ex.Message}).");
+        }
     }
 
     public async Task DisconnectAsync()

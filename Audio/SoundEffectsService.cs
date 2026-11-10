@@ -69,6 +69,31 @@ public sealed class SoundEffectsService
             }
         }
 
+        try
+        {
+            var tempDir = Path.Combine(Path.GetTempPath(), "CorvusAudioAssets");
+            Directory.CreateDirectory(tempDir);
+            var extractedPath = Path.Combine(tempDir, fileName);
+            if (!File.Exists(extractedPath))
+            {
+                var uri = new Uri($"avares://Corvus/Assets/Sounds/{fileName}");
+                if (Avalonia.Platform.AssetLoader.Exists(uri))
+                {
+                    using var assetStream = Avalonia.Platform.AssetLoader.Open(uri);
+                    using var fileStream = File.Create(extractedPath);
+                    assetStream.CopyTo(fileStream);
+                }
+            }
+
+            if (File.Exists(extractedPath))
+            {
+                return extractedPath;
+            }
+        }
+        catch
+        {
+        }
+
         return null;
     }
 

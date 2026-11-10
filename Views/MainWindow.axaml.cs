@@ -4,8 +4,10 @@ using System.IO;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
+using Avalonia.Styling;
 using Corvus.ViewModels;
 
 namespace Corvus.Views;
@@ -35,6 +37,7 @@ public partial class MainWindow : Window
         if (_boundViewModel is not null)
         {
             _boundViewModel.PropertyChanged += OnViewModelPropertyChanged;
+            ApplyTheme(_boundViewModel.SelectedThemeMode);
         }
     }
 
@@ -84,6 +87,84 @@ public partial class MainWindow : Window
                 _floatingStreamWindow = null;
                 win.Close();
             }
+        }
+        else if (e.PropertyName == nameof(MainViewModel.SelectedThemeMode))
+        {
+            ApplyTheme(_boundViewModel.SelectedThemeMode);
+        }
+    }
+
+    private void ApplyTheme(string? themeMode)
+    {
+        void SetBrushColor(string key, string hex)
+        {
+            if (Resources.TryGetResource(key, ActualThemeVariant, out var res) && res is SolidColorBrush brush)
+            {
+                brush.Color = Color.Parse(hex);
+            }
+        }
+
+        switch (themeMode)
+        {
+            case "Cinza":
+                RequestedThemeVariant = ThemeVariant.Dark;
+                Background = new SolidColorBrush(Color.Parse("#232428"));
+                SetBrushColor("CanvasBrush", "#313338");
+                SetBrushColor("ServerRailBrush", "#1e1f22");
+                SetBrushColor("SidebarBrush", "#2b2d31");
+                SetBrushColor("HeaderBrush", "#2f3136");
+                SetBrushColor("PanelBorderBrush", "#3f4147");
+                SetBrushColor("RaisedSurfaceBrush", "#383a40");
+                SetBrushColor("AccentBrush", "#e65b6c");
+                SetBrushColor("AccentDeepBrush", "#9e293d");
+                SetBrushColor("PrimaryTextBrush", "#f2f3f5");
+                SetBrushColor("SecondaryTextBrush", "#b5bac1");
+                break;
+
+            case "Escuro":
+                RequestedThemeVariant = ThemeVariant.Dark;
+                Background = new SolidColorBrush(Color.Parse("#09090b"));
+                SetBrushColor("CanvasBrush", "#111214");
+                SetBrushColor("ServerRailBrush", "#09090b");
+                SetBrushColor("SidebarBrush", "#16161a");
+                SetBrushColor("HeaderBrush", "#131316");
+                SetBrushColor("PanelBorderBrush", "#27272a");
+                SetBrushColor("RaisedSurfaceBrush", "#222227");
+                SetBrushColor("AccentBrush", "#e65b6c");
+                SetBrushColor("AccentDeepBrush", "#991b1b");
+                SetBrushColor("PrimaryTextBrush", "#f4f4f5");
+                SetBrushColor("SecondaryTextBrush", "#a1a1aa");
+                break;
+
+            case "Claro":
+                RequestedThemeVariant = ThemeVariant.Light;
+                Background = new SolidColorBrush(Color.Parse("#eae2ef"));
+                SetBrushColor("CanvasBrush", "#f4eff6");
+                SetBrushColor("ServerRailBrush", "#ded5e3");
+                SetBrushColor("SidebarBrush", "#eae2ef");
+                SetBrushColor("HeaderBrush", "#f8f5fa");
+                SetBrushColor("PanelBorderBrush", "#cbbcd4");
+                SetBrushColor("RaisedSurfaceBrush", "#dfd4e6");
+                SetBrushColor("AccentBrush", "#d63d52");
+                SetBrushColor("AccentDeepBrush", "#9e293d");
+                SetBrushColor("PrimaryTextBrush", "#1f1624");
+                SetBrushColor("SecondaryTextBrush", "#574b60");
+                break;
+
+            default: // "Padrao" (Cores originais do Corvus)
+                RequestedThemeVariant = ThemeVariant.Dark;
+                Background = new SolidColorBrush(Color.Parse("#17121b"));
+                SetBrushColor("CanvasBrush", "#211725");
+                SetBrushColor("ServerRailBrush", "#17101b");
+                SetBrushColor("SidebarBrush", "#271927");
+                SetBrushColor("HeaderBrush", "#211724");
+                SetBrushColor("PanelBorderBrush", "#38253a");
+                SetBrushColor("RaisedSurfaceBrush", "#38263a");
+                SetBrushColor("AccentBrush", "#e65b6c");
+                SetBrushColor("AccentDeepBrush", "#9e293d");
+                SetBrushColor("PrimaryTextBrush", "#f4f4f5");
+                SetBrushColor("SecondaryTextBrush", "#a1a1aa");
+                break;
         }
     }
 

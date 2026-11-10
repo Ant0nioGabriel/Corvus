@@ -707,6 +707,10 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
         var savedSettings = CorvusSettingsService.Load();
         Username = savedSettings.Username;
+        UserEmail = savedSettings.Email ?? "";
+        AuthEmailInput = UserEmail;
+        AuthUsernameInput = Username;
+        IsAuthScreenVisible = !savedSettings.IsAuthenticated || string.IsNullOrWhiteSpace(UserEmail);
         CustomStatusText = savedSettings.CustomStatus;
         _userAvatarBase64 = savedSettings.AvatarBase64;
         if (!string.IsNullOrWhiteSpace(_userAvatarBase64))
@@ -729,8 +733,13 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         ShowChatSendButton = savedSettings.ShowChatSendButton;
         ShowChatEmojiButton = savedSettings.ShowChatEmojiButton;
         IsChatComposerCompact = savedSettings.IsChatComposerCompact;
+        SelectedThemeMode = string.IsNullOrWhiteSpace(savedSettings.ThemeMode) ? "Padrao" : savedSettings.ThemeMode;
+        RefreshMediaButtonsForTheme();
 
-        _ = AutoConnectOnStartupAsync();
+        if (!IsAuthScreenVisible)
+        {
+            _ = AutoConnectOnStartupAsync();
+        }
     }
 
     private async Task AutoConnectOnStartupAsync()
@@ -809,6 +818,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         CorvusSettingsService.Save(new CorvusUserSettings
         {
             Username = Username.Trim(),
+            Email = UserEmail.Trim(),
+            IsAuthenticated = !string.IsNullOrWhiteSpace(UserEmail),
             CustomStatus = CustomStatusText.Trim(),
             AvatarBase64 = _userAvatarBase64,
             ServerAddress = ServerAddress.Trim(),
@@ -818,7 +829,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             ShowVoiceNoteButton = ShowVoiceNoteButton,
             ShowChatSendButton = ShowChatSendButton,
             ShowChatEmojiButton = ShowChatEmojiButton,
-            IsChatComposerCompact = IsChatComposerCompact
+            IsChatComposerCompact = IsChatComposerCompact,
+            ThemeMode = SelectedThemeMode
         });
 
         try
@@ -1401,8 +1413,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             await _cameraService.StopAsync();
             IsCameraEnabled = false;
             CurrentCameraFrame = null;
-            CameraButtonBackground = "#121214";
-            CameraButtonForeground = "#a1a1aa";
+            RefreshMediaButtonsForTheme();
             _ = _networkClient.SetCameraStatusAsync(false);
         }
         else
@@ -1457,7 +1468,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 "",
                 DateTime.Now.ToString("HH:mm"),
                 VoiceNoteBytes: pcmBytes,
-                VoiceNoteDuration: duration));
+                VoiceNoteDuration: duration,
+                SenderAvatar: UserAvatarBitmap));
         }
     }
 
@@ -1503,7 +1515,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 DateTime.Now.ToString("HH:mm"),
                 AttachmentImage: bmp,
                 FileName: fileName,
-                FileSizeText: sizeText));
+                FileSizeText: sizeText,
+                SenderAvatar: UserAvatarBitmap));
             ChatInputText = "";
         }
     }
@@ -1749,7 +1762,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 CurrentUserRoleText,
                 _activeChannelName,
                 text,
-                DateTime.Now.ToString("HH:mm")));
+                DateTime.Now.ToString("HH:mm"),
+                SenderAvatar: UserAvatarBitmap));
         }
     }
 
@@ -2543,17 +2557,14 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         if (IsMuted)
         {
             _sfx.PlayMute();
-            MicBackground = "#2b090c";
-            MicForeground = "#ef4444";
             MicStatusText = "Mutado";
         }
         else
         {
             _sfx.PlayUnmute();
-            MicBackground = "#121214";
-            MicForeground = "#e4e4e7";
             MicStatusText = "Ativo";
         }
+        RefreshMediaButtonsForTheme();
     }
 
     [RelayCommand]
@@ -2564,16 +2575,13 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
         if (IsDeafened)
         {
-            DeafenBackground = "#2b090c";
-            DeafenForeground = "#ef4444";
             _streamAudioService.ViewerMuted = true;
         }
         else
         {
-            DeafenBackground = "#121214";
-            DeafenForeground = "#e4e4e7";
             _streamAudioService.ViewerMuted = IsRemoteStreamMuted;
         }
+        RefreshMediaButtonsForTheme();
     }
 
     [RelayCommand]
@@ -2591,6 +2599,328 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private void CloseAudioSettingsModal()
     {
         IsAudioSettingsModalOpen = false;
+    }
+
+    [ObservableProperty]
+    private bool _isUserProfileCardOpen;
+
+    [ObservableProperty]
+    private string _userPresenceText = "Online";
+
+    [ObservableProperty]
+    private string _userPresenceBrush = "#4ade80";
+
+    public string UserHandleText =>
+        string.IsNullOrWhiteSpace(Username)
+            ? "corvus0143"
+            : $"{Username.Trim().ToLowerInvariant().Replace(" ", "")}0143";
+
+    partial void OnUsernameChanged(string value)
+    {
+        OnPropertyChanged(nameof(UserHandleText));
+    }
+
+    [RelayCommand]
+    private void ToggleUserProfileCard()
+    {
+        IsUserProfileCardOpen = !IsUserProfileCardOpen;
+    }
+
+    [RelayCommand]
+    private void CloseUserProfileCard()
+    {
+        IsUserProfileCardOpen = false;
+    }
+
+    [RelayCommand]
+    private void OpenEditProfileFromCard()
+    {
+        IsUserProfileCardOpen = false;
+        IsAudioSettingsModalOpen = true;
+        if (!ShowDeviceSelectors)
+        {
+            ListAudioDevices();
+        }
+    }
+
+    [RelayCommand]
+    private void CycleUserPresence()
+    {
+        (UserPresenceText, UserPresenceBrush) = UserPresenceText switch
+        {
+            "Online" => ("Ausente", "#facc15"),
+            "Ausente" => ("Não Perturbe", "#ef4444"),
+            "Não Perturbe" => ("Invisível", "#a1a1aa"),
+            _ => ("Online", "#4ade80")
+        };
+    }
+
+    [ObservableProperty]
+    private string _selectedThemeMode = "Padrao";
+
+    public string DefaultThemeBorderBrush => SelectedThemeMode == "Padrao" ? "#e65b6c" : "#38253a";
+    public string GrayThemeBorderBrush => SelectedThemeMode == "Cinza" ? "#e65b6c" : "#38253a";
+    public string DarkThemeBorderBrush => SelectedThemeMode == "Escuro" ? "#e65b6c" : "#38253a";
+    public string LightThemeBorderBrush => SelectedThemeMode == "Claro" ? "#e65b6c" : "#38253a";
+
+    private (string InactiveBg, string InactiveFg, string MutedBg) GetThemeButtonPalette() =>
+        SelectedThemeMode switch
+        {
+            "Cinza" => ("#2b2d31", "#b5bac1", "#3b181d"),
+            "Escuro" => ("#141417", "#a1a1aa", "#2b090c"),
+            "Claro" => ("#f4eff6", "#4b3b54", "#fce4e8"),
+            _ => ("#271927", "#d4c5d8", "#3b121c") // Padrao Corvus
+        };
+
+    private void RefreshMediaButtonsForTheme()
+    {
+        var (inactiveBg, inactiveFg, mutedBg) = GetThemeButtonPalette();
+
+        if (!IsCameraEnabled)
+        {
+            CameraButtonBackground = inactiveBg;
+            CameraButtonForeground = inactiveFg;
+        }
+
+        if (!IsScreenSharing)
+        {
+            ScreenShareBackground = inactiveBg;
+            ScreenShareForeground = inactiveFg;
+        }
+
+        MicBackground = IsMuted ? mutedBg : inactiveBg;
+        MicForeground = IsMuted ? "#ef4444" : inactiveFg;
+
+        DeafenBackground = IsDeafened ? mutedBg : inactiveBg;
+        DeafenForeground = IsDeafened ? "#ef4444" : inactiveFg;
+    }
+
+    partial void OnSelectedThemeModeChanged(string value)
+    {
+        OnPropertyChanged(nameof(DefaultThemeBorderBrush));
+        OnPropertyChanged(nameof(GrayThemeBorderBrush));
+        OnPropertyChanged(nameof(DarkThemeBorderBrush));
+        OnPropertyChanged(nameof(LightThemeBorderBrush));
+        RefreshMediaButtonsForTheme();
+    }
+
+    private void ApplyAndSaveTheme(string mode)
+    {
+        SelectedThemeMode = mode;
+        RefreshMediaButtonsForTheme();
+        var settings = CorvusSettingsService.Load();
+        settings.ThemeMode = mode;
+        CorvusSettingsService.Save(settings);
+    }
+
+    [RelayCommand]
+    private void SelectDefaultTheme() => ApplyAndSaveTheme("Padrao");
+
+    [RelayCommand]
+    private void SelectGrayTheme() => ApplyAndSaveTheme("Cinza");
+
+    [RelayCommand]
+    private void SelectDarkTheme() => ApplyAndSaveTheme("Escuro");
+
+    [RelayCommand]
+    private void SelectLightTheme() => ApplyAndSaveTheme("Claro");
+
+    [ObservableProperty]
+    private bool _isAuthScreenVisible;
+
+    [ObservableProperty]
+    private bool _isRegisterMode = true;
+
+    [ObservableProperty]
+    private string _userEmail = "";
+
+    [ObservableProperty]
+    private string _authEmailInput = "";
+
+    [ObservableProperty]
+    private string _authUsernameInput = "";
+
+    [ObservableProperty]
+    private string _authPasswordInput = "";
+
+    [ObservableProperty]
+    private string _authStatusMessage = "";
+
+    [ObservableProperty]
+    private string _authStatusBrush = "#e65b6c";
+
+    [ObservableProperty]
+    private bool _isAuthBusy;
+
+    public string UserEmailDisplayText =>
+        string.IsNullOrWhiteSpace(UserEmail) ? "Sem e-mail vinculado" : UserEmail;
+
+    public string LoginTabBackground => !IsRegisterMode ? "#9e293d" : "#271927";
+    public string RegisterTabBackground => IsRegisterMode ? "#9e293d" : "#271927";
+    public string AuthSubmitButtonText => IsAuthBusy
+        ? "Conectando ao servidor..."
+        : (IsRegisterMode ? "Criar Conta e Entrar" : "Entrar no Corvus");
+
+    partial void OnUserEmailChanged(string value)
+    {
+        OnPropertyChanged(nameof(UserEmailDisplayText));
+    }
+
+    partial void OnIsRegisterModeChanged(bool value)
+    {
+        OnPropertyChanged(nameof(LoginTabBackground));
+        OnPropertyChanged(nameof(RegisterTabBackground));
+        OnPropertyChanged(nameof(AuthSubmitButtonText));
+        AuthStatusMessage = "";
+    }
+
+    partial void OnIsAuthBusyChanged(bool value)
+    {
+        OnPropertyChanged(nameof(AuthSubmitButtonText));
+    }
+
+    [RelayCommand]
+    private void SwitchToLoginTab()
+    {
+        IsRegisterMode = false;
+    }
+
+    [RelayCommand]
+    private void SwitchToRegisterTab()
+    {
+        IsRegisterMode = true;
+    }
+
+    [RelayCommand]
+    private async Task SubmitAuth()
+    {
+        if (IsAuthBusy)
+        {
+            return;
+        }
+
+        var email = AuthEmailInput.Trim();
+        var username = AuthUsernameInput.Trim();
+        var password = AuthPasswordInput;
+
+        if (string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(password))
+        {
+            AuthStatusBrush = "#ef4444";
+            AuthStatusMessage = "Preencha seu e-mail e sua senha.";
+            return;
+        }
+
+        if (IsRegisterMode && string.IsNullOrWhiteSpace(username))
+        {
+            AuthStatusBrush = "#ef4444";
+            AuthStatusMessage = "Escolha um nome de usuário para sua conta.";
+            return;
+        }
+
+        IsAuthBusy = true;
+        AuthStatusBrush = "#a1a1aa";
+        AuthStatusMessage = "Comunicando com o servidor Corvus...";
+
+        try
+        {
+            AuthResult result;
+            if (IsRegisterMode)
+            {
+                result = await _networkClient.RegisterAccountAsync(ServerAddress, email, username, password);
+            }
+            else
+            {
+                result = await _networkClient.LoginAccountAsync(ServerAddress, email, password);
+            }
+
+            if (!result.Ok)
+            {
+                if (ServerAddress.StartsWith("localhost", StringComparison.OrdinalIgnoreCase) ||
+                    ServerAddress.StartsWith("127.0.0.1", StringComparison.OrdinalIgnoreCase))
+                {
+                    TryStartLocalServerInBackground();
+                    await Task.Delay(1500);
+                    result = IsRegisterMode
+                        ? await _networkClient.RegisterAccountAsync(ServerAddress, email, username, password)
+                        : await _networkClient.LoginAccountAsync(ServerAddress, email, password);
+                }
+            }
+
+            if (!result.Ok)
+            {
+                AuthStatusBrush = "#ef4444";
+                AuthStatusMessage = result.Message;
+                return;
+            }
+
+            Username = string.IsNullOrWhiteSpace(result.Username) ? username : result.Username;
+            UserEmail = string.IsNullOrWhiteSpace(result.Email) ? email : result.Email;
+            if (!string.IsNullOrWhiteSpace(result.CustomStatus))
+            {
+                CustomStatusText = result.CustomStatus;
+            }
+
+            if (!string.IsNullOrWhiteSpace(result.AvatarBase64))
+            {
+                _userAvatarBase64 = result.AvatarBase64;
+                try
+                {
+                    var bytes = Convert.FromBase64String(_userAvatarBase64);
+                    using var ms = new System.IO.MemoryStream(bytes);
+                    UserAvatarBitmap = new Bitmap(ms);
+                }
+                catch
+                {
+                }
+            }
+
+            var settings = CorvusSettingsService.Load();
+            settings.Username = Username;
+            settings.Email = UserEmail;
+            settings.IsAuthenticated = true;
+            settings.CustomStatus = CustomStatusText;
+            settings.AvatarBase64 = _userAvatarBase64;
+            settings.ServerAddress = ServerAddress;
+            settings.ThemeMode = SelectedThemeMode;
+            CorvusSettingsService.Save(settings);
+
+            AuthPasswordInput = "";
+            AuthStatusMessage = "";
+            IsAuthScreenVisible = false;
+
+            await ConnectToServerInternalAsync();
+        }
+        catch (Exception ex)
+        {
+            AuthStatusBrush = "#ef4444";
+            AuthStatusMessage = $"Erro ao autenticar: {ex.Message}";
+        }
+        finally
+        {
+            IsAuthBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task LogoutAccount()
+    {
+        IsUserProfileCardOpen = false;
+        IsAudioSettingsModalOpen = false;
+        if (_networkClient.IsConnected)
+        {
+            await _networkClient.DisconnectAsync();
+        }
+
+        var settings = CorvusSettingsService.Load();
+        settings.IsAuthenticated = false;
+        CorvusSettingsService.Save(settings);
+
+        AuthEmailInput = UserEmail;
+        AuthUsernameInput = Username;
+        AuthPasswordInput = "";
+        AuthStatusMessage = "";
+        IsRegisterMode = false;
+        IsAuthScreenVisible = true;
     }
 
     public void Dispose()

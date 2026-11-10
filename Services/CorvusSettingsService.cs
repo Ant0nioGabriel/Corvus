@@ -9,6 +9,8 @@ public sealed class CorvusUserSettings
     public const string DefaultCloudServer = "corvus-v51b.onrender.com";
 
     public string Username { get; set; } = "Mestre";
+    public string Email { get; set; } = "";
+    public bool IsAuthenticated { get; set; }
     public string CustomStatus { get; set; } = "Disponível nas Sombras";
     public string? AvatarBase64 { get; set; }
     public string ServerAddress { get; set; } = DefaultCloudServer;
@@ -19,6 +21,7 @@ public sealed class CorvusUserSettings
     public bool ShowChatSendButton { get; set; }
     public bool ShowChatEmojiButton { get; set; } = true;
     public bool IsChatComposerCompact { get; set; } = true;
+    public string ThemeMode { get; set; } = "Padrao";
 }
 
 public static class CorvusSettingsService

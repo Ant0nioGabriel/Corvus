@@ -26,6 +26,8 @@
         <!-- Paleta de destaque: altere aqui para mudar o tom do app inteiro -->
         <SolidColorBrush x:Key="AccentBrush" Color="#e65b6c"/>
         <SolidColorBrush x:Key="AccentDeepBrush" Color="#9e293d"/>
+        <SolidColorBrush x:Key="PrimaryTextBrush" Color="#f4f4f5"/>
+        <SolidColorBrush x:Key="SecondaryTextBrush" Color="#a1a1aa"/>
 
         <LinearGradientBrush x:Key="ActiveChannelGradientBrush" StartPoint="0%,50%" EndPoint="100%,50%">
             <GradientStop Color="#1d1522" Offset="0.0"/>
@@ -137,7 +139,7 @@
                                     IsVisible="{Binding IsServerChannelContext}">
                             <TextBlock Text="{Binding CurrentServerName}"
                                        FontFamily="Georgia, serif"
-                                       Foreground="#f4f4f5" FontWeight="Bold" FontSize="14"
+                                       Foreground="{StaticResource PrimaryTextBrush}" FontWeight="Bold" FontSize="14"
                                        LetterSpacing="0.8"
                                        TextTrimming="CharacterEllipsis" MaxLines="1"/>
                         </StackPanel>
@@ -145,7 +147,7 @@
                         <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"
                                     IsVisible="{Binding IsDirectMessageContext}">
                             <TextBlock Text="Conversas Diretas"
-                                       Foreground="#f4f4f5" FontWeight="Bold" FontSize="13"
+                                       Foreground="{StaticResource PrimaryTextBrush}" FontWeight="Bold" FontSize="13"
                                        TextTrimming="CharacterEllipsis" MaxLines="1"/>
                         </StackPanel>
 
@@ -160,20 +162,20 @@
                 </Border>
 
                 <!-- Meio da Coluna 1: Canais de Texto/Voz OU Lista de DMs -->
-                <Border Grid.Row="1" BorderBrush="#2e2336" BorderThickness="0,0,1,0">
+                <Border Grid.Row="1" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="0,0,1,0">
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
                         <StackPanel Margin="10,14" Spacing="6">
 
                             <!-- MODO 1: MENSAGENS DIRETAS (Permanece visível mesmo dentro do chat do amigo) -->
                             <StackPanel IsVisible="{Binding IsDirectMessageContext}" Spacing="6">
                                 <Button Command="{Binding OpenFriendsViewCommand}"
-                                        Background="#211824" BorderBrush="#3a2740" BorderThickness="1"
+                                        Background="{StaticResource RaisedSurfaceBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
                                         Padding="10,7" CornerRadius="5" Margin="0,0,0,4"
                                         HorizontalAlignment="Stretch">
                                     <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
-                                        <Path Fill="#d4d4d8" Width="16" Height="16" Stretch="Uniform"
+                                        <Path Fill="{StaticResource PrimaryTextBrush}" Width="16" Height="16" Stretch="Uniform"
                                               Data="M16,11 C17.66,11 18.99,9.66 18.99,8 C18.99,6.34 17.66,5 16,5 C14.34,5 13,6.34 13,8 C13,9.66 14.34,11 16,11 Z M8,11 C9.66,11 10.99,9.66 10.99,8 C10.99,6.34 9.66,5 8,5 C6.34,5 5,6.34 5,8 C5,9.66 6.34,11 8,11 Z M8,13 C5.67,13 1,14.17 1,16.5 L1,19 L15,19 L15,16.5 C15,14.17 10.33,13 8,13 Z M16,13 C15.71,13 15.38,13.02 15.03,13.05 C16.19,13.89 17,15.02 17,16.5 L17,19 L23,19 L23,16.5 C23,14.17 18.33,13 16,13 Z"/>
-                                        <TextBlock Text="Amigos" Foreground="#f4f4f5" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center"/>
+                                        <TextBlock Text="Amigos" Foreground="{StaticResource PrimaryTextBrush}" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center"/>
                                     </StackPanel>
                                 </Button>
 
@@ -191,22 +193,25 @@
                                         <DataTemplate x:DataType="models:FriendItem">
                                             <Button Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).StartDirectMessageCommand}"
                                                     CommandParameter="{Binding}"
-                                                    Background="#302835" BorderBrush="#453847" BorderThickness="1"
+                                                    Background="{StaticResource RaisedSurfaceBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
                                                     Padding="8,6" CornerRadius="4"
                                                     HorizontalAlignment="Stretch">
                                                 <Grid ColumnDefinitions="Auto, *">
                                                     <Grid Grid.Column="0" Width="32" Height="32" Margin="0,0,10,0">
                                                         <Border Width="30" Height="30" CornerRadius="15" ClipToBounds="True" Background="#18181b">
-                                                            <Image Source="/Assets/CorvusIcon.png" Stretch="UniformToFill"/>
+                                                            <Grid>
+                                                                <Image Source="/Assets/CorvusIcon.png" IsVisible="{Binding !HasCustomAvatar}" Stretch="UniformToFill"/>
+                                                                <Image Source="{Binding AvatarBitmap}" IsVisible="{Binding HasCustomAvatar}" Stretch="UniformToFill"/>
+                                                            </Grid>
                                                         </Border>
                                                         <Border Width="10" Height="10" CornerRadius="5"
                                                                 Background="{Binding StatusDotColor}"
-                                                                BorderBrush="#070708" BorderThickness="2"
+                                                                BorderBrush="{StaticResource SidebarBrush}" BorderThickness="2"
                                                                 HorizontalAlignment="Right" VerticalAlignment="Bottom"/>
                                                     </Grid>
                                                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                                        <TextBlock Text="{Binding Username}" Foreground="#f4f4f5" FontWeight="SemiBold" FontSize="13"/>
-                                                        <TextBlock Text="{Binding StatusText}" Foreground="#a1a1aa" FontSize="11"/>
+                                                        <TextBlock Text="{Binding Username}" Foreground="{StaticResource PrimaryTextBrush}" FontWeight="SemiBold" FontSize="13"/>
+                                                        <TextBlock Text="{Binding StatusText}" Foreground="{StaticResource SecondaryTextBrush}" FontSize="11"/>
                                                     </StackPanel>
                                                 </Grid>
                                             </Button>
@@ -313,7 +318,7 @@
                                         <Path Fill="{StaticResource AccentBrush}" Width="15" Height="15" Stretch="Uniform"
                                               Data="M3,9 L3,15 L7,15 L12,20 L12,4 L7,9 L3,9 Z M16.5,12 C16.5,10.23 15.48,8.71 14,7.97 L14,16.02 C15.48,15.29 16.5,13.77 16.5,12 Z M14,3.23 L14,5.29 C16.89,6.15 19,8.83 19,12 C19,15.17 16.89,17.85 14,18.71 L14,20.77 C18.01,19.86 21,16.28 21,12 C21,7.72 18.01,4.14 14,3.23 Z"/>
                                         <TextBlock Text="{Binding CatacumbaChannelTitle}"
-                                                   Foreground="#e4e4e7" FontWeight="SemiBold" FontSize="13"
+                                                   Foreground="{StaticResource PrimaryTextBrush}" FontWeight="SemiBold" FontSize="13"
                                                    VerticalAlignment="Center"/>
                                     </StackPanel>
                                 </Button>
@@ -334,7 +339,10 @@
                                                                 BorderBrush="{Binding SpeakingBorderBrush}" BorderThickness="2"
                                                                 Background="{Binding AvatarBackground}" Padding="1">
                                                             <Border CornerRadius="11" ClipToBounds="True">
-                                                                <Image Source="/Assets/CorvusIcon.png" Stretch="UniformToFill"/>
+                                                                <Grid>
+                                                                    <Image Source="/Assets/CorvusIcon.png" IsVisible="{Binding !HasCustomAvatar}" Stretch="UniformToFill"/>
+                                                                    <Image Source="{Binding AvatarBitmap}" IsVisible="{Binding HasCustomAvatar}" Stretch="UniformToFill"/>
+                                                                </Grid>
                                                             </Border>
                                                         </Border>
 
@@ -381,7 +389,7 @@
                                         <Path Fill="{StaticResource AccentBrush}" Width="15" Height="15" Stretch="Uniform"
                                               Data="M3,9 L3,15 L7,15 L12,20 L12,4 L7,9 L3,9 Z M16.5,12 C16.5,10.23 15.48,8.71 14,7.97 L14,16.02 C15.48,15.29 16.5,13.77 16.5,12 Z M14,3.23 L14,5.29 C16.89,6.15 19,8.83 19,12 C19,15.17 16.89,17.85 14,18.71 L14,20.77 C18.01,19.86 21,16.28 21,12 C21,7.72 18.01,4.14 14,3.23 Z"/>
                                         <TextBlock Text="{Binding CriptaChannelTitle}"
-                                                   Foreground="#e4e4e7" FontWeight="SemiBold" FontSize="13"
+                                                   Foreground="{StaticResource PrimaryTextBrush}" FontWeight="SemiBold" FontSize="13"
                                                    VerticalAlignment="Center"/>
                                     </StackPanel>
                                 </Button>
@@ -401,7 +409,10 @@
                                                                 BorderBrush="{Binding SpeakingBorderBrush}" BorderThickness="2"
                                                                 Background="{Binding AvatarBackground}" Padding="1">
                                                             <Border CornerRadius="11" ClipToBounds="True">
-                                                                <Image Source="/Assets/CorvusIcon.png" Stretch="UniformToFill"/>
+                                                                <Grid>
+                                                                    <Image Source="/Assets/CorvusIcon.png" IsVisible="{Binding !HasCustomAvatar}" Stretch="UniformToFill"/>
+                                                                    <Image Source="{Binding AvatarBitmap}" IsVisible="{Binding HasCustomAvatar}" Stretch="UniformToFill"/>
+                                                                </Grid>
                                                             </Border>
                                                         </Border>
 
@@ -470,7 +481,10 @@
                                                                             BorderBrush="{Binding SpeakingBorderBrush}" BorderThickness="2"
                                                                             Background="{Binding AvatarBackground}" Padding="1">
                                                                         <Border CornerRadius="3" ClipToBounds="True">
-                                                                            <Image Source="/Assets/CorvusIcon.png" Stretch="UniformToFill"/>
+                                                                            <Grid>
+                                                                                <Image Source="/Assets/CorvusIcon.png" IsVisible="{Binding !HasCustomAvatar}" Stretch="UniformToFill"/>
+                                                                                <Image Source="{Binding AvatarBitmap}" IsVisible="{Binding HasCustomAvatar}" Stretch="UniformToFill"/>
+                                                                            </Grid>
                                                                         </Border>
                                                                     </Border>
                                                                     <TextBlock Text="{Binding Username}"
@@ -492,18 +506,18 @@
                     </ScrollViewer>
                 </Border>
 
-                <!-- Rodapé da Coluna 1: Painel de Voz & Perfil (Preto + Detalhes Vermelhos) -->
-                <Border Grid.Row="2" Background="#050506" BorderBrush="#3a2740" BorderThickness="0,1,1,0" Padding="10,10,10,8">
+                <!-- Rodapé da Coluna 1: Painel de Voz & Perfil (Adaptável ao Tema) -->
+                <Border Grid.Row="2" Background="{StaticResource ServerRailBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="0,1,1,0" Padding="10,10,10,8">
                     <StackPanel Spacing="8">
 
                         <!-- POPUP DE SUPRESSÃO DE RUÍDO (RNNoise) -->
                         <Border IsVisible="{Binding IsNoiseSuppressionPopupOpen}"
-                                Background="#17101c" BorderBrush="#6e2433" BorderThickness="1"
+                                Background="{StaticResource SidebarBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
                                 CornerRadius="6" Padding="14" Margin="0,0,0,4">
                             <StackPanel Spacing="10">
                                 <Grid ColumnDefinitions="*, Auto">
                                     <TextBlock Grid.Column="0" Text="Supressão de Ruído"
-                                               Foreground="#f4f4f5" FontWeight="Bold" FontSize="14"
+                                               Foreground="{StaticResource PrimaryTextBrush}" FontWeight="Bold" FontSize="14"
                                                VerticalAlignment="Center"/>
                                     <ToggleSwitch Grid.Column="1"
                                                   IsChecked="{Binding IsNoiseSuppressionEnabled, Mode=TwoWay}"
@@ -512,16 +526,16 @@
                                 </Grid>
 
                                 <TextBlock Text="Filtro neural RNNoise ativo para eliminar ruídos de fundo do seu microfone."
-                                           Foreground="#a1a1aa" FontSize="12" TextWrapping="Wrap" LineHeight="17"/>
+                                           Foreground="{StaticResource SecondaryTextBrush}" FontSize="12" TextWrapping="Wrap" LineHeight="17"/>
 
                                 <TextBlock Text="Teste de Microfone"
-                                           Foreground="#f4f4f5" FontWeight="Bold" FontSize="12" Margin="0,2,0,0"/>
+                                           Foreground="{StaticResource PrimaryTextBrush}" FontWeight="Bold" FontSize="12" Margin="0,2,0,0"/>
 
                                 <Grid ColumnDefinitions="Auto, *" VerticalAlignment="Center">
                                     <Button Grid.Column="0" Content="{Binding MicTestButtonText}"
                                             Command="{Binding ToggleMicTestCommand}"
                                             Background="{StaticResource RaisedSurfaceBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
-                                            Foreground="#f4f4f5" FontWeight="SemiBold" FontSize="12"
+                                            Foreground="{StaticResource PrimaryTextBrush}" FontWeight="SemiBold" FontSize="12"
                                             Padding="12,6" CornerRadius="4" Margin="0,0,10,0"/>
 
                                     <Grid Grid.Column="1" Width="136" Height="18" HorizontalAlignment="Left" VerticalAlignment="Center">
@@ -584,7 +598,7 @@
                         <StackPanel Spacing="8">
                             <Grid ColumnDefinitions="Auto, *, Auto, Auto" VerticalAlignment="Center">
                                 <Border Grid.Column="0" Width="32" Height="32" CornerRadius="4"
-                                        Background="#2a1a2e" BorderBrush="#6e2433" BorderThickness="1"
+                                        Background="{StaticResource RaisedSurfaceBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
                                         Margin="0,0,8,0">
                                     <Path Fill="#23a55a" Width="16" Height="16" Stretch="Uniform"
                                           HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -592,8 +606,8 @@
                                 </Border>
 
                                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
-                                    <TextBlock Text="{Binding UserStatusText}" Foreground="#4ade80" FontWeight="SemiBold" FontSize="12"/>
-                                    <TextBlock Text="{Binding CurrentVoiceChannel}" Foreground="#a1a1aa" FontSize="11"
+                                    <TextBlock Text="{Binding UserStatusText}" Foreground="#23a55a" FontWeight="SemiBold" FontSize="12"/>
+                                    <TextBlock Text="{Binding CurrentVoiceChannel}" Foreground="{StaticResource SecondaryTextBrush}" FontSize="11"
                                                TextTrimming="CharacterEllipsis" MaxLines="1"/>
                                 </StackPanel>
 
@@ -601,7 +615,7 @@
                                         Background="{Binding NoiseSuppressionButtonBackground}"
                                         Width="30" Height="30" Padding="0" CornerRadius="4" Margin="0,0,2,0"
                                         ToolTip.Tip="Supressão de Ruído (RNNoise)">
-                                    <Path Fill="#e4e4e7" Width="16" Height="16" Stretch="Uniform"
+                                    <Path Fill="{StaticResource PrimaryTextBrush}" Width="16" Height="16" Stretch="Uniform"
                                           HorizontalAlignment="Center" VerticalAlignment="Center"
                                           Data="M3,9 L5,9 L5,15 L3,15 Z M7,5 L9,5 L9,19 L7,19 Z M11,8 L13,8 L13,16 L11,16 Z M15,4 L17,4 L17,20 L15,20 Z M19,9 L21,9 L21,15 L19,15 Z"/>
                                 </Button>
@@ -618,7 +632,7 @@
                             <!-- 4 Botões: Câmera, Compartilhar Tela, Microfone e Fone -->
                             <Grid ColumnDefinitions="*, *, *, *" Height="34">
                                 <Button Grid.Column="0" Command="{Binding ToggleCameraCommand}"
-                                        Background="{Binding CameraButtonBackground}" BorderBrush="#3a2740" BorderThickness="1"
+                                        Background="{Binding CameraButtonBackground}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
                                         CornerRadius="4" Margin="0,0,3,0"
                                         HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                                         ToolTip.Tip="Ativar / Desativar Câmera">
@@ -628,7 +642,7 @@
                                 </Button>
 
                                 <Button Grid.Column="1" Command="{Binding OpenOrStopScreenShareCommand}"
-                                        Background="{Binding ScreenShareBackground}" BorderBrush="#3a2740" BorderThickness="1"
+                                        Background="{Binding ScreenShareBackground}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
                                         CornerRadius="4" Margin="3,0,3,0"
                                         HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                                         ToolTip.Tip="Compartilhar sua Tela">
@@ -638,7 +652,7 @@
                                 </Button>
 
                                 <Button Grid.Column="2" Command="{Binding ToggleMicrophoneCommand}"
-                                        Background="{Binding MicBackground}" BorderBrush="#3a2740" BorderThickness="1"
+                                        Background="{Binding MicBackground}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
                                         CornerRadius="4" Margin="3,0,3,0"
                                         HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                                         ToolTip.Tip="Silenciar / Ativar microfone">
@@ -653,7 +667,7 @@
                                 </Button>
 
                                 <Button Grid.Column="3" Command="{Binding ToggleDeafenCommand}"
-                                        Background="{Binding DeafenBackground}" BorderBrush="#3a2740" BorderThickness="1"
+                                        Background="{Binding DeafenBackground}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
                                         CornerRadius="4" Margin="3,0,0,0"
                                         HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                                         ToolTip.Tip="Desativar / Ativar áudio">
@@ -668,28 +682,42 @@
                                 </Button>
                             </Grid>
 
-                            <Separator Background="#2e2336" Height="1" Margin="0,2,0,0"/>
+                            <Separator Background="{StaticResource PanelBorderBrush}" Height="1" Margin="0,2,0,0"/>
                         </StackPanel>
 
                         <!-- 2. BARRA DE PERFIL INFERIOR -->
-                        <Grid ColumnDefinitions="Auto, *, Auto" VerticalAlignment="Center">
-                            <Grid Grid.Column="0" Width="36" Height="36" Margin="0,0,8,0">
-                                <Border Width="34" Height="34" CornerRadius="17" ClipToBounds="True"
-                                        Background="#121214" BorderBrush="#4ade80" BorderThickness="2">
-                                    <Image Source="/Assets/CorvusIcon.png" Width="34" Height="34" Stretch="UniformToFill"/>
-                                </Border>
-                                <Border Width="11" Height="11" CornerRadius="6"
-                                        Background="#4ade80" BorderBrush="#050506" BorderThickness="2"
-                                        HorizontalAlignment="Right" VerticalAlignment="Bottom"/>
-                            </Grid>
+                        <Grid ColumnDefinitions="*, Auto" VerticalAlignment="Center">
+                            <!-- Botão do Perfil (Avatar + Nome) que abre o Cartão Popout -->
+                            <Button Grid.Column="0"
+                                    Command="{Binding ToggleUserProfileCardCommand}"
+                                    Background="Transparent" BorderThickness="0"
+                                    Padding="4,3" CornerRadius="6" Margin="0,0,6,0"
+                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                    ToolTip.Tip="Abrir cartão de perfil">
+                                <Grid ColumnDefinitions="Auto, *" VerticalAlignment="Center">
+                                    <Grid Grid.Column="0" Width="36" Height="36" Margin="0,0,8,0">
+                                        <Border Width="34" Height="34" CornerRadius="17" ClipToBounds="True"
+                                                Background="{StaticResource SidebarBrush}" BorderBrush="{Binding UserPresenceBrush}" BorderThickness="2">
+                                            <Grid>
+                                                <Image Source="/Assets/CorvusIcon.png" IsVisible="{Binding !HasUserAvatar}" Width="34" Height="34" Stretch="UniformToFill"/>
+                                                <Image Source="{Binding UserAvatarBitmap}" IsVisible="{Binding HasUserAvatar}" Width="34" Height="34" Stretch="UniformToFill"/>
+                                            </Grid>
+                                        </Border>
+                                        <Border Width="11" Height="11" CornerRadius="6"
+                                                Background="{Binding UserPresenceBrush}" BorderBrush="{StaticResource ServerRailBrush}" BorderThickness="2"
+                                                HorizontalAlignment="Right" VerticalAlignment="Bottom"/>
+                                    </Grid>
 
-                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="0">
-                                <TextBlock Text="{Binding Username}" Foreground="#f4f4f5" FontWeight="Bold" FontSize="13"
-                                           TextTrimming="CharacterEllipsis" MaxLines="1"/>
-                                <TextBlock Text="{Binding CurrentUserRoleText}" Foreground="#a1a1aa" FontSize="10"/>
-                            </StackPanel>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="0">
+                                        <TextBlock Text="{Binding Username}" Foreground="{StaticResource PrimaryTextBrush}" FontWeight="Bold" FontSize="13"
+                                                   TextTrimming="CharacterEllipsis" MaxLines="1"/>
+                                        <TextBlock Text="{Binding UserPresenceText}" Foreground="{StaticResource SecondaryTextBrush}" FontSize="10"
+                                                   TextTrimming="CharacterEllipsis" MaxLines="1"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Button>
 
-                            <Button Grid.Column="2" Command="{Binding ToggleAudioSettingsCommand}"
+                            <Button Grid.Column="1" Command="{Binding ToggleAudioSettingsCommand}"
                                     Background="{StaticResource SidebarBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
                                     CornerRadius="4" Width="32" Height="32" Padding="0"
                                     ToolTip.Tip="Configurações de Usuário, Servidor e Áudio">
@@ -719,12 +747,12 @@
                             <!-- A) MODO CANAL DO SERVIDOR: # nome-do-canal  •  tópico -->
                             <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"
                                         IsVisible="{Binding IsServerChannelContext}">
-                                <TextBlock Text="#" Foreground="#949ba4" FontSize="20" FontWeight="Bold" VerticalAlignment="Center"/>
+                                <TextBlock Text="#" Foreground="{StaticResource SecondaryTextBrush}" FontSize="20" FontWeight="Bold" VerticalAlignment="Center"/>
                                 <TextBlock Text="{Binding ChatHeaderTitle}"
-                                           Foreground="#f4f4f5" FontSize="15" FontWeight="Bold" VerticalAlignment="Center"/>
-                                <TextBlock Text="•" Foreground="#52525b" FontSize="14" Margin="4,0" VerticalAlignment="Center"/>
+                                           Foreground="{StaticResource PrimaryTextBrush}" FontSize="15" FontWeight="Bold" VerticalAlignment="Center"/>
+                                <TextBlock Text="•" Foreground="{StaticResource SecondaryTextBrush}" FontSize="14" Margin="4,0" VerticalAlignment="Center"/>
                                 <TextBlock Text="{Binding ChannelTopicText}"
-                                           Foreground="#949ba4" FontSize="12" VerticalAlignment="Center"
+                                           Foreground="{StaticResource SecondaryTextBrush}" FontSize="12" VerticalAlignment="Center"
                                            TextTrimming="CharacterEllipsis" MaxLines="1"/>
                             </StackPanel>
 
@@ -736,27 +764,27 @@
                                         <Image Source="/Assets/CorvusIcon.png" Stretch="UniformToFill"/>
                                     </Border>
                                     <Border Width="9" Height="9" CornerRadius="5"
-                                            Background="#23a55a" BorderBrush="#211724" BorderThickness="1.8"
+                                            Background="#23a55a" BorderBrush="{StaticResource HeaderBrush}" BorderThickness="1.8"
                                             HorizontalAlignment="Right" VerticalAlignment="Bottom"/>
                                 </Grid>
 
                                 <TextBlock Text="{Binding ActiveDmTargetUser}"
-                                           Foreground="#f4f4f5" FontSize="15" FontWeight="Bold" VerticalAlignment="Center"/>
+                                           Foreground="{StaticResource PrimaryTextBrush}" FontSize="15" FontWeight="Bold" VerticalAlignment="Center"/>
 
                                 <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center"
                                             Margin="4,0,0,0" IsVisible="{Binding IsDirectCallStageVisible}">
                                     <Path Fill="#4ade80" Width="14" Height="14" Stretch="Uniform" VerticalAlignment="Center"
                                           Data="M3,9 L3,15 L7,15 L12,20 L12,4 L7,9 L3,9 Z M16.5,12 C16.5,10.23 15.48,8.71 14,7.97 L14,16.02 C15.48,15.29 16.5,13.77 16.5,12 Z M14,3.23 L14,5.29 C16.89,6.15 19,8.83 19,12 C19,15.17 16.89,17.85 14,18.71 L14,20.77 C18.01,19.86 21,16.28 21,12 C21,7.72 18.01,4.14 14,3.23 Z"/>
-                                    <TextBlock Text="Em voz" Foreground="#d4d4d8" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                    <TextBlock Text="Em voz" Foreground="{StaticResource SecondaryTextBrush}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
                                 </StackPanel>
                             </StackPanel>
 
                             <!-- C) MODO CENTRAL DE AMIGOS -->
                             <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center"
                                         IsVisible="{Binding IsFriendsViewVisible}">
-                                <Path Fill="#949ba4" Width="18" Height="18" Stretch="Uniform" VerticalAlignment="Center"
+                                <Path Fill="{StaticResource SecondaryTextBrush}" Width="18" Height="18" Stretch="Uniform" VerticalAlignment="Center"
                                       Data="M16,11 C17.66,11 18.99,9.66 18.99,8 C18.99,6.34 17.66,5 16,5 C14.34,5 13,6.34 13,8 C13,9.66 14.34,11 16,11 Z M8,11 C9.66,11 10.99,9.66 10.99,8 C10.99,6.34 9.66,5 8,5 C6.34,5 5,6.34 5,8 C5,9.66 6.34,11 8,11 Z M8,13 C5.67,13 1,14.17 1,16.5 L1,19 L15,19 L15,16.5 C15,14.17 10.33,13 8,13 Z M16,13 C15.71,13 15.38,13.02 15.03,13.05 C16.19,13.89 17,15.02 17,16.5 L17,19 L23,19 L23,16.5 C23,14.17 18.33,13 16,13 Z"/>
-                                <TextBlock Text="Amigos" Foreground="#f4f4f5" FontSize="15" FontWeight="Bold" VerticalAlignment="Center"/>
+                                <TextBlock Text="Amigos" Foreground="{StaticResource PrimaryTextBrush}" FontSize="15" FontWeight="Bold" VerticalAlignment="Center"/>
                             </StackPanel>
                         </StackPanel>
 
@@ -825,15 +853,15 @@
                             </StackPanel>
 
                             <!-- Barra de Busca -->
-                            <Border Background="#161119" BorderBrush="#38253a" BorderThickness="1"
+                            <Border Background="{StaticResource RaisedSurfaceBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
                                     CornerRadius="8" Padding="10,5" Width="196" VerticalAlignment="Center">
                                 <Grid ColumnDefinitions="*, Auto">
                                     <TextBox Grid.Column="0" Text="{Binding SearchQuery, Mode=TwoWay}"
                                              PlaceholderText="{Binding SearchPlaceholderText}"
                                              Background="Transparent" BorderThickness="0"
-                                             Foreground="#f4f4f5" FontSize="12" Padding="0"
+                                             Foreground="{StaticResource PrimaryTextBrush}" FontSize="12" Padding="0"
                                              VerticalContentAlignment="Center"/>
-                                    <Path Grid.Column="1" Fill="#949ba4" Width="14" Height="14" Stretch="Uniform"
+                                    <Path Grid.Column="1" Fill="{StaticResource SecondaryTextBrush}" Width="14" Height="14" Stretch="Uniform"
                                           VerticalAlignment="Center" Margin="6,0,0,0"
                                           Data="M15.5,14 L14.71,14 L14.43,13.73 C15.41,12.59 16,11.11 16,9.5 C16,5.91 13.09,3 9.5,3 C5.91,3 3,5.91 3,9.5 C3,13.09 5.91,16 9.5,16 C11.11,16 12.59,15.41 13.73,14.43 L14,14.71 L14,15.5 L19,20.49 L20.49,19 L15.5,14 Z M9.5,14 C7.01,14 5,11.99 5,9.5 C5,7.01 7.01,5 9.5,5 C11.99,5 14,7.01 14,9.5 C14,11.99 11.99,14 9.5,14 Z"/>
                                 </Grid>
@@ -870,7 +898,10 @@
                                         <Border Width="84" Height="84" CornerRadius="42" ClipToBounds="True"
                                                 Background="#ffffff" BorderBrush="#f4f4f5" BorderThickness="2.5"
                                                 ToolTip.Tip="{Binding Username}">
-                                            <Image Source="/Assets/CorvusIcon.png" Stretch="UniformToFill"/>
+                                            <Grid>
+                                                <Image Source="/Assets/CorvusIcon.png" IsVisible="{Binding !HasUserAvatar}" Stretch="UniformToFill"/>
+                                                <Image Source="{Binding UserAvatarBitmap}" IsVisible="{Binding HasUserAvatar}" Width="84" Height="84" Stretch="UniformToFill"/>
+                                            </Grid>
                                         </Border>
                                     </StackPanel>
 
@@ -1344,14 +1375,14 @@
                             <StackPanel Spacing="14" VerticalAlignment="Bottom">
 
                                 <!-- Boas-vindas ao canal ou conversa direta -->
-                                <Border Background="Transparent" BorderBrush="#38253a" BorderThickness="0,0,0,1"
+                                <Border Background="Transparent" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="0,0,0,1"
                                         Padding="4,6,4,12" Margin="0,4,0,2">
                                     <StackPanel Spacing="4">
                                         <TextBlock Text="{Binding ChatWelcomeTitle}"
                                                    FontFamily="Georgia, serif"
-                                                   Foreground="#f0e9f1" FontSize="22" FontWeight="Bold"/>
+                                                   Foreground="{StaticResource PrimaryTextBrush}" FontSize="22" FontWeight="Bold"/>
                                         <TextBlock Text="{Binding ChatWelcomeSubtitle}"
-                                                   Foreground="#c0b5c5" FontSize="11" TextWrapping="Wrap"/>
+                                                   Foreground="{StaticResource SecondaryTextBrush}" FontSize="11" TextWrapping="Wrap"/>
                                     </StackPanel>
                                 </Border>
 
@@ -1365,11 +1396,14 @@
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate x:DataType="models:ChatMessage">
                                             <Grid ColumnDefinitions="Auto, *">
-                                                <Border Grid.Column="0" Width="40" Height="40" CornerRadius="5"
-                                                        ClipToBounds="True" Background="#302835"
-                                                        BorderBrush="#4b3b4e" BorderThickness="1"
+                                                <Border Grid.Column="0" Width="40" Height="40" CornerRadius="20"
+                                                        ClipToBounds="True" Background="{StaticResource RaisedSurfaceBrush}"
+                                                        BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
                                                         VerticalAlignment="Top" Margin="0,2,14,0">
-                                                    <Image Source="/Assets/CorvusIcon.png" Stretch="UniformToFill"/>
+                                                    <Grid>
+                                                        <Image Source="/Assets/CorvusIcon.png" IsVisible="{Binding !HasSenderAvatar}" Stretch="UniformToFill"/>
+                                                        <Image Source="{Binding SenderAvatar}" IsVisible="{Binding HasSenderAvatar}" Stretch="UniformToFill"/>
+                                                    </Grid>
                                                 </Border>
 
                                                 <StackPanel Grid.Column="1" Spacing="5">
@@ -1377,13 +1411,13 @@
                                                         <TextBlock Text="{Binding Sender}"
                                                                    Foreground="{StaticResource AccentBrush}" FontWeight="Bold" FontSize="14"/>
                                                         <TextBlock Text="{Binding Timestamp}"
-                                                                   Foreground="#71717a" FontSize="11" VerticalAlignment="Bottom" Margin="0,0,0,1"/>
+                                                                   Foreground="{StaticResource SecondaryTextBrush}" FontSize="11" VerticalAlignment="Bottom" Margin="0,0,0,1"/>
                                                     </StackPanel>
 
                                                     <!-- Texto da Mensagem -->
                                                     <TextBlock Text="{Binding Content}"
                                                                IsVisible="{Binding HasText}"
-                                                               Foreground="#f4f4f5" FontSize="14" TextWrapping="Wrap"/>
+                                                               Foreground="{StaticResource PrimaryTextBrush}" FontSize="14" TextWrapping="Wrap"/>
 
                                                     <!-- Imagem Anexada no Chat -->
                                                     <Border IsVisible="{Binding HasImage}"
@@ -1451,14 +1485,14 @@
                     </Grid>
                 </Grid>
 
-                <!-- 3. BARRA INFERIOR DE MENSAGEM (Preto Obsidiana + Borda Carmesim) -->
-                <Border Grid.Row="2" Background="#2a1e2d"
+                <!-- 3. BARRA INFERIOR DE MENSAGEM (Adaptável ao Tema) -->
+                <Border Grid.Row="2" Background="{StaticResource RaisedSurfaceBrush}"
                     IsVisible="{Binding !IsFriendsViewVisible}"
-                    BorderBrush="#49344b" BorderThickness="1"
+                    BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
                     CornerRadius="12" Margin="12,4,12,12" Padding="{Binding ChatComposerPadding}">
                     <Grid RowDefinitions="Auto,Auto" RowSpacing="4">
                     <Border Grid.Row="0" IsVisible="{Binding IsChatEmojiPickerOpen}"
-                        Background="#111214" BorderBrush="#2b2d31" BorderThickness="1"
+                        Background="{StaticResource SidebarBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
                         CornerRadius="8" Padding="6" HorizontalAlignment="Right">
                         <StackPanel Orientation="Horizontal" Spacing="4">
                         <Button Content="😀" Command="{Binding InsertChatEmojiCommand}" CommandParameter="😀"
@@ -1477,11 +1511,11 @@
                     <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto,Auto,Auto" VerticalAlignment="Center">
                         <Button Grid.Column="0" Click="UploadChatAttachment_Click"
                             Width="30" Height="30" CornerRadius="15"
-                            Background="#232428" BorderThickness="0"
+                            Background="{StaticResource SidebarBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
                             Padding="0" Margin="0,0,8,0"
                             IsVisible="{Binding ShowChatAttachmentButton}"
                             ToolTip.Tip="Anexar arquivo">
-                        <Path Fill="#b5bac1" Width="13" Height="13" Stretch="Uniform"
+                        <Path Fill="{StaticResource PrimaryTextBrush}" Width="13" Height="13" Stretch="Uniform"
                               HorizontalAlignment="Center" VerticalAlignment="Center"
                               Data="M19,13 L13,13 L13,19 L11,19 L11,13 L5,13 L5,11 L11,11 L11,5 L13,5 L13,11 L19,11 L19,13 Z"/>
                         </Button>
@@ -1491,20 +1525,20 @@
                              PlaceholderText="{Binding ChatPlaceholderText}"
                              KeyDown="ChatInputTextBox_KeyDown"
                              Background="Transparent" BorderThickness="0"
-                             Foreground="#f2f3f5" FontSize="14"
+                             Foreground="{StaticResource PrimaryTextBrush}" FontSize="14"
                              VerticalAlignment="Center"/>
 
                         <Button Grid.Column="2" Content="{Binding VoiceNoteButtonText}"
                             Command="{Binding ToggleRecordVoiceNoteCommand}"
                             Background="Transparent" BorderThickness="0"
-                            Foreground="#b5bac1" FontSize="14" Padding="6"
+                            Foreground="{StaticResource SecondaryTextBrush}" FontSize="14" Padding="6"
                             IsVisible="{Binding ShowVoiceNoteButton}"
                             ToolTip.Tip="Gravar mensagem de voz"/>
 
                         <Button Grid.Column="3" Content="☺"
                             Command="{Binding ToggleChatEmojiPickerCommand}"
                             Background="Transparent" BorderThickness="0"
-                            Foreground="#b5bac1" FontSize="20" Padding="5"
+                            Foreground="{StaticResource SecondaryTextBrush}" FontSize="20" Padding="5"
                             IsVisible="{Binding ShowChatEmojiButton}"
                             ToolTip.Tip="Inserir emoji"/>
 
@@ -1540,13 +1574,16 @@
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate x:DataType="models:RoomMember">
                                     <Border Background="Transparent" BorderThickness="0"
-                                    CornerRadius="5" Padding="2,4">
+                                            CornerRadius="5" Padding="2,4">
                                         <Grid ColumnDefinitions="Auto, *" VerticalAlignment="Center">
                                             <!-- Avatar -->
-                                    <Grid Grid.Column="0" Width="36" Height="36" Margin="0,0,10,0">
-                                        <Border Width="34" Height="34" CornerRadius="17" ClipToBounds="True"
-                                                        BorderBrush="{Binding SpeakingBorderBrush}" BorderThickness="2">
-                                                    <Image Source="/Assets/CorvusIcon.png" Stretch="UniformToFill"/>
+                                            <Grid Grid.Column="0" Width="36" Height="36" Margin="0,0,10,0">
+                                                <Border Width="34" Height="34" CornerRadius="17" ClipToBounds="True"
+                                                        Background="#121214" BorderBrush="{Binding SpeakingBorderBrush}" BorderThickness="2">
+                                                    <Grid>
+                                                        <Image Source="/Assets/CorvusIcon.png" IsVisible="{Binding !HasCustomAvatar}" Width="34" Height="34" Stretch="UniformToFill"/>
+                                                        <Image Source="{Binding AvatarBitmap}" IsVisible="{Binding HasCustomAvatar}" Width="34" Height="34" Stretch="UniformToFill"/>
+                                                    </Grid>
                                                 </Border>
                                                 <Border Width="10" Height="10" CornerRadius="5"
                                                         Background="{StaticResource AccentBrush}" BorderBrush="#060607" BorderThickness="2"
@@ -1556,12 +1593,12 @@
                                             <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
                                                 <StackPanel Orientation="Horizontal" Spacing="5">
                                                     <TextBlock Text="{Binding Username}"
-                                                               Foreground="#f4f4f5" FontWeight="Bold" FontSize="13"
+                                                               Foreground="{StaticResource PrimaryTextBrush}" FontWeight="Bold" FontSize="13"
                                                                TextTrimming="CharacterEllipsis" MaxLines="1"/>
                                                     <TextBlock Text="{Binding RoleBadge}" FontSize="12" VerticalAlignment="Center"/>
                                                 </StackPanel>
                                                 <TextBlock Text="{Binding ActivitySubtitle}"
-                                                           Foreground="#a1a1aa" FontSize="11"
+                                                           Foreground="{StaticResource SecondaryTextBrush}" FontSize="11"
                                                            TextTrimming="CharacterEllipsis" MaxLines="1"/>
                                             </StackPanel>
                                         </Grid>
@@ -1799,6 +1836,175 @@
         </Border>
 
         <!-- ========================================================================= -->
+        <!-- POPOUT DE PERFIL DO USUÁRIO (Abre ao clicar no perfil na barra inferior)  -->
+        <!-- ========================================================================= -->
+        <Grid IsVisible="{Binding IsUserProfileCardOpen}" ZIndex="30">
+            <!-- Fundo transparente para fechar ao clicar fora -->
+            <Button Command="{Binding CloseUserProfileCardCommand}"
+                    Background="#01000000" BorderThickness="0" CornerRadius="0"
+                    HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
+
+            <!-- Cartão de Perfil nas cores do Corvus -->
+            <Border Width="300"
+                    HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                    Margin="62,0,0,58"
+                    Background="#17101b"
+                    BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1.5"
+                    CornerRadius="12" ClipToBounds="True">
+                <StackPanel Spacing="0">
+
+                    <!-- 1. Banner Superior (Degradê Carmesim/Obsidiana do Corvus) -->
+                    <Border Height="88" BorderBrush="#38253a" BorderThickness="0,0,0,1">
+                        <Border.Background>
+                            <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+                                <GradientStop Color="#3a1824" Offset="0.0"/>
+                                <GradientStop Color="#521627" Offset="0.5"/>
+                                <GradientStop Color="#271927" Offset="1.0"/>
+                            </LinearGradientBrush>
+                        </Border.Background>
+                    </Border>
+
+                    <!-- 2. Corpo do Cartão -->
+                    <StackPanel Margin="16,0,16,14" Spacing="12">
+
+                        <!-- Linha do Avatar sobreposto + Balão de Status Personalizado -->
+                        <Grid ColumnDefinitions="Auto, *">
+                            <!-- Avatar Redondo Sobreposto (clique também permite trocar foto) -->
+                            <Button Grid.Column="0"
+                                    Click="UploadUserAvatar_Click"
+                                    Background="Transparent" BorderThickness="0" Padding="0"
+                                    Margin="0,-42,10,0" VerticalAlignment="Top"
+                                    ToolTip.Tip="Clique para trocar sua foto de perfil">
+                                <Grid Width="84" Height="84">
+                                    <Border Width="84" Height="84" CornerRadius="42" ClipToBounds="True"
+                                            Background="#121214" BorderBrush="#17101b" BorderThickness="5">
+                                        <Grid>
+                                            <Image Source="/Assets/CorvusIcon.png" IsVisible="{Binding !HasUserAvatar}" Stretch="UniformToFill"/>
+                                            <Image Source="{Binding UserAvatarBitmap}" IsVisible="{Binding HasUserAvatar}" Stretch="UniformToFill"/>
+                                        </Grid>
+                                    </Border>
+                                    <!-- Bolinha de Status no canto inferior direito do Avatar -->
+                                    <Border Width="24" Height="24" CornerRadius="12"
+                                            Background="#17101b" Padding="4"
+                                            HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                            Margin="0,0,2,2">
+                                        <Border CornerRadius="8" Background="{Binding UserPresenceBrush}"/>
+                                    </Border>
+                                </Grid>
+                            </Button>
+
+                            <!-- Balão de pensamento / Status Personalizado -->
+                            <Grid Grid.Column="1" VerticalAlignment="Top" Margin="0,-12,0,0">
+                                <!-- Bolinhas do balão de pensamento -->
+                                <Border Width="9" Height="9" CornerRadius="5"
+                                        Background="#271927" BorderBrush="#38253a" BorderThickness="1"
+                                        HorizontalAlignment="Left" VerticalAlignment="Top" Margin="-6,-8,0,0"/>
+                                <Border Width="14" Height="14" CornerRadius="7"
+                                        Background="#271927" BorderBrush="#38253a" BorderThickness="1"
+                                        HorizontalAlignment="Left" VerticalAlignment="Top" Margin="4,-4,0,0"/>
+
+                                <Button Command="{Binding OpenEditProfileFromCardCommand}"
+                                        Background="#271927" BorderBrush="#38253a" BorderThickness="1"
+                                        CornerRadius="12" Padding="10,8"
+                                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                        ToolTip.Tip="Editar status personalizado">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <Border Width="16" Height="16" CornerRadius="8" Background="#38253a" VerticalAlignment="Top" Margin="0,1,0,0">
+                                            <TextBlock Text="+" Foreground="{StaticResource AccentBrush}" FontSize="11" FontWeight="Bold"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,-1,0,0"/>
+                                        </Border>
+                                        <TextBlock Text="{Binding CustomStatusText}"
+                                                   Foreground="#d4d4d8" FontSize="12" FontStyle="Italic"
+                                                   TextWrapping="Wrap" MaxLines="2" Width="138"/>
+                                    </StackPanel>
+                                </Button>
+                            </Grid>
+                        </Grid>
+
+                        <!-- Nome de Exibição + Handle + Tag de Cargo -->
+                        <StackPanel Spacing="3">
+                            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding Username}"
+                                           Foreground="#f4f4f5" FontSize="20" FontWeight="Bold"
+                                           TextTrimming="CharacterEllipsis"/>
+                            </StackPanel>
+
+                            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding UserHandleText}"
+                                           Foreground="#a1a1aa" FontSize="13" VerticalAlignment="Center"/>
+
+                                <!-- Pílula da Tag/Cargo no servidor -->
+                                <Border Background="#271927" BorderBrush="#38253a" BorderThickness="1"
+                                        CornerRadius="6" Padding="7,2" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding CurrentUserRoleText}"
+                                               Foreground="#f4f4f5" FontSize="11" FontWeight="SemiBold"/>
+                                </Border>
+                            </StackPanel>
+
+                            <TextBlock Text="{Binding UserEmailDisplayText}"
+                                       Foreground="#71717a" FontSize="11"
+                                       TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+
+                        <!-- Caixa Inferior: Editar Perfil + Mudar Status + Trocar Conta -->
+                        <Border Background="#211725" BorderBrush="#38253a" BorderThickness="1"
+                                CornerRadius="10" Padding="8">
+                            <StackPanel Spacing="6">
+
+                                <!-- Botão: Editar perfil -->
+                                <Button Command="{Binding OpenEditProfileFromCardCommand}"
+                                        Background="#271927" BorderBrush="#38253a" BorderThickness="1"
+                                        CornerRadius="6" Padding="10,8"
+                                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
+                                    <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                        <Path Fill="{StaticResource AccentBrush}" Width="14" Height="14" Stretch="Uniform"
+                                              Data="M3,17.25 L3,21 L6.75,21 L17.81,9.94 L14.06,6.19 L3,17.25 Z M20.71,7.04 C21.1,6.65 21.1,6.02 20.71,5.63 L18.37,3.29 C17.98,2.9 17.35,2.9 16.96,3.29 L15.13,5.12 L18.88,8.87 L20.71,7.04 Z"/>
+                                        <TextBlock Text="Editar perfil" Foreground="#f4f4f5" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Button>
+
+                                <Separator Background="#38253a" Height="1" Margin="2,2"/>
+
+                                <!-- Botão: Alternar Status (Online / Ausente / Não Perturbe / Invisível) -->
+                                <Button Command="{Binding CycleUserPresenceCommand}"
+                                        Background="Transparent" BorderThickness="0"
+                                        CornerRadius="6" Padding="10,6"
+                                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                        ToolTip.Tip="Clique para alternar seu status">
+                                    <Grid ColumnDefinitions="Auto, *, Auto" VerticalAlignment="Center">
+                                        <Border Grid.Column="0" Width="12" Height="12" CornerRadius="6"
+                                                Background="{Binding UserPresenceBrush}" Margin="0,0,10,0"
+                                                VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Column="1" Text="{Binding UserPresenceText}"
+                                                   Foreground="#e4e4e7" FontSize="13" FontWeight="Medium"
+                                                   VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Column="2" Text="›"
+                                                   Foreground="#a1a1aa" FontSize="18"
+                                                   VerticalAlignment="Center" Margin="0,-2,0,0"/>
+                                    </Grid>
+                                </Button>
+
+                                <Separator Background="#38253a" Height="1" Margin="2,2"/>
+
+                                <!-- Botão: Sair / Trocar de Conta -->
+                                <Button Command="{Binding LogoutAccountCommand}"
+                                        Background="Transparent" BorderThickness="0"
+                                        CornerRadius="6" Padding="10,6"
+                                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                        ToolTip.Tip="Sair ou trocar de conta vinculada por e-mail">
+                                    <TextBlock Text="🚪 Sair / Trocar de conta"
+                                               Foreground="{StaticResource AccentBrush}" FontSize="12" FontWeight="SemiBold"/>
+                                </Button>
+
+                            </StackPanel>
+                        </Border>
+
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- ========================================================================= -->
         <!-- MODAL OVERLAY 2: CONFIGURAÇÕES DO CORVUS (Abre na Engrenagem ⚙️)          -->
         <!-- ========================================================================= -->
         <Border IsVisible="{Binding IsAudioSettingsModalOpen}" Background="#C8000000">
@@ -1815,6 +2021,9 @@
                     </Grid>
 
                     <Separator Background="#2e2336" Height="1"/>
+
+                    <ScrollViewer MaxHeight="470" VerticalScrollBarVisibility="Auto">
+                    <StackPanel Spacing="12">
 
                     <!-- SEÇÃO 1: PERFIL E SERVIDOR (NUVEM OU SELF-HOSTED) -->
                     <Border Background="#29222f" CornerRadius="6" Padding="14,12" BorderBrush="#453847" BorderThickness="1">
@@ -1860,6 +2069,91 @@
                                         Background="{StaticResource RaisedSurfaceBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
                                         Foreground="#f4f4f5"
                                         FontWeight="SemiBold" FontSize="12" Padding="12,6" CornerRadius="4"/>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <Separator Background="#2e2336" Height="1"/>
+
+                    <!-- SEÇÃO DE TEMAS: PADRÃO CORVUS, CINZA, ESCURO E CLARO -->
+                    <Border Background="#29222f" CornerRadius="6" Padding="14,12"
+                            BorderBrush="#453847" BorderThickness="1">
+                        <StackPanel Spacing="10">
+                            <TextBlock Text="APARÊNCIA E TEMA DO CORVUS"
+                                       Foreground="{StaticResource AccentBrush}" FontWeight="ExtraBold" FontSize="11"/>
+
+                            <Grid ColumnDefinitions="*, 8, *, 8, *, 8, *">
+                                <!-- 1. Tema Padrão (Corvus Carmesim) -->
+                                <Button Grid.Column="0"
+                                        Command="{Binding SelectDefaultThemeCommand}"
+                                        Background="#211725"
+                                        BorderBrush="{Binding DefaultThemeBorderBrush}" BorderThickness="2"
+                                        CornerRadius="8" Padding="8,8"
+                                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                                    <StackPanel Spacing="5">
+                                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                            <Border Width="14" Height="14" CornerRadius="7" Background="#271927"
+                                                    BorderBrush="#e65b6c" BorderThickness="2"/>
+                                            <TextBlock Text="Padrão" Foreground="#f4f4f5" FontWeight="Bold" FontSize="11"
+                                                       VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                        <TextBlock Text="Carmesim" Foreground="#a1a1aa" FontSize="9"/>
+                                    </StackPanel>
+                                </Button>
+
+                                <!-- 2. Tema Cinza (Intermediário) -->
+                                <Button Grid.Column="2"
+                                        Command="{Binding SelectGrayThemeCommand}"
+                                        Background="#313338"
+                                        BorderBrush="{Binding GrayThemeBorderBrush}" BorderThickness="2"
+                                        CornerRadius="8" Padding="8,8"
+                                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                                    <StackPanel Spacing="5">
+                                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                            <Border Width="14" Height="14" CornerRadius="7" Background="#4e5058"
+                                                    BorderBrush="#e65b6c" BorderThickness="2"/>
+                                            <TextBlock Text="Cinza" Foreground="#f4f4f5" FontWeight="Bold" FontSize="11"
+                                                       VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                        <TextBlock Text="Cinza Ardósia" Foreground="#b5bac1" FontSize="9"/>
+                                    </StackPanel>
+                                </Button>
+
+                                <!-- 3. Tema Escuro -->
+                                <Button Grid.Column="4"
+                                        Command="{Binding SelectDarkThemeCommand}"
+                                        Background="#111214"
+                                        BorderBrush="{Binding DarkThemeBorderBrush}" BorderThickness="2"
+                                        CornerRadius="8" Padding="8,8"
+                                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                                    <StackPanel Spacing="5">
+                                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                            <Border Width="14" Height="14" CornerRadius="7" Background="#09090b"
+                                                    BorderBrush="#71717a" BorderThickness="2"/>
+                                            <TextBlock Text="Escuro" Foreground="#f4f4f5" FontWeight="Bold" FontSize="11"
+                                                       VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                        <TextBlock Text="Obsidiana" Foreground="#a1a1aa" FontSize="9"/>
+                                    </StackPanel>
+                                </Button>
+
+                                <!-- 4. Tema Claro -->
+                                <Button Grid.Column="6"
+                                        Command="{Binding SelectLightThemeCommand}"
+                                        Background="#f4eff6"
+                                        BorderBrush="{Binding LightThemeBorderBrush}" BorderThickness="2"
+                                        CornerRadius="8" Padding="8,8"
+                                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                                    <StackPanel Spacing="5">
+                                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                            <Border Width="14" Height="14" CornerRadius="7" Background="#ffffff"
+                                                    BorderBrush="#d63d52" BorderThickness="2"/>
+                                            <TextBlock Text="Claro" Foreground="#1f1624" FontWeight="Bold" FontSize="11"
+                                                       VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                        <TextBlock Text="Alvorada" Foreground="#524759" FontSize="9"/>
+                                    </StackPanel>
+                                </Button>
                             </Grid>
                         </StackPanel>
                     </Border>
@@ -1957,6 +2251,8 @@
                                     Padding="16,7"/>
                         </StackPanel>
                     </StackPanel>
+                    </StackPanel>
+                    </ScrollViewer>
                 </StackPanel>
             </Border>
         </Border>
@@ -2006,6 +2302,97 @@
                        HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
             </Grid>
         </Grid>
+
+        <!-- ========================================================================= -->
+        <!-- TELA DE AUTENTICAÇÃO: CRIAR CONTA / FAZER LOGIN COM E-MAIL                -->
+        <!-- ========================================================================= -->
+        <Border IsVisible="{Binding IsAuthScreenVisible}" Background="#F2110b15" ZIndex="50">
+            <Border Width="420" Background="#17101b"
+                    BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1.5"
+                    CornerRadius="14" Padding="28,24"
+                    HorizontalAlignment="Center" VerticalAlignment="Center">
+                <StackPanel Spacing="14">
+
+                    <!-- Cabeçalho com Ícone do Corvus -->
+                    <StackPanel Spacing="6" HorizontalAlignment="Center">
+                        <Border Width="64" Height="64" CornerRadius="32" ClipToBounds="True"
+                                Background="#271927" BorderBrush="{StaticResource AccentBrush}" BorderThickness="2"
+                                HorizontalAlignment="Center">
+                            <Image Source="/Assets/CorvusIcon.png" Stretch="UniformToFill"/>
+                        </Border>
+                        <TextBlock Text="Bem-vindo(a) ao Corvus"
+                                   FontFamily="Georgia, serif"
+                                   Foreground="#f4f4f5" FontSize="22" FontWeight="Bold"
+                                   HorizontalAlignment="Center"/>
+                        <TextBlock Text="Vincule seu e-mail para salvar seu perfil, amigos e conversas na nuvem."
+                                   Foreground="#a1a1aa" FontSize="12" TextAlignment="Center" TextWrapping="Wrap"/>
+                    </StackPanel>
+
+                    <!-- Abas: Criar Conta | Entrar -->
+                    <Grid ColumnDefinitions="*, 8, *">
+                        <Button Grid.Column="0" Content="Criar Conta"
+                                Command="{Binding SwitchToRegisterTabCommand}"
+                                Background="{Binding RegisterTabBackground}"
+                                BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
+                                Foreground="#ffffff" FontWeight="Bold" FontSize="13"
+                                Padding="10,8" CornerRadius="8"
+                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
+
+                        <Button Grid.Column="2" Content="Já tenho conta (Entrar)"
+                                Command="{Binding SwitchToLoginTabCommand}"
+                                Background="{Binding LoginTabBackground}"
+                                BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
+                                Foreground="#ffffff" FontWeight="Bold" FontSize="13"
+                                Padding="10,8" CornerRadius="8"
+                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
+                    </Grid>
+
+                    <!-- Campo: Nome de Usuário (Apenas na aba Criar Conta) -->
+                    <StackPanel Spacing="5" IsVisible="{Binding IsRegisterMode}">
+                        <TextBlock Text="NOME DE USUÁRIO *" Foreground="#d4d4d8" FontWeight="Bold" FontSize="11"/>
+                        <TextBox Text="{Binding AuthUsernameInput, Mode=TwoWay}"
+                                 PlaceholderText="Como seus amigos vão te encontrar (ex: Noctis)"
+                                 Background="#211725" BorderBrush="#38253a" Foreground="#f4f4f5"
+                                 CornerRadius="6" Padding="10,8"/>
+                    </StackPanel>
+
+                    <!-- Campo: E-mail -->
+                    <StackPanel Spacing="5">
+                        <TextBlock Text="SEU E-MAIL *" Foreground="#d4d4d8" FontWeight="Bold" FontSize="11"/>
+                        <TextBox Text="{Binding AuthEmailInput, Mode=TwoWay}"
+                                 PlaceholderText="seuemail@exemplo.com"
+                                 Background="#211725" BorderBrush="#38253a" Foreground="#f4f4f5"
+                                 CornerRadius="6" Padding="10,8"/>
+                    </StackPanel>
+
+                    <!-- Campo: Senha -->
+                    <StackPanel Spacing="5">
+                        <TextBlock Text="SENHA *" Foreground="#d4d4d8" FontWeight="Bold" FontSize="11"/>
+                        <TextBox Text="{Binding AuthPasswordInput, Mode=TwoWay}"
+                                 PasswordChar="•"
+                                 PlaceholderText="Mínimo de 4 caracteres"
+                                 Background="#211725" BorderBrush="#38253a" Foreground="#f4f4f5"
+                                 CornerRadius="6" Padding="10,8"/>
+                    </StackPanel>
+
+                    <!-- Mensagem de erro ou status -->
+                    <TextBlock Text="{Binding AuthStatusMessage}"
+                               Foreground="{Binding AuthStatusBrush}"
+                               FontSize="12" FontWeight="SemiBold"
+                               TextWrapping="Wrap" HorizontalAlignment="Center"/>
+
+                    <!-- Botão Principal: Criar Conta / Entrar -->
+                    <Button Content="{Binding AuthSubmitButtonText}"
+                            Command="{Binding SubmitAuthCommand}"
+                            Background="{StaticResource AccentDeepBrush}"
+                            BorderBrush="{StaticResource AccentBrush}" BorderThickness="1"
+                            Foreground="#ffffff" FontWeight="Bold" FontSize="14"
+                            Padding="14,10" CornerRadius="8"
+                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
+
+                </StackPanel>
+            </Border>
+        </Border>
 
     </Grid>
 </Window>

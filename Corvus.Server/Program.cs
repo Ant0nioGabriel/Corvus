@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net.Http;
 using System.Net.WebSockets;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
@@ -51,6 +52,191 @@ app.MapGet("/health", () => Results.Ok(new
     onlineUsers = clients.Count,
     channelsCount = channels.Count
 }));
+
+app.MapGet("/baixar", () => Results.Content("""
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Baixar Corvus para Windows</title>
+  <style>
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(circle at top, #271927 0%, #17101b 70%);
+      color: #f4f4f5;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    }
+    .card {
+      background: #211725;
+      border: 1.5px solid #38253a;
+      border-radius: 16px;
+      padding: 36px 32px;
+      max-width: 420px;
+      text-align: center;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.55);
+    }
+    h1 { margin: 0 0 10px; font-size: 28px; color: #f4f4f5; }
+    p { margin: 0 0 24px; color: #b5bac1; font-size: 14px; line-height: 1.5; }
+    .btn {
+      display: inline-block;
+      background: #9e293d;
+      border: 1px solid #e65b6c;
+      color: #ffffff;
+      text-decoration: none;
+      font-weight: 700;
+      font-size: 16px;
+      padding: 14px 28px;
+      border-radius: 10px;
+      transition: transform 0.15s ease, background 0.15s ease;
+    }
+    .btn:hover { background: #b83249; transform: translateY(-1px); }
+    .hint { margin-top: 18px; font-size: 12px; color: #8a7f96; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>🐦‍⬛ Corvus</h1>
+    <p>Voz, vídeo, transmissão de tela e mensagens diretas em tempo real.<br/>Arquivo único para Windows — basta baixar e abrir o <b>Corvus.exe</b>.</p>
+    <a class="btn" href="https://github.com/Ant0nioGabriel/Corvus/releases/latest/download/Corvus.exe">⬇ Baixar Corvus.exe (Windows)</a>
+    <div class="hint">Se o Windows mostrar aviso de aplicativo novo, clique em "Mais informações" &rarr; "Executar assim mesmo".</div>
+  </div>
+</body>
+</html>
+""", "text/html; charset=utf-8"));
+
+static string HashPassword(string password)
+{
+    var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(password));
+    return Convert.ToHexString(bytes);
+}
+
+app.MapPost("/auth/register", async (HttpContext ctx) =>
+{
+    try
+    {
+        using var doc = await JsonDocument.ParseAsync(ctx.Request.Body);
+        var root = doc.RootElement;
+        var email = root.TryGetProperty("email", out var emProp) ? emProp.GetString()?.Trim().ToLowerInvariant() ?? "" : "";
+        var username = root.TryGetProperty("username", out var usProp) ? usProp.GetString()?.Trim() ?? "" : "";
+        var password = root.TryGetProperty("password", out var pwProp) ? pwProp.GetString() ?? "" : "";
+
+        if (string.IsNullOrWhiteSpace(email) || !email.Contains('@') || !email.Contains('.'))
+        {
+            return Results.Json(new { ok = false, message = "Informe um endereço de e-mail válido." });
+        }
+
+        if (string.IsNullOrWhiteSpace(username) || username.Length < 2)
+        {
+            return Results.Json(new { ok = false, message = "O nome de usuário deve ter pelo menos 2 caracteres." });
+        }
+
+        if (string.IsNullOrWhiteSpace(password) || password.Length < 4)
+        {
+            return Results.Json(new { ok = false, message = "A senha deve ter pelo menos 4 caracteres." });
+        }
+
+        var passwordHash = HashPassword(password);
+        StoredUserProfile createdProfile;
+
+        lock (stateLock)
+        {
+            var emailOwner = userProfiles.Values.FirstOrDefault(p =>
+                !string.IsNullOrWhiteSpace(p.Email) &&
+                p.Email.Equals(email, StringComparison.OrdinalIgnoreCase));
+
+            if (emailOwner is not null && !emailOwner.Username.Equals(username, StringComparison.OrdinalIgnoreCase))
+            {
+                return Results.Json(new { ok = false, message = "Este e-mail já está vinculado a outra conta." });
+            }
+
+            if (userProfiles.TryGetValue(username, out var existingUser) &&
+                !string.IsNullOrWhiteSpace(existingUser.PasswordHash))
+            {
+                return Results.Json(new { ok = false, message = "Este nome de usuário já está em uso." });
+            }
+
+            createdProfile = new StoredUserProfile
+            {
+                Username = username,
+                Email = email,
+                PasswordHash = passwordHash,
+                CustomStatus = existingUser?.CustomStatus ?? "Disponível nas Sombras",
+                AvatarBase64 = existingUser?.AvatarBase64
+            };
+            userProfiles[username] = createdProfile;
+        }
+
+        SaveServerState();
+        return Results.Json(new
+        {
+            ok = true,
+            username = createdProfile.Username,
+            email = createdProfile.Email,
+            customStatus = createdProfile.CustomStatus,
+            avatarBase64 = createdProfile.AvatarBase64,
+            message = "Conta criada com sucesso!"
+        });
+    }
+    catch (Exception ex)
+    {
+        return Results.Json(new { ok = false, message = $"Erro ao criar conta: {ex.Message}" });
+    }
+});
+
+app.MapPost("/auth/login", async (HttpContext ctx) =>
+{
+    try
+    {
+        using var doc = await JsonDocument.ParseAsync(ctx.Request.Body);
+        var root = doc.RootElement;
+        var emailOrUser = root.TryGetProperty("email", out var emProp) ? emProp.GetString()?.Trim() ?? "" : "";
+        var password = root.TryGetProperty("password", out var pwProp) ? pwProp.GetString() ?? "" : "";
+
+        if (string.IsNullOrWhiteSpace(emailOrUser) || string.IsNullOrWhiteSpace(password))
+        {
+            return Results.Json(new { ok = false, message = "Preencha seu e-mail e sua senha." });
+        }
+
+        var passwordHash = HashPassword(password);
+        StoredUserProfile? matchedProfile = null;
+
+        lock (stateLock)
+        {
+            matchedProfile = userProfiles.Values.FirstOrDefault(p =>
+                (!string.IsNullOrWhiteSpace(p.Email) && p.Email.Equals(emailOrUser, StringComparison.OrdinalIgnoreCase)) ||
+                p.Username.Equals(emailOrUser, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (matchedProfile is null || string.IsNullOrWhiteSpace(matchedProfile.PasswordHash))
+        {
+            return Results.Json(new { ok = false, message = "Conta não encontrada. Crie sua conta na aba 'Criar Conta'." });
+        }
+
+        if (!matchedProfile.PasswordHash.Equals(passwordHash, StringComparison.OrdinalIgnoreCase))
+        {
+            return Results.Json(new { ok = false, message = "E-mail ou senha incorretos." });
+        }
+
+        return Results.Json(new
+        {
+            ok = true,
+            username = matchedProfile.Username,
+            email = matchedProfile.Email,
+            customStatus = matchedProfile.CustomStatus,
+            avatarBase64 = matchedProfile.AvatarBase64,
+            message = "Login realizado com sucesso!"
+        });
+    }
+    catch (Exception ex)
+    {
+        return Results.Json(new { ok = false, message = $"Erro ao fazer login: {ex.Message}" });
+    }
+});
 
 app.Map("/ws", async context =>
 {
@@ -185,9 +371,12 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
 
                 lock (stateLock)
                 {
+                    userProfiles.TryGetValue(sender.Username, out var existingProfile);
                     userProfiles[sender.Username] = new StoredUserProfile
                     {
                         Username = sender.Username,
+                        Email = existingProfile?.Email ?? "",
+                        PasswordHash = existingProfile?.PasswordHash ?? "",
                         CustomStatus = sender.CustomStatus,
                         AvatarBase64 = sender.AvatarBase64
                     };
@@ -1261,6 +1450,8 @@ sealed class StoredFriendship
 sealed class StoredUserProfile
 {
     public string Username { get; set; } = "";
+    public string Email { get; set; } = "";
+    public string PasswordHash { get; set; } = "";
     public string CustomStatus { get; set; } = "";
     public string? AvatarBase64 { get; set; }
 }
