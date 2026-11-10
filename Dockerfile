@@ -6,6 +6,7 @@ COPY ["Corvus.Server/Corvus.Server.csproj", "Corvus.Server/"]
 RUN dotnet restore "Corvus.Server/Corvus.Server.csproj"
 
 COPY ["Corvus.Server/", "Corvus.Server/"]
+COPY ["publish/Corvus.exe", "publish/"]
 RUN dotnet publish "Corvus.Server/Corvus.Server.csproj" -c Release -o /app/publish /p:UseAppHost=false
 
 # Estágio 2: Runtime enxuto ASP.NET Core (.NET 10)
