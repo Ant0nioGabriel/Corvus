@@ -25,8 +25,7 @@ public sealed class StreamAudioService : IDisposable
     private bool _muteOutgoingStreamAudio;
 
     // Player WaveOut para quem assiste à transmissão
-    private IntPtr _hWaveOut = IntPtr.Zero;
-    private readonly object _waveOutLock = new();
+    private readonly PcmPlayer _viewerPlayer = new(SampleRate, Channels, prebufferMs: 100, maxBufferMs: 500);
     private float _viewerVolume = 1.0f;
     private bool _viewerMuted;
 
@@ -207,91 +206,10 @@ public sealed class StreamAudioService : IDisposable
             return;
         }
 
-        lock (_waveOutLock)
-        {
-            if (_hWaveOut == IntPtr.Zero)
-            {
-                var fmt = CreatePcmFormat();
-                if (waveOutOpen(out _hWaveOut, -1, ref fmt, IntPtr.Zero, IntPtr.Zero, 0) != 0)
-                {
-                    _hWaveOut = IntPtr.Zero;
-                    return;
-                }
-            }
-
-            var pcmBytes = new byte[count];
-            Buffer.BlockCopy(packet, offset, pcmBytes, 0, count);
-
-            // Aplica o ganho de volume escolhido por quem assiste (0% a 200%)
-            if (Math.Abs(vol - 1.0f) > 0.01f)
-            {
-                var sampleCount = count / 2;
-                for (var i = 0; i < sampleCount; i++)
-                {
-                    var sample = BitConverter.ToInt16(pcmBytes, i * 2);
-                    var scaled = (int)(sample * vol);
-                    var clamped = (short)Math.Clamp(scaled, short.MinValue, short.MaxValue);
-                    pcmBytes[i * 2] = (byte)(clamped & 0xFF);
-                    pcmBytes[i * 2 + 1] = (byte)((clamped >> 8) & 0xFF);
-                }
-            }
-
-            var dataPtr = Marshal.AllocHGlobal(count);
-            Marshal.Copy(pcmBytes, 0, dataPtr, count);
-
-            var hdr = new WaveHdr
-            {
-                lpData = dataPtr,
-                dwBufferLength = (uint)count,
-                dwFlags = 0
-            };
-
-            var hdrSize = Marshal.SizeOf<WaveHdr>();
-            var hdrPtr = Marshal.AllocHGlobal(hdrSize);
-            Marshal.StructureToPtr(hdr, hdrPtr, false);
-
-            if (waveOutPrepareHeader(_hWaveOut, hdrPtr, (uint)hdrSize) == 0)
-            {
-                waveOutWrite(_hWaveOut, hdrPtr, (uint)hdrSize);
-                // Libera o buffer após ser reproduzido (~120ms)
-                _ = Task.Delay(250).ContinueWith(_ =>
-                {
-                    lock (_waveOutLock)
-                    {
-                        if (_hWaveOut != IntPtr.Zero)
-                        {
-                            waveOutUnprepareHeader(_hWaveOut, hdrPtr, (uint)hdrSize);
-                        }
-                    }
-                    Marshal.FreeHGlobal(dataPtr);
-                    Marshal.FreeHGlobal(hdrPtr);
-                });
-            }
-            else
-            {
-                Marshal.FreeHGlobal(dataPtr);
-                Marshal.FreeHGlobal(hdrPtr);
-            }
-        }
+        _viewerPlayer.Write(packet, offset, count, vol);
     }
 
-    public void StopViewerPlayback()
-    {
-        if (!OperatingSystem.IsWindows())
-        {
-            return;
-        }
-
-        lock (_waveOutLock)
-        {
-            if (_hWaveOut != IntPtr.Zero)
-            {
-                waveOutReset(_hWaveOut);
-                waveOutClose(_hWaveOut);
-                _hWaveOut = IntPtr.Zero;
-            }
-        }
-    }
+    public void StopViewerPlayback() => _viewerPlayer.Stop();
 
     private static WaveFormatEx CreatePcmFormat()
     {
@@ -311,7 +229,7 @@ public sealed class StreamAudioService : IDisposable
     public void Dispose()
     {
         StopLoopbackCapture();
-        StopViewerPlayback();
+        _viewerPlayer.Dispose();
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -325,43 +243,6 @@ public sealed class StreamAudioService : IDisposable
         public short wBitsPerSample;
         public short cbSize;
     }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct WaveHdr
-    {
-        public IntPtr lpData;
-        public uint dwBufferLength;
-        public uint dwBytesRecorded;
-        public IntPtr dwUser;
-        public uint dwFlags;
-        public uint dwLoops;
-        public IntPtr lpNext;
-        public IntPtr reserved;
-    }
-
-    [DllImport("winmm.dll")]
-    private static extern int waveOutOpen(
-        out IntPtr phwo,
-        int uDeviceID,
-        ref WaveFormatEx pwfx,
-        IntPtr dwCallback,
-        IntPtr dwInstance,
-        uint fdwOpen);
-
-    [DllImport("winmm.dll")]
-    private static extern int waveOutPrepareHeader(IntPtr hwo, IntPtr pwh, uint cbwh);
-
-    [DllImport("winmm.dll")]
-    private static extern int waveOutWrite(IntPtr hwo, IntPtr pwh, uint cbwh);
-
-    [DllImport("winmm.dll")]
-    private static extern int waveOutUnprepareHeader(IntPtr hwo, IntPtr pwh, uint cbwh);
-
-    [DllImport("winmm.dll")]
-    private static extern int waveOutReset(IntPtr hwo);
-
-    [DllImport("winmm.dll")]
-    private static extern int waveOutClose(IntPtr hwo);
 
     [ComImport]
     [Guid("A95664D2-9614-4F35-A746-DE8DB63617E6")]

@@ -3106,7 +3106,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         }
     }
 
-    private double _audioGain = 2.0;
+    private double _audioGain = 1.0;
     public double AudioGain
     {
         get => _audioGain;

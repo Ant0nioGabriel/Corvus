@@ -15,7 +15,7 @@ public sealed class CorvusUserSettings
     public string? AvatarBase64 { get; set; }
     public string ServerAddress { get; set; } = DefaultCloudServer;
     public bool IsNoiseSuppressionEnabled { get; set; } = true;
-    public double AudioGain { get; set; } = 2.0;
+    public double AudioGain { get; set; } = 1.0;
     public bool ShowChatAttachmentButton { get; set; } = true;
     public bool ShowVoiceNoteButton { get; set; }
     public bool ShowChatSendButton { get; set; }
@@ -76,7 +76,7 @@ public static class CorvusSettingsService
             ServerAddress = Environment.GetEnvironmentVariable("CORVUS_SERVER_URL")
                             ?? CorvusUserSettings.DefaultCloudServer,
             IsNoiseSuppressionEnabled = true,
-            AudioGain = 2.0
+            AudioGain = 1.0
         };
 
         Save(defaultSettings);

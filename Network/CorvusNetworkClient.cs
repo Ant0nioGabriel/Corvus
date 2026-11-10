@@ -6,6 +6,7 @@ using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
+using System.Threading.Channels;
 using System.Threading.Tasks;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
@@ -33,6 +34,16 @@ public sealed class CorvusNetworkClient : IDisposable
     private int _isSendingCameraFrame;
     private int _isSendingAudioPacket;
     private int _isSendingVoicePacket;
+    private readonly DecodeSlot _screenDecodeSlot = new();
+    private readonly DecodeSlot _cameraDecodeSlot = new();
+
+    // Fila limitada: se a rede atrasar, descarta a voz mais antiga em vez de acumular latência.
+    private readonly Channel<byte[]> _voiceQueue = Channel.CreateBounded<byte[]>(
+        new BoundedChannelOptions(40)
+        {
+            FullMode = BoundedChannelFullMode.DropOldest,
+            SingleReader = true
+        });
 
     public bool IsConnected => _ws?.State == WebSocketState.Open;
 
@@ -479,22 +490,39 @@ public sealed class CorvusNetworkClient : IDisposable
 
     public void TrySendVoicePacket(byte[] voicePacket)
     {
-        if (!IsConnected || Interlocked.CompareExchange(ref _isSendingVoicePacket, 1, 0) != 0)
+        if (!IsConnected)
         {
             return;
         }
 
-        _ = Task.Run(async () =>
+        _voiceQueue.Writer.TryWrite(voicePacket);
+        if (Interlocked.CompareExchange(ref _isSendingVoicePacket, 1, 0) != 0)
         {
-            try
+            return;
+        }
+
+        _ = Task.Run(DrainVoiceQueueAsync);
+    }
+
+    private async Task DrainVoiceQueueAsync()
+    {
+        try
+        {
+            while (_voiceQueue.Reader.TryRead(out var packet))
             {
-                await SendBinaryAsync(voicePacket);
+                await SendBinaryAsync(packet);
             }
-            finally
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _isSendingVoicePacket, 0);
+            if (IsConnected &&
+                _voiceQueue.Reader.TryPeek(out _) &&
+                Interlocked.CompareExchange(ref _isSendingVoicePacket, 1, 0) == 0)
             {
-                Interlocked.Exchange(ref _isSendingVoicePacket, 0);
+                _ = Task.Run(DrainVoiceQueueAsync);
             }
-        });
+        }
     }
 
     private async Task SendTextAsync(string json)
@@ -542,6 +570,37 @@ public sealed class CorvusNetworkClient : IDisposable
         }
     }
 
+    private sealed class DecodeSlot
+    {
+        public int Busy;
+    }
+
+    private void DecodeFrameInBackground(byte[] data, DecodeSlot slot, Action<Bitmap>? handler)
+    {
+        // Se ainda decodificando o quadro anterior, descarta este para não travar o recebimento de voz.
+        if (handler is null || Interlocked.CompareExchange(ref slot.Busy, 1, 0) != 0)
+        {
+            return;
+        }
+
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                using var stream = new MemoryStream(data, 1, data.Length - 1, writable: false);
+                var bitmap = new Bitmap(stream);
+                Dispatcher.UIThread.Post(() => handler(bitmap));
+            }
+            catch
+            {
+            }
+            finally
+            {
+                Interlocked.Exchange(ref slot.Busy, 0);
+            }
+        });
+    }
+
     private async Task ReceiveLoopAsync(ClientWebSocket ws, CancellationToken token)
     {
         var buffer = new byte[512 * 1024];
@@ -578,9 +637,7 @@ public sealed class CorvusNetworkClient : IDisposable
                 {
                     if (data[0] == 1)
                     {
-                        using var imgStream = new MemoryStream(data, 1, data.Length - 1, writable: false);
-                        var bitmap = new Bitmap(imgStream);
-                        Dispatcher.UIThread.Post(() => RemoteScreenFrameReceived?.Invoke(bitmap));
+                        DecodeFrameInBackground(data, _screenDecodeSlot, RemoteScreenFrameReceived);
                     }
                     else if (data[0] == 2)
                     {
@@ -592,9 +649,7 @@ public sealed class CorvusNetworkClient : IDisposable
                     }
                     else if (data[0] == 4)
                     {
-                        using var camStream = new MemoryStream(data, 1, data.Length - 1, writable: false);
-                        var camBitmap = new Bitmap(camStream);
-                        Dispatcher.UIThread.Post(() => RemoteCameraFrameReceived?.Invoke(camBitmap));
+                        DecodeFrameInBackground(data, _cameraDecodeSlot, RemoteCameraFrameReceived);
                     }
                 }
             }

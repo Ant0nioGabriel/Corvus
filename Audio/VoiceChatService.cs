@@ -18,13 +18,12 @@ public sealed class VoiceChatService : IDisposable
     private Denoiser? _denoiser;
     private bool _portAudioInitialized;
 
-    private IntPtr _hWaveOut = IntPtr.Zero;
-    private readonly object _waveOutLock = new();
+    private readonly PcmPlayer _player = new(SampleRate, 1, prebufferMs: 40, maxBufferMs: 200);
 
     private bool _isMuted = true;
     private bool _isDeafened;
     private bool _noiseSuppressionEnabled = true;
-    private float _gain = 2.0f;
+    private float _gain = 1.0f;
     private bool _isCurrentlySpeaking;
     private long _lastVoiceActivityTicks;
 
@@ -67,6 +66,19 @@ public sealed class VoiceChatService : IDisposable
     {
         get => Volatile.Read(ref _gain);
         set => Volatile.Write(ref _gain, Math.Clamp(value, 1f, 4f));
+    }
+
+    private static float SoftLimit(float x)
+    {
+        const float knee = 0.6f;
+        var abs = MathF.Abs(x);
+        if (abs <= knee)
+        {
+            return x;
+        }
+
+        var limited = knee + (1f - knee) * MathF.Tanh((abs - knee) / (1f - knee));
+        return MathF.CopySign(limited, x);
     }
 
     private void ClearSpeakingState()
@@ -175,7 +187,7 @@ public sealed class VoiceChatService : IDisposable
 
                 for (var i = 0; i < (int)frameCount; i++)
                 {
-                    var sample = Math.Clamp(inputSamples[i] * currentGain, -1f, 1f);
+                    var sample = SoftLimit(inputSamples[i] * currentGain);
                     var pcm16 = (short)(sample * 32767f);
                     packet[1 + i * 2] = (byte)(pcm16 & 0xFF);
                     packet[2 + i * 2] = (byte)((pcm16 >> 8) & 0xFF);
@@ -204,69 +216,12 @@ public sealed class VoiceChatService : IDisposable
 
     public void PlayIncomingVoicePacket(byte[] packet, int offset, int count)
     {
-        if (!OperatingSystem.IsWindows() || IsDeafened || count <= 0)
+        if (IsDeafened || count <= 0)
         {
             return;
         }
 
-        lock (_waveOutLock)
-        {
-            if (_hWaveOut == IntPtr.Zero)
-            {
-                var fmt = new WaveFormatEx
-                {
-                    wFormatTag = 1,
-                    nChannels = 1,
-                    nSamplesPerSec = SampleRate,
-                    nAvgBytesPerSec = SampleRate * 2,
-                    nBlockAlign = 2,
-                    wBitsPerSample = 16,
-                    cbSize = 0
-                };
-
-                if (waveOutOpen(out _hWaveOut, -1, ref fmt, IntPtr.Zero, IntPtr.Zero, 0) != 0)
-                {
-                    _hWaveOut = IntPtr.Zero;
-                    return;
-                }
-            }
-
-            var dataPtr = Marshal.AllocHGlobal(count);
-            Marshal.Copy(packet, offset, dataPtr, count);
-
-            var hdr = new WaveHdr
-            {
-                lpData = dataPtr,
-                dwBufferLength = (uint)count,
-                dwFlags = 0
-            };
-
-            var hdrSize = Marshal.SizeOf<WaveHdr>();
-            var hdrPtr = Marshal.AllocHGlobal(hdrSize);
-            Marshal.StructureToPtr(hdr, hdrPtr, false);
-
-            if (waveOutPrepareHeader(_hWaveOut, hdrPtr, (uint)hdrSize) == 0)
-            {
-                waveOutWrite(_hWaveOut, hdrPtr, (uint)hdrSize);
-                _ = Task.Delay(180).ContinueWith(_ =>
-                {
-                    lock (_waveOutLock)
-                    {
-                        if (_hWaveOut != IntPtr.Zero)
-                        {
-                            waveOutUnprepareHeader(_hWaveOut, hdrPtr, (uint)hdrSize);
-                        }
-                    }
-                    Marshal.FreeHGlobal(dataPtr);
-                    Marshal.FreeHGlobal(hdrPtr);
-                });
-            }
-            else
-            {
-                Marshal.FreeHGlobal(dataPtr);
-                Marshal.FreeHGlobal(hdrPtr);
-            }
-        }
+        _player.Write(packet, offset, count);
     }
 
     public void StopCapture()
@@ -297,70 +252,11 @@ public sealed class VoiceChatService : IDisposable
         }
     }
 
-    public void StopPlayback()
-    {
-        if (!OperatingSystem.IsWindows())
-        {
-            return;
-        }
-
-        lock (_waveOutLock)
-        {
-            if (_hWaveOut != IntPtr.Zero)
-            {
-                waveOutReset(_hWaveOut);
-                waveOutClose(_hWaveOut);
-                _hWaveOut = IntPtr.Zero;
-            }
-        }
-    }
+    public void StopPlayback() => _player.Stop();
 
     public void Dispose()
     {
         StopCapture();
-        StopPlayback();
+        _player.Dispose();
     }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct WaveFormatEx
-    {
-        public short wFormatTag;
-        public short nChannels;
-        public uint nSamplesPerSec;
-        public uint nAvgBytesPerSec;
-        public short nBlockAlign;
-        public short wBitsPerSample;
-        public short cbSize;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct WaveHdr
-    {
-        public IntPtr lpData;
-        public uint dwBufferLength;
-        public uint dwBytesRecorded;
-        public IntPtr dwUser;
-        public uint dwFlags;
-        public uint dwLoops;
-        public IntPtr lpNext;
-        public IntPtr reserved;
-    }
-
-    [DllImport("winmm.dll")]
-    private static extern int waveOutOpen(out IntPtr phwo, int uDeviceID, ref WaveFormatEx pwfx, IntPtr dwCallback, IntPtr dwInstance, uint fdwOpen);
-
-    [DllImport("winmm.dll")]
-    private static extern int waveOutPrepareHeader(IntPtr hwo, IntPtr pwh, uint cbwh);
-
-    [DllImport("winmm.dll")]
-    private static extern int waveOutWrite(IntPtr hwo, IntPtr pwh, uint cbwh);
-
-    [DllImport("winmm.dll")]
-    private static extern int waveOutUnprepareHeader(IntPtr hwo, IntPtr pwh, uint cbwh);
-
-    [DllImport("winmm.dll")]
-    private static extern int waveOutReset(IntPtr hwo);
-
-    [DllImport("winmm.dll")]
-    private static extern int waveOutClose(IntPtr hwo);
 }
