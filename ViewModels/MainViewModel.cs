@@ -1690,6 +1690,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private string? _focusedStageTileId;
     private string? _remoteStreamerName;
     private CancellationTokenSource? _stagePreviewCts;
+    private bool _forceStageGridView;
 
     [ObservableProperty]
     private StageTile? _focusedStageTile;
@@ -1721,9 +1722,10 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// <summary>"Exibição em grade" (menu dos 3 pontos). Desmarcar foca o primeiro quadro.</summary>
     public bool IsStageGridView
     {
-        get => FocusedStageTile is null;
+        get => _forceStageGridView || FocusedStageTile is null;
         set
         {
+            _forceStageGridView = value;
             if (value)
             {
                 FocusStageTileInternal(null);
@@ -1890,6 +1892,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     {
         if (!IsInVoiceCall || IsInDirectCall)
         {
+            _forceStageGridView = false;
             StageTiles.Clear();
             StageSecondaryTiles.Clear();
             _stageTileCache.Clear();
@@ -1963,6 +1966,12 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             desired.Add(tile);
         }
 
+        if (!_forceStageGridView && _focusedStageTileId is null && desired.Count > 0)
+        {
+            _focusedStageTileId = desired.FirstOrDefault(tile => tile.IsStream)?.Id
+                                  ?? desired[0].Id;
+        }
+
         // Remove do cache quadros que não existem mais
         foreach (var staleId in _stageTileCache.Keys.Where(k => desired.All(t => !t.Id.Equals(k, StringComparison.OrdinalIgnoreCase))).ToList())
         {
@@ -2014,10 +2023,12 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
         if (FocusedStageTile is not null && ReferenceEquals(FocusedStageTile, tile))
         {
+            _forceStageGridView = true;
             FocusStageTileInternal(null);
         }
         else
         {
+            _forceStageGridView = false;
             FocusStageTileInternal(tile);
         }
     }

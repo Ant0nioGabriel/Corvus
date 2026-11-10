@@ -981,7 +981,8 @@
 
                                         <!-- Avatar do Usuário Local (Direita) -->
                                         <Border Width="84" Height="84" CornerRadius="42" ClipToBounds="True"
-                                                Background="#ffffff" BorderBrush="#f4f4f5" BorderThickness="2.5"
+                                            Background="{StaticResource SidebarBrush}"
+                                            BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1.5"
                                                 ToolTip.Tip="{Binding Username}">
                                             <Grid>
                                                 <Image Source="/Assets/CorvusIcon.png" IsVisible="{Binding !HasUserAvatar}" Stretch="UniformToFill"/>
@@ -1419,46 +1420,53 @@
 
                 <Grid Grid.Row="1" IsVisible="{Binding IsVoiceChannelStageVisible}"
                       Background="{StaticResource CanvasBrush}">
-                    <Grid Margin="18,14" RowDefinitions="Auto,*,Auto" RowSpacing="12">
-                        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
+                    <Grid Margin="18,12" RowDefinitions="Auto,*,Auto" RowSpacing="10">
+                        <Grid Grid.Row="0" RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto">
                             <StackPanel Grid.Row="0" Grid.Column="0" Spacing="3" VerticalAlignment="Center">
-                                <TextBlock Text="{Binding StageChannelTitle}"
-                                           Foreground="{StaticResource PrimaryTextBrush}" FontSize="16" FontWeight="Bold"/>
+                                <TextBlock Text="{Binding StageChannelTitle}" Foreground="{StaticResource PrimaryTextBrush}"
+                                           FontSize="16" FontWeight="Bold"/>
                                 <TextBlock Text="Clique em um participante para colocá-lo em destaque"
                                            Foreground="{StaticResource SecondaryTextBrush}" FontSize="11"/>
                             </StackPanel>
-                            <Button x:Name="VoiceStageMenuButton" Grid.Row="0" Grid.Column="1"
-                                    Content="⋯" Command="{Binding ToggleVoiceStageMenuCommand}"
+                            <Button Grid.Row="0" Grid.Column="1" Content="⋯"
+                                    Command="{Binding ToggleVoiceStageMenuCommand}"
                                     Background="{StaticResource RaisedSurfaceBrush}" Foreground="{StaticResource PrimaryTextBrush}"
                                     BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
                                     Width="38" Height="34" FontSize="20" Padding="0" CornerRadius="8"
-                                    ToolTip.Tip="Mais opções do palco"/>
+                                    ToolTip.Tip="Mais opções da chamada"/>
                             <Border Grid.Row="1" Grid.ColumnSpan="2" IsVisible="{Binding IsVoiceStageMenuOpen}"
                                     Background="{StaticResource SidebarBrush}" BorderBrush="{StaticResource PanelBorderBrush}"
-                                    BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,8,0,0">
-                                <StackPanel Spacing="8">
+                                    BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,8,0,0"
+                                    HorizontalAlignment="Right">
+                                <StackPanel Spacing="8" Width="250">
                                     <TextBlock Text="Opções da chamada" Foreground="{StaticResource SecondaryTextBrush}"
                                                FontSize="11" FontWeight="Bold"/>
-                                    <CheckBox Content="Exibição em grade"
-                                              IsChecked="{Binding IsStageGridView, Mode=TwoWay}"
+                                    <CheckBox Content="Exibição em grade" IsChecked="{Binding IsStageGridView, Mode=TwoWay}"
                                               Foreground="{StaticResource PrimaryTextBrush}"/>
-                                    <CheckBox Content="Mostrar minha própria câmera"
-                                              IsChecked="{Binding ShowOwnCameraInStage, Mode=TwoWay}"
+                                    <CheckBox Content="Mostrar minha própria câmera" IsChecked="{Binding ShowOwnCameraInStage, Mode=TwoWay}"
                                               Foreground="{StaticResource PrimaryTextBrush}"/>
-                                    <CheckBox Content="Mostrar participantes sem vídeo"
-                                              IsChecked="{Binding ShowParticipantsWithoutVideo, Mode=TwoWay}"
+                                    <CheckBox Content="Mostrar participantes sem vídeo" IsChecked="{Binding ShowParticipantsWithoutVideo, Mode=TwoWay}"
                                               Foreground="{StaticResource PrimaryTextBrush}"/>
-                                    <CheckBox Content="Prévia de novas mensagens"
-                                              IsChecked="{Binding ShowNewMessagePreview, Mode=TwoWay}"
+                                    <CheckBox Content="Prévia de novas mensagens" IsChecked="{Binding ShowNewMessagePreview, Mode=TwoWay}"
                                               Foreground="{StaticResource PrimaryTextBrush}"/>
-                                    <CheckBox Content="Silenciar áudio da transmissão"
-                                              IsChecked="{Binding MuteStreamAudio, Mode=TwoWay}"
+                                    <CheckBox Content="Silenciar áudio da transmissão" IsChecked="{Binding MuteStreamAudio, Mode=TwoWay}"
                                               Foreground="{StaticResource PrimaryTextBrush}"/>
                                     <Separator Background="{StaticResource PanelBorderBrush}"/>
+                                    <Button Content="{Binding VoiceInviteButtonText}" Command="{Binding CopyVoiceInviteCommand}"
+                                            Background="{StaticResource RaisedSurfaceBrush}" Foreground="{StaticResource PrimaryTextBrush}"
+                                            HorizontalAlignment="Stretch" Padding="9,6"/>
                                     <Button Content="Alternar microfone" Command="{Binding ToggleMicrophoneCommand}"
                                             Background="{StaticResource RaisedSurfaceBrush}" Foreground="{StaticResource PrimaryTextBrush}"
                                             HorizontalAlignment="Stretch" Padding="9,6"/>
                                     <Button Content="Alternar áudio" Command="{Binding ToggleDeafenCommand}"
+                                            Background="{StaticResource RaisedSurfaceBrush}" Foreground="{StaticResource PrimaryTextBrush}"
+                                            HorizontalAlignment="Stretch" Padding="9,6"/>
+                                        <Button Content="Compartilhar tela" Command="{Binding OpenOrStopScreenShareCommand}"
+                                            IsVisible="{Binding !IsScreenSharing}"
+                                            Background="{StaticResource RaisedSurfaceBrush}" Foreground="{StaticResource PrimaryTextBrush}"
+                                            HorizontalAlignment="Stretch" Padding="9,6"/>
+                                        <Button Content="Trocar janela/tela" Command="{Binding ChangeCaptureSourceCommand}"
+                                            IsVisible="{Binding IsScreenSharing}"
                                             Background="{StaticResource RaisedSurfaceBrush}" Foreground="{StaticResource PrimaryTextBrush}"
                                             HorizontalAlignment="Stretch" Padding="9,6"/>
                                     <Button Content="Tela cheia" Command="{Binding ToggleVoiceStageFullscreenCommand}"
@@ -1473,8 +1481,7 @@
                         </Grid>
 
                         <Grid Grid.Row="1">
-                            <ItemsControl ItemsSource="{Binding StageTiles}"
-                                          IsVisible="{Binding IsStageGridView}"
+                            <ItemsControl ItemsSource="{Binding StageTiles}" IsVisible="{Binding IsStageGridView}"
                                           HorizontalAlignment="Center" VerticalAlignment="Center">
                                 <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate>
@@ -1499,45 +1506,52 @@
                             </Border>
 
                             <Grid IsVisible="{Binding IsStageFocusView}" RowDefinitions="*,Auto" RowSpacing="10">
-                                <Button Grid.Row="0"
-                                        Command="{Binding FocusStageTileCommand}"
+                                <Button Grid.Row="0" Command="{Binding FocusStageTileCommand}"
                                         CommandParameter="{Binding FocusedStageTile}"
                                         Background="Transparent" BorderThickness="0" Padding="0"
                                         HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
                                     <Border Background="{StaticResource RaisedSurfaceBrush}"
-                                            BorderBrush="{Binding FocusedStageTile.IsFocusedBorderBrush}"
-                                            BorderThickness="2" CornerRadius="10" ClipToBounds="True"
-                                            MaxWidth="820" HorizontalAlignment="Stretch">
+                                            BorderBrush="{Binding FocusedStageTile.IsFocusedBorderBrush}" BorderThickness="2"
+                                            CornerRadius="10" ClipToBounds="True" MinHeight="250" MaxWidth="1000">
                                         <Grid>
-                                            <Image Source="{Binding CurrentScreenFrame}"
-                                                   IsVisible="{Binding FocusedStageTile.ShowLocalScreen}" Stretch="Uniform"/>
-                                            <Image Source="{Binding RemoteScreenFrame}"
-                                                   IsVisible="{Binding FocusedStageTile.ShowRemoteScreen}" Stretch="Uniform"/>
-                                            <Image Source="{Binding CurrentCameraFrame}"
-                                                   IsVisible="{Binding FocusedStageTile.ShowLocalCamera}" Stretch="UniformToFill"/>
-                                            <Image Source="{Binding RemoteCameraFrame}"
-                                                   IsVisible="{Binding FocusedStageTile.ShowRemoteCamera}" Stretch="UniformToFill"/>
-                                            <Border IsVisible="{Binding FocusedStageTile.ShowAvatar}"
-                                                    Width="96" Height="96" CornerRadius="48"
-                                                    Background="{StaticResource SidebarBrush}"
-                                                    HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                    ClipToBounds="True">
-                                                <Grid>
-                                                    <Image Source="{Binding FocusedStageTile.AvatarBitmap}"
-                                                           IsVisible="{Binding FocusedStageTile.HasCustomAvatar}"
+                                            <Viewbox Stretch="Uniform">
+                                                <Grid Width="1600" Height="900">
+                                                    <Image Source="{Binding CurrentScreenFrame}"
+                                                           IsVisible="{Binding FocusedStageTile.ShowLocalScreen}"
+                                                           Stretch="Uniform"/>
+                                                    <Image Source="{Binding RemoteScreenFrame}"
+                                                           IsVisible="{Binding FocusedStageTile.ShowRemoteScreen}"
+                                                           Stretch="Uniform"/>
+                                                    <Image Source="{Binding CurrentCameraFrame}"
+                                                           IsVisible="{Binding FocusedStageTile.ShowLocalCamera}"
                                                            Stretch="UniformToFill"/>
-                                                    <TextBlock Text="{Binding FocusedStageTile.Username}"
-                                                               IsVisible="{Binding !FocusedStageTile.HasCustomAvatar}"
-                                                               Foreground="{StaticResource PrimaryTextBrush}" FontWeight="Bold"
-                                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                    <Image Source="{Binding RemoteCameraFrame}"
+                                                           IsVisible="{Binding FocusedStageTile.ShowRemoteCamera}"
+                                                           Stretch="UniformToFill"/>
+                                                    <Border IsVisible="{Binding FocusedStageTile.ShowAvatar}"
+                                                            Width="96" Height="96" CornerRadius="48"
+                                                            Background="{StaticResource SidebarBrush}"
+                                                            HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                            ClipToBounds="True">
+                                                        <Grid>
+                                                            <Image Source="{Binding FocusedStageTile.AvatarBitmap}"
+                                                                   IsVisible="{Binding FocusedStageTile.HasCustomAvatar}"
+                                                                   Stretch="UniformToFill"/>
+                                                            <TextBlock Text="{Binding FocusedStageTile.Username}"
+                                                                       IsVisible="{Binding !FocusedStageTile.HasCustomAvatar}"
+                                                                       Foreground="{StaticResource PrimaryTextBrush}"
+                                                                       FontWeight="Bold" HorizontalAlignment="Center"
+                                                                       VerticalAlignment="Center"/>
+                                                        </Grid>
+                                                    </Border>
+                                                    <Border IsVisible="{Binding FocusedStageTile.ShowWatchOverlay}"
+                                                            Background="#99000000">
+                                                        <TextBlock Text="▶ Clique para assistir à transmissão"
+                                                                   Foreground="White" FontWeight="SemiBold"
+                                                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                    </Border>
                                                 </Grid>
-                                            </Border>
-                                            <Border IsVisible="{Binding FocusedStageTile.ShowWatchOverlay}"
-                                                    Background="#99000000">
-                                                <TextBlock Text="▶ Clique para assistir à transmissão"
-                                                           Foreground="White" FontWeight="SemiBold"
-                                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                            </Border>
+                                            </Viewbox>
                                             <Border Background="#aa111116" Padding="12,8" VerticalAlignment="Bottom">
                                                 <Grid ColumnDefinitions="*,Auto">
                                                     <TextBlock Text="{Binding FocusedStageTile.DisplayTitle}"
@@ -1620,33 +1634,73 @@
 
                         <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8"
                                     HorizontalAlignment="Center" VerticalAlignment="Center">
-                            <Button Content="🎙" Command="{Binding ToggleMicrophoneCommand}"
-                                    Background="{Binding MicBackground}" Foreground="{Binding MicForeground}"
-                                    Width="44" Height="42" ToolTip.Tip="Silenciar/ativar microfone"/>
-                            <Button Content="📷" Command="{Binding ToggleCameraCommand}"
-                                    Background="{Binding CameraButtonBackground}" Foreground="{Binding CameraButtonForeground}"
-                                    Width="44" Height="42" ToolTip.Tip="Ligar/desligar câmera"/>
-                            <Button Content="🖥" Command="{Binding OpenOrStopScreenShareCommand}"
-                                    IsVisible="{Binding !IsScreenSharing}"
-                                    Background="{StaticResource RaisedSurfaceBrush}" Foreground="{StaticResource PrimaryTextBrush}"
-                                    Width="44" Height="42" ToolTip.Tip="Compartilhar tela"/>
-                            <Button Content="↻" Command="{Binding ChangeCaptureSourceCommand}"
-                                    IsVisible="{Binding IsScreenSharing}"
-                                    Background="{StaticResource RaisedSurfaceBrush}" Foreground="{StaticResource PrimaryTextBrush}"
-                                    Width="44" Height="42" ToolTip.Tip="Trocar janela/tela compartilhada"/>
-                            <Button Content="🎧" Command="{Binding ToggleDeafenCommand}"
-                                    Background="{Binding DeafenBackground}" Foreground="{Binding DeafenForeground}"
-                                    Width="44" Height="42" ToolTip.Tip="Desativar/ativar áudio"/>
-                            <Button Content="⛶" Command="{Binding ToggleVoiceStageFullscreenCommand}"
-                                    Background="{StaticResource RaisedSurfaceBrush}" Foreground="{StaticResource PrimaryTextBrush}"
-                                    Width="44" Height="42" ToolTip.Tip="Tela cheia"/>
-                            <Button Content="⧉" Command="{Binding ToggleStagePopOutCommand}"
+                            <Border Background="#1e1f22" BorderBrush="#2b2d31" BorderThickness="1"
+                                    CornerRadius="12" Padding="4" Height="44">
+                                <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                                    <Button Command="{Binding ToggleMicrophoneCommand}" Background="Transparent"
+                                            Foreground="{Binding MicForeground}" Padding="9,6"
+                                            ToolTip.Tip="Silenciar/ativar microfone">
+                                        <Path Fill="{Binding MicForeground}" Width="17" Height="17" Stretch="Uniform"
+                                              Data="M12,14 C13.66,14 15,12.66 15,11 L15,5 C15,3.34 13.66,2 12,2 C10.34,2 9,3.34 9,5 L9,11 C9,12.66 10.34,14 12,14 Z M17,11 C17,13.76 14.76,16 12,16 C9.24,16 7,13.76 7,11 L5,11 C5,14.53 7.61,17.43 11,17.92 L11,21 L13,21 L13,17.92 C16.39,17.43 19,14.53 19,11 L17,11 Z"/>
+                                    </Button>
+                                    <Button Command="{Binding ToggleAudioSettingsCommand}" Background="Transparent"
+                                            Foreground="{StaticResource SecondaryTextBrush}" Padding="4,6" ToolTip.Tip="Configurações de entrada">
+                                        <TextBlock Text="⌄" FontWeight="Bold"/>
+                                    </Button>
+                                    <Button Command="{Binding ToggleCameraCommand}" Background="Transparent"
+                                            Foreground="{Binding CameraButtonForeground}" Padding="9,6"
+                                            ToolTip.Tip="Ligar/desligar câmera">
+                                        <Path Fill="{Binding CameraButtonForeground}" Width="17" Height="17" Stretch="Uniform"
+                                              Data="M17,10.5 L17,7 C17,6.45 16.55,6 16,6 L4,6 C3.45,6 3,6.45 3,7 L3,17 C3,17.55 3.45,18 4,18 L16,18 C16.55,18 17,17.55 17,17 L17,13.5 L21,17.5 L21,6.5 L17,10.5 Z"/>
+                                    </Button>
+                                </StackPanel>
+                            </Border>
+                            <Border Background="#1e1f22" BorderBrush="#2b2d31" BorderThickness="1"
+                                    CornerRadius="12" Padding="4" Height="44">
+                                <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                                    <Button Command="{Binding OpenOrStopScreenShareCommand}"
+                                            IsVisible="{Binding !IsScreenSharing}" Background="Transparent"
+                                            Foreground="{StaticResource PrimaryTextBrush}" Padding="9,6"
+                                            ToolTip.Tip="Compartilhar tela">
+                                        <Path Fill="{StaticResource PrimaryTextBrush}" Width="18" Height="18" Stretch="Uniform"
+                                              Data="M20,3 L4,3 C2.89,3 2,3.89 2,5 L2,15 C2,16.1 2.89,17 4,17 L10,17 L10,19 L8,19 L8,21 L16,21 L16,19 L14,19 L14,17 L20,17 C21.1,17 22,16.1 22,15 L22,5 C22,3.89 21.1,3 20,3 Z M4,5 L20,5 L20,15 L4,15 Z"/>
+                                    </Button>
+                                    <Button Command="{Binding ChangeCaptureSourceCommand}"
+                                            IsVisible="{Binding IsScreenSharing}" Background="Transparent"
+                                            Foreground="{StaticResource PrimaryTextBrush}" Padding="9,6"
+                                            ToolTip.Tip="Trocar janela/tela">
+                                        <TextBlock Text="↻" FontSize="18"/>
+                                    </Button>
+                                    <Button Command="{Binding ToggleDeafenCommand}" Background="Transparent"
+                                            Foreground="{Binding DeafenForeground}" Padding="9,6"
+                                            ToolTip.Tip="Desativar/ativar áudio">
+                                        <Path Fill="{Binding DeafenForeground}" Width="18" Height="18" Stretch="Uniform"
+                                              Data="M12,3 C7.03,3 3,7.03 3,12 L3,19 C3,20.1 3.9,21 5,21 L8,21 L8,13 L5,13 L5,12 C5,8.13 8.13,5 12,5 C15.87,5 19,8.13 19,12 L19,13 L16,13 L16,21 L19,21 C20.1,21 21,20.1 21,19 L21,12 C21,7.03 16.97,3 12,3 Z"/>
+                                    </Button>
+                                    <Button Command="{Binding ToggleVoiceStageMenuCommand}" Background="Transparent"
+                                            Foreground="{StaticResource PrimaryTextBrush}" Padding="9,6"
+                                            ToolTip.Tip="Mais opções">
+                                        <TextBlock Text="⋯" FontSize="20" FontWeight="Bold"/>
+                                    </Button>
+                                </StackPanel>
+                            </Border>
+                            <Button Command="{Binding ToggleVoiceStageFullscreenCommand}"
+                                    Background="Transparent" Foreground="{StaticResource PrimaryTextBrush}"
+                                    Padding="9,6" ToolTip.Tip="Tela cheia">
+                                <TextBlock Text="⛶" FontSize="20"/>
+                            </Button>
+                            <Button Command="{Binding ToggleStagePopOutCommand}"
                                     IsEnabled="{Binding HasActiveStream}"
-                                    Background="{StaticResource RaisedSurfaceBrush}" Foreground="{StaticResource PrimaryTextBrush}"
-                                    Width="44" Height="42" ToolTip.Tip="Janela flutuante"/>
-                            <Button Content="⏹" Command="{Binding LeaveVoiceCallCommand}"
-                                    Background="{StaticResource AccentDeepBrush}" Foreground="White"
-                                    Width="50" Height="42" ToolTip.Tip="Sair da chamada"/>
+                                    Background="Transparent" Foreground="{StaticResource PrimaryTextBrush}"
+                                    Padding="9,6" ToolTip.Tip="Janela flutuante">
+                                <TextBlock Text="⧉" FontSize="18"/>
+                            </Button>
+                            <Button Command="{Binding LeaveVoiceCallCommand}"
+                                    Background="#da373c" Foreground="White"
+                                    Width="52" Height="44" CornerRadius="12" ToolTip.Tip="Sair da chamada">
+                                <Path Fill="White" Width="19" Height="16" Stretch="Uniform"
+                                      Data="M20.01,15.38 C18.78,15.38 17.59,15.18 16.48,14.82 C16.13,14.7 15.74,14.79 15.47,15.06 L13.9,17.03 C11.07,15.68 8.42,13.13 7.01,10.2 L8.96,8.54 C9.23,8.26 9.31,7.87 9.2,7.52 C8.83,6.41 8.64,5.22 8.64,3.99 C8.64,3.45 8.19,3 7.65,3 L4.19,3 C3.65,3 3,3.24 3,3.99 C3,13.28 10.73,21 20.01,21 C20.72,21 21,20.37 21,19.82 L21,16.37 C21,15.83 20.55,15.38 20.01,15.38 Z"/>
+                            </Button>
                         </StackPanel>
                     </Grid>
                 </Grid>
