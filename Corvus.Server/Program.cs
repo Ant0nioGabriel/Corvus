@@ -101,19 +101,22 @@ app.MapGet("/baixar", () => Results.Content("""
 <body>
   <div class="card">
     <h1>🐦‍⬛ Corvus</h1>
-    <p>Voz, vídeo, transmissão de tela e mensagens diretas em tempo real.<br/>Arquivo único para Windows — basta baixar e abrir o <b>Corvus.exe</b>.</p>
-    <a class="btn" href="/baixar/Corvus.exe">⬇ Baixar Corvus.exe (Windows)</a>
+    <p>Voz, vídeo, transmissão de tela e mensagens diretas em tempo real.<br/>Baixe o instalador, execute e pronto — o Corvus é instalado no seu computador com atalho na Área de Trabalho e no Menu Iniciar.</p>
+    <a class="btn" href="/baixar/CorvusSetup.exe">⬇ Baixar CorvusSetup.exe (Windows)</a>
     <div class="hint">Se o Windows mostrar aviso de aplicativo novo, clique em "Mais informações" &rarr; "Executar assim mesmo".</div>
   </div>
 </body>
 </html>
 """, "text/html; charset=utf-8"));
 
-app.MapGet("/baixar/Corvus.exe", () =>
+app.MapGet("/baixar/CorvusSetup.exe", () =>
 {
-    var executablePath = Path.Combine(AppContext.BaseDirectory, "Corvus.exe");
-    return Results.File(executablePath, "application/vnd.microsoft.portable-executable", "Corvus.exe");
+    var installerPath = Path.Combine(AppContext.BaseDirectory, "CorvusSetup.exe");
+    return Results.File(installerPath, "application/vnd.microsoft.portable-executable", "CorvusSetup.exe");
 });
+
+// Mantém links antigos funcionando.
+app.MapGet("/baixar/Corvus.exe", () => Results.Redirect("/baixar/CorvusSetup.exe"));
 
 static string HashPassword(string password)
 {

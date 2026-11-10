@@ -7,7 +7,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Content Include="..\publish\Corvus.exe" Link="Corvus.exe"
+    <Content Include="..\publish\CorvusSetup.exe" Link="CorvusSetup.exe"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 

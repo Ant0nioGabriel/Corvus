@@ -33,8 +33,32 @@ public static class CorvusSettingsService
         WriteIndented = true
     };
 
-    public static string SettingsFilePath =>
+    private static readonly string LegacySettingsFilePath =
         Path.Combine(AppContext.BaseDirectory, "corvus.settings.json");
+
+    public static string SettingsFilePath { get; } = ResolveSettingsFilePath();
+
+    private static string ResolveSettingsFilePath()
+    {
+        try
+        {
+            var directory = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Corvus");
+            Directory.CreateDirectory(directory);
+            var path = Path.Combine(directory, "corvus.settings.json");
+
+            if (!File.Exists(path) && File.Exists(LegacySettingsFilePath))
+            {
+                File.Copy(LegacySettingsFilePath, path);
+            }
+
+            return path;
+        }
+        catch
+        {
+            return LegacySettingsFilePath;
+        }
+    }
 
     public static CorvusUserSettings Load()
     {
