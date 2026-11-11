@@ -28,8 +28,11 @@ var chatHistory = new List<StoredChatMessage>();
 var friendships = new List<StoredFriendship>();
 var userProfiles = new Dictionary<string, StoredUserProfile>(StringComparer.OrdinalIgnoreCase);
 var channelsLock = new object();
+var database = CorvusDatabase.TryCreateFromEnvironment();
+long friendshipsVersion = 0;
+long channelsVersion = 0;
 
-LoadServerState();
+await InitializePersistenceAsync();
 StartCloudKeepAliveIfConfigured();
 
 app.MapGet("/", () => Results.Ok(new
@@ -118,10 +121,42 @@ app.MapGet("/baixar/CorvusSetup.exe", () =>
 // Mantém links antigos funcionando.
 app.MapGet("/baixar/Corvus.exe", () => Results.Redirect("/baixar/CorvusSetup.exe"));
 
+const int PasswordIterations = 100_000;
+
 static string HashPassword(string password)
 {
-    var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(password));
-    return Convert.ToHexString(bytes);
+    var salt = RandomNumberGenerator.GetBytes(16);
+    var hash = Rfc2898DeriveBytes.Pbkdf2(password, salt, PasswordIterations, HashAlgorithmName.SHA256, 32);
+    return $"pbkdf2${PasswordIterations}${Convert.ToBase64String(salt)}${Convert.ToBase64String(hash)}";
+}
+
+// Aceita o formato novo (PBKDF2 com salt) e o antigo (SHA-256 simples), sinalizando a migração do antigo.
+static bool VerifyPassword(string password, string stored, out bool needsRehash)
+{
+    needsRehash = false;
+    if (stored.StartsWith("pbkdf2$", StringComparison.Ordinal))
+    {
+        var parts = stored.Split('$');
+        if (parts.Length != 4 || !int.TryParse(parts[1], out var iterations))
+        {
+            return false;
+        }
+
+        var salt = Convert.FromBase64String(parts[2]);
+        var expected = Convert.FromBase64String(parts[3]);
+        var actual = Rfc2898DeriveBytes.Pbkdf2(password, salt, iterations, HashAlgorithmName.SHA256, expected.Length);
+        return CryptographicOperations.FixedTimeEquals(actual, expected);
+    }
+
+    var legacy = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(password)));
+    if (CryptographicOperations.FixedTimeEquals(
+            Encoding.ASCII.GetBytes(legacy), Encoding.ASCII.GetBytes(stored.ToUpperInvariant())))
+    {
+        needsRehash = true;
+        return true;
+    }
+
+    return false;
 }
 
 app.MapPost("/auth/register", async (HttpContext ctx) =>
@@ -151,6 +186,7 @@ app.MapPost("/auth/register", async (HttpContext ctx) =>
 
         var passwordHash = HashPassword(password);
         StoredUserProfile createdProfile;
+        StoredUserProfile? previousProfile;
 
         lock (stateLock)
         {
@@ -169,6 +205,7 @@ app.MapPost("/auth/register", async (HttpContext ctx) =>
                 return Results.Json(new { ok = false, message = "Este nome de usuário já está em uso." });
             }
 
+            previousProfile = existingUser;
             createdProfile = new StoredUserProfile
             {
                 Username = username,
@@ -180,7 +217,35 @@ app.MapPost("/auth/register", async (HttpContext ctx) =>
             userProfiles[username] = createdProfile;
         }
 
-        SaveServerState();
+        if (database is not null)
+        {
+            try
+            {
+                await database.UpsertUserAsync(createdProfile);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[!] Falha ao gravar conta '{username}' no banco: {ex.Message}");
+                lock (stateLock)
+                {
+                    if (previousProfile is null)
+                    {
+                        userProfiles.Remove(username);
+                    }
+                    else
+                    {
+                        userProfiles[username] = previousProfile;
+                    }
+                }
+
+                return Results.Json(new { ok = false, message = "Não foi possível salvar a conta agora. Tente novamente em instantes." });
+            }
+        }
+        else
+        {
+            SaveServerState();
+        }
+
         return Results.Json(new
         {
             ok = true,
@@ -211,7 +276,6 @@ app.MapPost("/auth/login", async (HttpContext ctx) =>
             return Results.Json(new { ok = false, message = "Preencha seu e-mail e sua senha." });
         }
 
-        var passwordHash = HashPassword(password);
         StoredUserProfile? matchedProfile = null;
 
         lock (stateLock)
@@ -226,9 +290,15 @@ app.MapPost("/auth/login", async (HttpContext ctx) =>
             return Results.Json(new { ok = false, message = "Conta não encontrada. Crie sua conta na aba 'Criar Conta'." });
         }
 
-        if (!matchedProfile.PasswordHash.Equals(passwordHash, StringComparison.OrdinalIgnoreCase))
+        if (!VerifyPassword(password, matchedProfile.PasswordHash, out var needsRehash))
         {
             return Results.Json(new { ok = false, message = "E-mail ou senha incorretos." });
+        }
+
+        if (needsRehash)
+        {
+            matchedProfile.PasswordHash = HashPassword(password);
+            PersistUser(matchedProfile);
         }
 
         return Results.Json(new
@@ -390,7 +460,7 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
                         AvatarBase64 = sender.AvatarBase64
                     };
                 }
-                SaveServerState();
+                PersistProfile(sender.Username, sender.CustomStatus, sender.AvatarBase64);
                 await BroadcastRoomStateAsync();
                 await BroadcastFriendsStateToAllAsync();
                 break;
@@ -433,7 +503,7 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
                     }
                 }
 
-                SaveServerState();
+                PersistFriendships();
                 await BroadcastFriendsStateToAllAsync();
                 break;
             }
@@ -471,7 +541,7 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
                     }
                 }
 
-                SaveServerState();
+                PersistFriendships();
                 await BroadcastFriendsStateToAllAsync();
                 break;
             }
@@ -496,7 +566,7 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
                          f.Addressee.Equals(sender.Username, StringComparison.OrdinalIgnoreCase)));
                 }
 
-                SaveServerState();
+                PersistFriendships();
                 await BroadcastFriendsStateToAllAsync();
                 break;
             }
@@ -783,7 +853,7 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
 
                     if (added)
                     {
-                        SaveServerState();
+                        PersistChannels();
                         Console.WriteLine($"[+] Canal '{newChannel}' criado por {sender.Username}");
                         await BroadcastRoomStateAsync();
                     }
@@ -995,32 +1065,33 @@ async Task BroadcastChatMessageAsync(
     string? targetUser)
 {
     var timestamp = DateTime.Now.ToString("HH:mm");
+    var storedMessage = new StoredChatMessage
+    {
+        Sender = sender.Username,
+        Role = sender.Role,
+        Channel = sender.Channel,
+        Content = content,
+        ImageBase64 = imageBase64,
+        FileName = fileName,
+        FileSizeText = fileSizeText,
+        VoiceBase64 = voiceBase64,
+        VoiceDuration = voiceDuration,
+        TargetUser = targetUser,
+        SenderAvatarBase64 = sender.AvatarBase64,
+        Timestamp = timestamp
+    };
 
     // Salva no histórico persistente do servidor (tanto mensagens de canais quanto DMs entre amigos)
     lock (stateLock)
     {
-        chatHistory.Add(new StoredChatMessage
-        {
-            Sender = sender.Username,
-            Role = sender.Role,
-            Channel = sender.Channel,
-            Content = content,
-            ImageBase64 = imageBase64,
-            FileName = fileName,
-            FileSizeText = fileSizeText,
-            VoiceBase64 = voiceBase64,
-            VoiceDuration = voiceDuration,
-            TargetUser = targetUser,
-            SenderAvatarBase64 = sender.AvatarBase64,
-            Timestamp = timestamp
-        });
+        chatHistory.Add(storedMessage);
 
         if (chatHistory.Count > 200)
         {
             chatHistory.RemoveAt(0);
         }
     }
-    SaveServerState();
+    PersistMessage(storedMessage);
 
     var msgObj = new
     {
@@ -1294,6 +1365,139 @@ async Task BroadcastRoomStateAsync()
     }
 }
 
+async Task InitializePersistenceAsync()
+{
+    if (database is null)
+    {
+        Console.WriteLine("[!] DATABASE_URL não definida: usando arquivo JSON local (os dados NÃO sobrevivem a deploys no Render).");
+        LoadServerState();
+        return;
+    }
+
+    Exception? lastError = null;
+    for (var attempt = 1; attempt <= 6; attempt++)
+    {
+        try
+        {
+            await database.InitializeAsync();
+
+            if (await database.IsEmptyAsync() && File.Exists(stateFilePath))
+            {
+                var legacy = JsonSerializer.Deserialize<PersistedServerState>(File.ReadAllText(stateFilePath));
+                if (legacy is not null)
+                {
+                    Console.WriteLine("[i] Banco vazio: importando dados do arquivo JSON antigo.");
+                    await database.ImportAsync(legacy);
+                }
+            }
+
+            ApplyState(await database.LoadAsync());
+            Console.WriteLine($"[i] Banco PostgreSQL conectado: {userProfiles.Count} conta(s), {friendships.Count} amizade(s).");
+            return;
+        }
+        catch (Exception ex)
+        {
+            lastError = ex;
+            Console.WriteLine($"[!] Banco indisponível (tentativa {attempt}/6): {ex.Message}");
+            await Task.Delay(TimeSpan.FromSeconds(5));
+        }
+    }
+
+    // Prefere falhar a rodar sem persistência e perder contas silenciosamente.
+    throw new InvalidOperationException("Não foi possível conectar ao banco de dados.", lastError);
+}
+
+void PersistUser(StoredUserProfile profile)
+{
+    if (database is null)
+    {
+        SaveServerState();
+        return;
+    }
+
+    RunDatabaseWrite("conta", () => database.UpsertUserAsync(profile));
+}
+
+void PersistProfile(string username, string customStatus, string? avatarBase64)
+{
+    if (database is null)
+    {
+        SaveServerState();
+        return;
+    }
+
+    RunDatabaseWrite("perfil", () => database.UpdateProfileAsync(username, customStatus, avatarBase64));
+}
+
+void PersistFriendships()
+{
+    if (database is null)
+    {
+        SaveServerState();
+        return;
+    }
+
+    StoredFriendship[] snapshot;
+    long version;
+    lock (stateLock)
+    {
+        snapshot = friendships.Select(f => new StoredFriendship
+        {
+            Requester = f.Requester,
+            Addressee = f.Addressee,
+            Status = f.Status
+        }).ToArray();
+        version = Interlocked.Increment(ref friendshipsVersion);
+    }
+
+    RunDatabaseWrite("amizades", () => database.ReplaceFriendshipsAsync(snapshot, version));
+}
+
+void PersistChannels()
+{
+    if (database is null)
+    {
+        SaveServerState();
+        return;
+    }
+
+    string[] snapshot;
+    long version;
+    lock (channelsLock)
+    {
+        snapshot = channels.ToArray();
+        version = Interlocked.Increment(ref channelsVersion);
+    }
+
+    RunDatabaseWrite("canais", () => database.ReplaceChannelsAsync(snapshot, version));
+}
+
+void PersistMessage(StoredChatMessage message)
+{
+    if (database is null)
+    {
+        SaveServerState();
+        return;
+    }
+
+    RunDatabaseWrite("mensagem", () => database.InsertMessageAsync(message));
+}
+
+void RunDatabaseWrite(string what, Func<Task> write)
+{
+    _ = Task.Run(async () =>
+    {
+        try
+        {
+            await write();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[!] Falha ao gravar {what} no banco: {ex.Message}");
+        }
+    });
+}
+
 void LoadServerState()
 {
     try
@@ -1310,45 +1514,50 @@ void LoadServerState()
             return;
         }
 
-        lock (channelsLock)
-        {
-            foreach (var ch in state.Channels)
-            {
-                if (!string.IsNullOrWhiteSpace(ch) &&
-                    !channels.Contains(ch, StringComparer.OrdinalIgnoreCase))
-                {
-                    channels.Add(ch);
-                }
-            }
-        }
-
-        lock (stateLock)
-        {
-            chatHistory.Clear();
-            chatHistory.AddRange(state.ChatHistory.TakeLast(200));
-
-            friendships.Clear();
-            if (state.Friendships is not null)
-            {
-                friendships.AddRange(state.Friendships);
-            }
-
-            userProfiles.Clear();
-            if (state.UserProfiles is not null)
-            {
-                foreach (var profile in state.UserProfiles)
-                {
-                    if (!string.IsNullOrWhiteSpace(profile.Username))
-                    {
-                        userProfiles[profile.Username] = profile;
-                    }
-                }
-            }
-        }
+        ApplyState(state);
     }
     catch (Exception ex)
     {
         Console.WriteLine($"[!] Aviso ao carregar estado do servidor: {ex.Message}");
+    }
+}
+
+void ApplyState(PersistedServerState state)
+{
+    lock (channelsLock)
+    {
+        foreach (var ch in state.Channels)
+        {
+            if (!string.IsNullOrWhiteSpace(ch) &&
+                !channels.Contains(ch, StringComparer.OrdinalIgnoreCase))
+            {
+                channels.Add(ch);
+            }
+        }
+    }
+
+    lock (stateLock)
+    {
+        chatHistory.Clear();
+        chatHistory.AddRange(state.ChatHistory.TakeLast(200));
+
+        friendships.Clear();
+        if (state.Friendships is not null)
+        {
+            friendships.AddRange(state.Friendships);
+        }
+
+        userProfiles.Clear();
+        if (state.UserProfiles is not null)
+        {
+            foreach (var profile in state.UserProfiles)
+            {
+                if (!string.IsNullOrWhiteSpace(profile.Username))
+                {
+                    userProfiles[profile.Username] = profile;
+                }
+            }
+        }
     }
 }
 

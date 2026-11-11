@@ -6,3 +6,6 @@ services:
     dockerContext: .
     plan: free
     healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
