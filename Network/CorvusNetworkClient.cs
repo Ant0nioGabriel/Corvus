@@ -22,7 +22,17 @@ public sealed record AuthResult(
     string Username = "",
     string Email = "",
     string CustomStatus = "",
-    string? AvatarBase64 = null);
+    string? AvatarBase64 = null,
+    string? Token = null);
+
+/// <summary>O servidor recusou a sessão (token ausente, expirado ou inválido): é preciso entrar de novo.</summary>
+public sealed class SessionExpiredException : Exception
+{
+    public SessionExpiredException()
+        : base("Sua sessão expirou. Entre novamente com seu e-mail e senha.")
+    {
+    }
+}
 
 public sealed class CorvusNetworkClient : IDisposable
 {
@@ -52,7 +62,7 @@ public sealed class CorvusNetworkClient : IDisposable
 
     public event Action<IReadOnlyList<RoomMember>>? RoomStateUpdated;
     public event Action<IReadOnlyList<FriendItem>>? FriendsStateUpdated;
-    public event Action<IReadOnlyList<string>, string, string>? ServerMetadataUpdated;
+    public event Action<IReadOnlyList<string>, IReadOnlyList<string>, string, string>? ServerMetadataUpdated;
     public event Action<ChatMessage>? ChatMessageReceived;
     public event Action<Bitmap>? RemoteScreenFrameReceived;
     public event Action<Bitmap>? RemoteCameraFrameReceived;
@@ -90,8 +100,18 @@ public sealed class CorvusNetworkClient : IDisposable
         }
 
         var scheme = useSecure ? "wss" : "ws";
-        var uri = new Uri($"{scheme}://{cleanAddress}/ws?user={Uri.EscapeDataString(username.Trim())}");
-        await _ws.ConnectAsync(uri, _cts.Token);
+        var token = SessionStore.Get(serverAddress);
+        var tokenPart = string.IsNullOrWhiteSpace(token) ? "" : $"&token={Uri.EscapeDataString(token)}";
+        var uri = new Uri($"{scheme}://{cleanAddress}/ws?user={Uri.EscapeDataString(username.Trim())}{tokenPart}");
+        try
+        {
+            await _ws.ConnectAsync(uri, _cts.Token);
+        }
+        catch (WebSocketException ex) when (ex.Message.Contains("401", StringComparison.Ordinal))
+        {
+            SessionStore.Clear(serverAddress);
+            throw new SessionExpiredException();
+        }
 
         ConnectionStatusChanged?.Invoke($"Conectado a {cleanAddress}");
         _ = Task.Run(() => ReceiveLoopAsync(_ws, _cts.Token));
@@ -141,6 +161,7 @@ public sealed class CorvusNetworkClient : IDisposable
         }
 
         return await SendAuthRequestAsync(
+            serverAddress,
             $"{BuildHttpBaseUrl(serverAddress)}/auth/register",
             new { email, username, password },
             fallbackUsername: username.Trim(),
@@ -156,6 +177,7 @@ public sealed class CorvusNetworkClient : IDisposable
 
         var fallbackUser = email.Contains('@') ? email.Split('@')[0] : email.Trim();
         return await SendAuthRequestAsync(
+            serverAddress,
             $"{BuildHttpBaseUrl(serverAddress)}/auth/login",
             new { email, password },
             fallbackUsername: fallbackUser,
@@ -163,51 +185,69 @@ public sealed class CorvusNetworkClient : IDisposable
     }
 
     private static async Task<AuthResult> SendAuthRequestAsync(
+        string serverAddress,
         string url,
         object bodyObj,
         string fallbackUsername,
         string fallbackEmail)
     {
-        try
-        {
-            var payload = JsonSerializer.Serialize(bodyObj);
-            using var content = new StringContent(payload, Encoding.UTF8, "application/json");
-            using var response = await AuthHttpClient.PostAsync(url, content);
-            var json = (await response.Content.ReadAsStringAsync()).Trim();
+        var payload = JsonSerializer.Serialize(bodyObj);
+        var lastProblem = "";
 
-            if (string.IsNullOrWhiteSpace(json) || !json.StartsWith('{'))
+        // O plano gratuito da nuvem "dorme": tenta até 3 vezes antes de desistir.
+        for (var attempt = 1; attempt <= 3; attempt++)
+        {
+            try
             {
-                // Se o servidor na nuvem ainda estiver acordando ou atualizando a rota HTTP,
-                // vincula a conta localmente e sincroniza pelo WebSocket logo em seguida.
-                return new AuthResult(
-                    true,
-                    "Conta vinculada com sucesso!",
-                    fallbackUsername,
-                    fallbackEmail);
+                using var content = new StringContent(payload, Encoding.UTF8, "application/json");
+                using var response = await AuthHttpClient.PostAsync(url, content);
+                var json = (await response.Content.ReadAsStringAsync()).Trim();
+
+                if (string.IsNullOrWhiteSpace(json) || !json.StartsWith('{'))
+                {
+                    lastProblem = "O servidor ainda está acordando ou respondeu algo inesperado.";
+                }
+                else
+                {
+                    using var doc = JsonDocument.Parse(json);
+                    var root = doc.RootElement;
+                    var ok = root.TryGetProperty("ok", out var okProp) && okProp.GetBoolean();
+                    var message = root.TryGetProperty("message", out var msgProp) ? msgProp.GetString() ?? "" : "";
+                    var username = root.TryGetProperty("username", out var usProp) ? usProp.GetString() ?? "" : fallbackUsername;
+                    var email = root.TryGetProperty("email", out var emProp) ? emProp.GetString() ?? "" : fallbackEmail;
+                    var customStatus = root.TryGetProperty("customStatus", out var csProp) ? csProp.GetString() ?? "" : "";
+                    var avatarBase64 = root.TryGetProperty("avatarBase64", out var avProp) && avProp.ValueKind == JsonValueKind.String
+                        ? avProp.GetString()
+                        : null;
+                    var token = root.TryGetProperty("token", out var tkProp) && tkProp.ValueKind == JsonValueKind.String
+                        ? tkProp.GetString()
+                        : null;
+
+                    if (ok && !string.IsNullOrWhiteSpace(token))
+                    {
+                        SessionStore.Save(serverAddress, token);
+                    }
+
+                    return new AuthResult(ok, message, username, email, customStatus, avatarBase64, token);
+                }
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
+            {
+                lastProblem = "Não foi possível falar com o servidor.";
             }
 
-            using var doc = JsonDocument.Parse(json);
-            var root = doc.RootElement;
-            var ok = root.TryGetProperty("ok", out var okProp) && okProp.GetBoolean();
-            var message = root.TryGetProperty("message", out var msgProp) ? msgProp.GetString() ?? "" : "";
-            var username = root.TryGetProperty("username", out var usProp) ? usProp.GetString() ?? "" : fallbackUsername;
-            var email = root.TryGetProperty("email", out var emProp) ? emProp.GetString() ?? "" : fallbackEmail;
-            var customStatus = root.TryGetProperty("customStatus", out var csProp) ? csProp.GetString() ?? "" : "";
-            var avatarBase64 = root.TryGetProperty("avatarBase64", out var avProp) && avProp.ValueKind == JsonValueKind.String
-                ? avProp.GetString()
-                : null;
+            if (attempt < 3)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(4));
+            }
+        }
 
-            return new AuthResult(ok, message, username, email, customStatus, avatarBase64);
-        }
-        catch
-        {
-            return new AuthResult(
-                true,
-                "Conta vinculada localmente (sincronizando com o servidor)...",
-                fallbackUsername,
-                fallbackEmail);
-        }
+        // Falha de verdade: nunca finge que o login deu certo.
+        return new AuthResult(false, $"{lastProblem} Tente novamente em alguns segundos.");
     }
+
+    /// <summary>Apaga as sessões guardadas (usar ao sair da conta).</summary>
+    public void ClearSessions() => SessionStore.ClearAll();
 
     public async Task DisconnectAsync()
     {
@@ -382,7 +422,8 @@ public sealed class CorvusNetworkClient : IDisposable
         string? fileSizeText = null,
         string? voiceBase64 = null,
         string? voiceDuration = null,
-        string? targetUser = null)
+        string? targetUser = null,
+        string? channel = null)
     {
         var payload = JsonSerializer.Serialize(new
         {
@@ -393,17 +434,19 @@ public sealed class CorvusNetworkClient : IDisposable
             fileSizeText,
             voiceBase64,
             voiceDuration,
-            targetUser
+            targetUser,
+            channel
         });
         await SendTextAsync(payload);
     }
 
-    public async Task CreateChannelAsync(string channelName)
+    public async Task CreateChannelAsync(string channelName, bool isVoice)
     {
         var payload = JsonSerializer.Serialize(new
         {
             type = "create_channel",
-            channelName
+            channelName,
+            kind = isVoice ? "voice" : "text"
         });
         await SendTextAsync(payload);
     }
@@ -771,7 +814,7 @@ public sealed class CorvusNetworkClient : IDisposable
                 var msg = new ChatMessage(
                     root.GetProperty("sender").GetString() ?? "Sombra",
                     root.GetProperty("role").GetString() ?? "Acólito",
-                    root.GetProperty("channel").GetString() ?? "Catacumba Geral",
+                    root.GetProperty("channel").GetString() ?? "",
                     root.GetProperty("content").GetString() ?? "",
                     root.GetProperty("timestamp").GetString() ?? "",
                     attachmentBmp,
@@ -794,17 +837,12 @@ public sealed class CorvusNetworkClient : IDisposable
             var selfId = root.TryGetProperty("selfId", out var idProp) ? idProp.GetString() ?? "" : "";
             var selfRole = root.TryGetProperty("selfRole", out var roleProp) ? roleProp.GetString() ?? "Acólito" : "Acólito";
 
-            var channelList = new List<string>();
-            if (root.TryGetProperty("channels", out var chArray) && chArray.ValueKind == JsonValueKind.Array)
+            var textChannelList = ReadStringArray(root, "textChannels");
+            var voiceChannelList = ReadStringArray(root, "voiceChannels");
+            if (voiceChannelList.Count == 0)
             {
-                foreach (var ch in chArray.EnumerateArray())
-                {
-                    var name = ch.GetString();
-                    if (!string.IsNullOrEmpty(name))
-                    {
-                        channelList.Add(name);
-                    }
-                }
+                // Servidores antigos só enviam "channels" (canais de voz).
+                voiceChannelList = ReadStringArray(root, "channels");
             }
 
             var list = new List<RoomMember>();
@@ -821,7 +859,7 @@ public sealed class CorvusNetworkClient : IDisposable
                     item.GetProperty("id").GetString() ?? "",
                     item.GetProperty("username").GetString() ?? "Sombra",
                     item.GetProperty("role").GetString() ?? "Acólito",
-                    item.GetProperty("channel").GetString() ?? "Catacumba Geral",
+                    item.GetProperty("channel").GetString() ?? "",
                     item.GetProperty("isStreaming").GetBoolean(),
                     isSpeaking,
                     isCamOn,
@@ -831,16 +869,31 @@ public sealed class CorvusNetworkClient : IDisposable
 
             Dispatcher.UIThread.Post(() =>
             {
-                if (channelList.Count > 0)
-                {
-                    ServerMetadataUpdated?.Invoke(channelList, selfId, selfRole);
-                }
+                ServerMetadataUpdated?.Invoke(textChannelList, voiceChannelList, selfId, selfRole);
                 RoomStateUpdated?.Invoke(list);
             });
         }
         catch
         {
         }
+    }
+
+    private static List<string> ReadStringArray(JsonElement root, string propertyName)
+    {
+        var result = new List<string>();
+        if (root.TryGetProperty(propertyName, out var array) && array.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var element in array.EnumerateArray())
+            {
+                var value = element.GetString();
+                if (!string.IsNullOrEmpty(value))
+                {
+                    result.Add(value);
+                }
+            }
+        }
+
+        return result;
     }
 
     public void Dispose()

@@ -8,6 +8,26 @@ using System.Text.Json;
 var builder = WebApplication.CreateBuilder(args);
 var port = Environment.GetEnvironmentVariable("PORT") ?? "5050";
 var adminUser = Environment.GetEnvironmentVariable("CORVUS_ADMIN_USER") ?? "Mestre";
+// E-mail da conta do administrador. Se definido, SÓ essa conta é admin (recomendado).
+var adminEmail = Environment.GetEnvironmentVariable("CORVUS_ADMIN_EMAIL")?.Trim().ToLowerInvariant();
+// Segredo que assina as sessões. Se não for definido, as sessões caem a cada reinício do servidor.
+var authSecretText = Environment.GetEnvironmentVariable("CORVUS_AUTH_SECRET");
+byte[] authKey;
+if (string.IsNullOrWhiteSpace(authSecretText))
+{
+    authKey = RandomNumberGenerator.GetBytes(32);
+    Console.WriteLine("[!] CORVUS_AUTH_SECRET não definida: todos terão que entrar de novo a cada reinício do servidor.");
+}
+else
+{
+    authKey = SHA256.HashData(Encoding.UTF8.GetBytes(authSecretText));
+}
+
+if (string.IsNullOrWhiteSpace(adminEmail))
+{
+    Console.WriteLine($"[!] CORVUS_ADMIN_EMAIL não definida: o admin é quem entra com a conta '{adminUser}'. Defina o e-mail para mais segurança.");
+}
+var failedLogins = new ConcurrentDictionary<string, (int Count, DateTime Since)>();
 builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
 
 var app = builder.Build();
@@ -23,7 +43,11 @@ var stateLock = new object();
 var clients = new ConcurrentDictionary<string, ConnectedClient>();
 var directCalls = new Dictionary<string, DirectCallSession>();
 var directCallsLock = new SemaphoreSlim(1, 1);
-var channels = new List<string> { "Catacumba Geral", "Cripta dos Jogos" };
+// Canais pertencem ao servidor (persistidos). Se não houver nenhum, cria um padrão de cada tipo.
+var textChannels = new List<string>();
+var voiceChannels = new List<string>();
+const string DefaultTextChannel = "geral";
+const string DefaultVoiceChannel = "Sala de voz";
 var chatHistory = new List<StoredChatMessage>();
 var friendships = new List<StoredFriendship>();
 var userProfiles = new Dictionary<string, StoredUserProfile>(StringComparer.OrdinalIgnoreCase);
@@ -33,7 +57,109 @@ long friendshipsVersion = 0;
 long channelsVersion = 0;
 
 await InitializePersistenceAsync();
+EnsureDefaultChannels();
 StartCloudKeepAliveIfConfigured();
+
+
+// ---------------------------------------------------------------- sessões (login seguro)
+static string B64UrlEncode(byte[] data) =>
+    Convert.ToBase64String(data).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
+static byte[]? B64UrlDecode(string text)
+{
+    try
+    {
+        text = text.Replace('-', '+').Replace('_', '/');
+        text = text.PadRight(text.Length + (4 - text.Length % 4) % 4, '=');
+        return Convert.FromBase64String(text);
+    }
+    catch
+    {
+        return null;
+    }
+}
+
+// Token = base64url("<expira>:<usuario>") + "." + base64url(HMAC-SHA256). Dura 30 dias e não precisa de banco.
+string CreateSessionToken(string username)
+{
+    var expires = DateTimeOffset.UtcNow.AddDays(30).ToUnixTimeSeconds();
+    var payload = B64UrlEncode(Encoding.UTF8.GetBytes($"{expires}:{username}"));
+    var signature = B64UrlEncode(HMACSHA256.HashData(authKey, Encoding.UTF8.GetBytes(payload)));
+    return $"{payload}.{signature}";
+}
+
+string? ValidateSessionToken(string? token)
+{
+    if (string.IsNullOrWhiteSpace(token))
+    {
+        return null;
+    }
+
+    var parts = token.Split('.');
+    if (parts.Length != 2)
+    {
+        return null;
+    }
+
+    var expected = HMACSHA256.HashData(authKey, Encoding.UTF8.GetBytes(parts[0]));
+    var given = B64UrlDecode(parts[1]);
+    if (given is null || !CryptographicOperations.FixedTimeEquals(expected, given))
+    {
+        return null;
+    }
+
+    var payloadBytes = B64UrlDecode(parts[0]);
+    if (payloadBytes is null)
+    {
+        return null;
+    }
+
+    var payload = Encoding.UTF8.GetString(payloadBytes);
+    var sep = payload.IndexOf(':');
+    if (sep <= 0 ||
+        !long.TryParse(payload[..sep], out var expires) ||
+        expires < DateTimeOffset.UtcNow.ToUnixTimeSeconds())
+    {
+        return null;
+    }
+
+    var name = payload[(sep + 1)..];
+    lock (stateLock)
+    {
+        // a conta precisa continuar existindo e ter senha
+        return userProfiles.TryGetValue(name, out var profile) && !string.IsNullOrWhiteSpace(profile.PasswordHash)
+            ? profile.Username
+            : null;
+    }
+}
+
+bool IsAdminAccount(string username)
+{
+    lock (stateLock)
+    {
+        if (!string.IsNullOrWhiteSpace(adminEmail))
+        {
+            return userProfiles.TryGetValue(username, out var profile) &&
+                   !string.IsNullOrWhiteSpace(profile.Email) &&
+                   profile.Email.Equals(adminEmail, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    return username.Equals(adminUser, StringComparison.OrdinalIgnoreCase);
+}
+
+bool IsLoginBlocked(string key) =>
+    failedLogins.TryGetValue(key, out var entry) &&
+    entry.Count >= 8 &&
+    DateTime.UtcNow - entry.Since < TimeSpan.FromMinutes(10);
+
+void RegisterLoginFailure(string key) =>
+    failedLogins.AddOrUpdate(
+        key,
+        (1, DateTime.UtcNow),
+        (_, old) => DateTime.UtcNow - old.Since > TimeSpan.FromMinutes(10)
+            ? (1, DateTime.UtcNow)
+            : (old.Count + 1, old.Since));
 
 app.MapGet("/", () => Results.Ok(new
 {
@@ -42,7 +168,8 @@ app.MapGet("/", () => Results.Ok(new
     port,
     uptimeMinutes = Math.Round((DateTime.UtcNow - startedAtUtc).TotalMinutes, 1),
     onlineUsers = clients.Count,
-    channels,
+    textChannels,
+    voiceChannels,
     storedMessages = chatHistory.Count,
     storedFriendships = friendships.Count,
     storedProfiles = userProfiles.Count
@@ -53,7 +180,7 @@ app.MapGet("/health", () => Results.Ok(new
     status = "online",
     service = "Corvus.Server",
     onlineUsers = clients.Count,
-    channelsCount = channels.Count
+    channelsCount = textChannels.Count + voiceChannels.Count
 }));
 
 app.MapGet("/baixar", () => Results.Content("""
@@ -253,6 +380,7 @@ app.MapPost("/auth/register", async (HttpContext ctx) =>
             email = createdProfile.Email,
             customStatus = createdProfile.CustomStatus,
             avatarBase64 = createdProfile.AvatarBase64,
+            token = CreateSessionToken(createdProfile.Username),
             message = "Conta criada com sucesso!"
         });
     }
@@ -276,6 +404,12 @@ app.MapPost("/auth/login", async (HttpContext ctx) =>
             return Results.Json(new { ok = false, message = "Preencha seu e-mail e sua senha." });
         }
 
+        var throttleKey = emailOrUser.ToLowerInvariant();
+        if (IsLoginBlocked(throttleKey))
+        {
+            return Results.Json(new { ok = false, message = "Muitas tentativas erradas. Aguarde alguns minutos e tente de novo." });
+        }
+
         StoredUserProfile? matchedProfile = null;
 
         lock (stateLock)
@@ -287,13 +421,17 @@ app.MapPost("/auth/login", async (HttpContext ctx) =>
 
         if (matchedProfile is null || string.IsNullOrWhiteSpace(matchedProfile.PasswordHash))
         {
+            RegisterLoginFailure(throttleKey);
             return Results.Json(new { ok = false, message = "Conta não encontrada. Crie sua conta na aba 'Criar Conta'." });
         }
 
         if (!VerifyPassword(password, matchedProfile.PasswordHash, out var needsRehash))
         {
+            RegisterLoginFailure(throttleKey);
             return Results.Json(new { ok = false, message = "E-mail ou senha incorretos." });
         }
+
+        failedLogins.TryRemove(throttleKey, out _);
 
         if (needsRehash)
         {
@@ -308,6 +446,7 @@ app.MapPost("/auth/login", async (HttpContext ctx) =>
             email = matchedProfile.Email,
             customStatus = matchedProfile.CustomStatus,
             avatarBase64 = matchedProfile.AvatarBase64,
+            token = CreateSessionToken(matchedProfile.Username),
             message = "Login realizado com sucesso!"
         });
     }
@@ -325,15 +464,19 @@ app.Map("/ws", async context =>
         return;
     }
 
-    using var ws = await context.WebSockets.AcceptWebSocketAsync();
-    var clientId = Guid.NewGuid().ToString("N")[..8];
-    var username = context.Request.Query["user"].FirstOrDefault()?.Trim();
-    if (string.IsNullOrWhiteSpace(username))
+    // Só entra quem fez login: o nome vem do token assinado pelo servidor, nunca da URL.
+    var username = ValidateSessionToken(context.Request.Query["token"].FirstOrDefault());
+    if (username is null)
     {
-        username = $"Sombra-{clientId[..4]}";
+        context.Response.StatusCode = 401;
+        await context.Response.WriteAsync("Sessão inválida ou expirada. Faça login novamente.");
+        return;
     }
 
-    var isAdmin = username.Equals(adminUser, StringComparison.OrdinalIgnoreCase) || clients.IsEmpty;
+    using var ws = await context.WebSockets.AcceptWebSocketAsync();
+    var clientId = Guid.NewGuid().ToString("N")[..8];
+
+    var isAdmin = IsAdminAccount(username);
     var role = isAdmin ? "Mestre (Admin)" : "Acólito";
 
     string customStatus = "";
@@ -755,7 +898,13 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
             }
 
             case "join_channel":
-                sender.Channel = root.GetProperty("channel").GetString() ?? "Catacumba Geral";
+                var joinChannel = root.GetProperty("channel").GetString()?.Trim();
+                if (string.IsNullOrEmpty(joinChannel))
+                {
+                    break;
+                }
+
+                sender.Channel = joinChannel;
                 sender.IsStreaming = false;
                 sender.IsWatchingStream = false;
                 sender.IsSpeaking = false;
@@ -826,27 +975,32 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
                 var voiceBase64 = root.TryGetProperty("voiceBase64", out var vbProp) ? vbProp.GetString() : null;
                 var voiceDuration = root.TryGetProperty("voiceDuration", out var vdProp) ? vdProp.GetString() : null;
                 var targetUser = root.TryGetProperty("targetUser", out var tuProp) ? tuProp.GetString() : null;
+                var requestedTextChannel = root.TryGetProperty("channel", out var tcProp) ? tcProp.GetString() : null;
 
                 if (!string.IsNullOrEmpty(content) ||
                     !string.IsNullOrEmpty(imageBase64) ||
                     !string.IsNullOrEmpty(fileName) ||
                     !string.IsNullOrEmpty(voiceBase64))
                 {
-                    Console.WriteLine($"[💬 {sender.Channel}] {sender.Username}: {content} {(fileName is not null ? $"[Anexo: {fileName}]" : "")} {(voiceBase64 is not null ? $"[Áudio: {voiceDuration}]" : "")}");
-                    await BroadcastChatMessageAsync(sender, content, imageBase64, fileName, fileSizeText, voiceBase64, voiceDuration, targetUser);
+                    var textChannel = string.IsNullOrWhiteSpace(targetUser) ? ResolveTextChannel(requestedTextChannel) : "";
+                    Console.WriteLine($"[💬 {(string.IsNullOrEmpty(textChannel) ? $"DM:{targetUser}" : textChannel)}] {sender.Username}: {content} {(fileName is not null ? $"[Anexo: {fileName}]" : "")} {(voiceBase64 is not null ? $"[Áudio: {voiceDuration}]" : "")}");
+                    await BroadcastChatMessageAsync(sender, textChannel, content, imageBase64, fileName, fileSizeText, voiceBase64, voiceDuration, targetUser);
                 }
                 break;
 
             case "create_channel":
-                var newChannel = root.GetProperty("channelName").GetString()?.Trim();
+                var isTextChannel = !(root.TryGetProperty("kind", out var kindProp) &&
+                                      string.Equals(kindProp.GetString(), "voice", StringComparison.OrdinalIgnoreCase));
+                var newChannel = NormalizeChannelName(root.GetProperty("channelName").GetString(), isTextChannel);
                 if (!string.IsNullOrEmpty(newChannel))
                 {
                     var added = false;
                     lock (channelsLock)
                     {
-                        if (!channels.Contains(newChannel, StringComparer.OrdinalIgnoreCase))
+                        var targetList = isTextChannel ? textChannels : voiceChannels;
+                        if (!targetList.Contains(newChannel, StringComparer.OrdinalIgnoreCase))
                         {
-                            channels.Add(newChannel);
+                            targetList.Add(newChannel);
                             added = true;
                         }
                     }
@@ -854,7 +1008,7 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
                     if (added)
                     {
                         PersistChannels();
-                        Console.WriteLine($"[+] Canal '{newChannel}' criado por {sender.Username}");
+                        Console.WriteLine($"[+] Canal de {(isTextChannel ? "texto" : "voz")} '{newChannel}' criado por {sender.Username}");
                         await BroadcastRoomStateAsync();
                     }
                 }
@@ -1056,6 +1210,7 @@ async Task SendBinarySafeAsync(ConnectedClient target, byte[] payload)
 
 async Task BroadcastChatMessageAsync(
     ConnectedClient sender,
+    string textChannel,
     string content,
     string? imageBase64,
     string? fileName,
@@ -1069,7 +1224,7 @@ async Task BroadcastChatMessageAsync(
     {
         Sender = sender.Username,
         Role = sender.Role,
-        Channel = sender.Channel,
+        Channel = textChannel,
         Content = content,
         ImageBase64 = imageBase64,
         FileName = fileName,
@@ -1098,7 +1253,7 @@ async Task BroadcastChatMessageAsync(
         type = "chat_message",
         sender = sender.Username,
         role = sender.Role,
-        channel = sender.Channel,
+        channel = textChannel,
         content,
         imageBase64,
         fileName,
@@ -1312,10 +1467,12 @@ async Task SendFriendsStateToClientAsync(ConnectedClient target)
 
 async Task BroadcastRoomStateAsync()
 {
-    string[] currentChannels;
+    string[] currentTextChannels;
+    string[] currentVoiceChannels;
     lock (channelsLock)
     {
-        currentChannels = channels.ToArray();
+        currentTextChannels = textChannels.ToArray();
+        currentVoiceChannels = voiceChannels.ToArray();
     }
 
     var membersList = clients.Values.Select(c => new
@@ -1340,7 +1497,9 @@ async Task BroadcastRoomStateAsync()
                 type = "room_state",
                 selfId = client.Id,
                 selfRole = client.Role,
-                channels = currentChannels,
+                channels = currentVoiceChannels,
+                textChannels = currentTextChannels,
+                voiceChannels = currentVoiceChannels,
                 members = membersList
             };
 
@@ -1461,15 +1620,63 @@ void PersistChannels()
         return;
     }
 
-    string[] snapshot;
+    string[] textSnapshot;
+    string[] voiceSnapshot;
     long version;
     lock (channelsLock)
     {
-        snapshot = channels.ToArray();
+        textSnapshot = textChannels.ToArray();
+        voiceSnapshot = voiceChannels.ToArray();
         version = Interlocked.Increment(ref channelsVersion);
     }
 
-    RunDatabaseWrite("canais", () => database.ReplaceChannelsAsync(snapshot, version));
+    RunDatabaseWrite("canais", () => database.ReplaceChannelsAsync(textSnapshot, voiceSnapshot, version));
+}
+
+string ResolveTextChannel(string? requested)
+{
+    lock (channelsLock)
+    {
+        var match = textChannels.FirstOrDefault(c => c.Equals(requested?.Trim(), StringComparison.OrdinalIgnoreCase));
+        return match ?? textChannels.FirstOrDefault() ?? DefaultTextChannel;
+    }
+}
+
+// Canais de texto seguem o padrão "nome-sem-espacos" em minúsculas; canais de voz mantêm o nome livre.
+static string NormalizeChannelName(string? raw, bool isText)
+{
+    var name = (raw ?? "").Trim();
+    if (isText)
+    {
+        name = string.Join('-', name.TrimStart('#').ToLowerInvariant()
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    return name.Length > 32 ? name[..32] : name;
+}
+
+void EnsureDefaultChannels()
+{
+    var changed = false;
+    lock (channelsLock)
+    {
+        if (textChannels.Count == 0)
+        {
+            textChannels.Add(DefaultTextChannel);
+            changed = true;
+        }
+
+        if (voiceChannels.Count == 0)
+        {
+            voiceChannels.Add(DefaultVoiceChannel);
+            changed = true;
+        }
+    }
+
+    if (changed)
+    {
+        PersistChannels();
+    }
 }
 
 void PersistMessage(StoredChatMessage message)
@@ -1529,9 +1736,18 @@ void ApplyState(PersistedServerState state)
         foreach (var ch in state.Channels)
         {
             if (!string.IsNullOrWhiteSpace(ch) &&
-                !channels.Contains(ch, StringComparer.OrdinalIgnoreCase))
+                !voiceChannels.Contains(ch, StringComparer.OrdinalIgnoreCase))
             {
-                channels.Add(ch);
+                voiceChannels.Add(ch);
+            }
+        }
+
+        foreach (var ch in state.TextChannels)
+        {
+            if (!string.IsNullOrWhiteSpace(ch) &&
+                !textChannels.Contains(ch, StringComparer.OrdinalIgnoreCase))
+            {
+                textChannels.Add(ch);
             }
         }
     }
@@ -1572,7 +1788,8 @@ void SaveServerState()
             {
                 snapshot = new PersistedServerState
                 {
-                    Channels = channels.ToList(),
+                    Channels = voiceChannels.ToList(),
+                    TextChannels = textChannels.ToList(),
                     ChatHistory = chatHistory.TakeLast(200).ToList(),
                     Friendships = friendships.ToList(),
                     UserProfiles = userProfiles.Values.ToList()
@@ -1646,7 +1863,7 @@ sealed class StoredChatMessage
 {
     public string Sender { get; set; } = "";
     public string Role { get; set; } = "";
-    public string Channel { get; set; } = "Catacumba Geral";
+    public string Channel { get; set; } = "";
     public string Content { get; set; } = "";
     public string? ImageBase64 { get; set; }
     public string? FileName { get; set; }
@@ -1676,7 +1893,8 @@ sealed class StoredUserProfile
 
 sealed class PersistedServerState
 {
-    public List<string> Channels { get; set; } = new();
+    public List<string> Channels { get; set; } = new(); // canais de voz (nome mantido por compatibilidade)
+    public List<string> TextChannels { get; set; } = new();
     public List<StoredChatMessage> ChatHistory { get; set; } = new();
     public List<StoredFriendship> Friendships { get; set; } = new();
     public List<StoredUserProfile> UserProfiles { get; set; } = new();

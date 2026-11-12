@@ -10,6 +10,7 @@
         Title="Corvus"
         Width="1024" Height="576" MinWidth="940" MinHeight="540"
         Background="#17121b"
+        RenderOptions.BitmapInterpolationMode="HighQuality"
         Icon="/Assets/CorvusIcon.ico">
 
     <Design.DataContext>
@@ -2798,7 +2799,7 @@
         <!-- ========================================================================= -->
         <!-- TELA DE AUTENTICAÇÃO: CRIAR CONTA / FAZER LOGIN COM E-MAIL                -->
         <!-- ========================================================================= -->
-        <Border IsVisible="{Binding IsAuthScreenVisible}" Background="#F2110b15" ZIndex="50">
+        <Border IsVisible="{Binding IsAuthScreenVisible}" Background="#000000" ZIndex="50">
             <Border Width="420" Background="#17101b"
                     BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1.5"
                     CornerRadius="14" Padding="28,24"

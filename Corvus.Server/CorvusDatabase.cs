@@ -96,9 +96,12 @@ internal sealed class CorvusDatabase
             );
 
             CREATE TABLE IF NOT EXISTS channels (
-                name     text PRIMARY KEY,
+                name     text NOT NULL,
                 position integer NOT NULL
             );
+            ALTER TABLE channels ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'voice';
+            ALTER TABLE channels DROP CONSTRAINT IF EXISTS channels_pkey;
+            CREATE UNIQUE INDEX IF NOT EXISTS channels_kind_name_key ON channels (kind, lower(name));
 
             CREATE TABLE IF NOT EXISTS chat_messages (
                 id                    bigserial PRIMARY KEY,
@@ -128,12 +131,19 @@ internal sealed class CorvusDatabase
         await using var connection = await _dataSource.OpenConnectionAsync();
 
         await using (var cmd = new NpgsqlCommand(
-                         "SELECT name FROM channels ORDER BY position", connection))
+                         "SELECT name, kind FROM channels ORDER BY position", connection))
         await using (var reader = await cmd.ExecuteReaderAsync())
         {
             while (await reader.ReadAsync())
             {
-                state.Channels.Add(reader.GetString(0));
+                if (reader.GetString(1) == "text")
+                {
+                    state.TextChannels.Add(reader.GetString(0));
+                }
+                else
+                {
+                    state.Channels.Add(reader.GetString(0));
+                }
             }
         }
 
@@ -287,7 +297,8 @@ internal sealed class CorvusDatabase
         }
     }
 
-    public async Task ReplaceChannelsAsync(IReadOnlyList<string> channels, long version)
+    public async Task ReplaceChannelsAsync(
+        IReadOnlyList<string> textChannels, IReadOnlyList<string> voiceChannels, long version)
     {
         await _writeLock.WaitAsync();
         try
@@ -306,14 +317,19 @@ internal sealed class CorvusDatabase
                 await delete.ExecuteNonQueryAsync();
             }
 
-            for (var i = 0; i < channels.Count; i++)
+            var position = 0;
+            foreach (var (kind, names) in new[] { ("text", textChannels), ("voice", voiceChannels) })
             {
-                await using var insert = new NpgsqlCommand(
-                    "INSERT INTO channels (name, position) VALUES ($1, $2) ON CONFLICT DO NOTHING",
-                    connection, transaction);
-                insert.Parameters.AddWithValue(channels[i]);
-                insert.Parameters.AddWithValue(i);
-                await insert.ExecuteNonQueryAsync();
+                foreach (var name in names)
+                {
+                    await using var insert = new NpgsqlCommand(
+                        "INSERT INTO channels (name, kind, position) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
+                        connection, transaction);
+                    insert.Parameters.AddWithValue(name);
+                    insert.Parameters.AddWithValue(kind);
+                    insert.Parameters.AddWithValue(position++);
+                    await insert.ExecuteNonQueryAsync();
+                }
             }
 
             await transaction.CommitAsync();
@@ -375,7 +391,7 @@ internal sealed class CorvusDatabase
         }
 
         await ReplaceFriendshipsAsync(state.Friendships, 1);
-        await ReplaceChannelsAsync(state.Channels, 1);
+        await ReplaceChannelsAsync(state.TextChannels, state.Channels, 1);
         foreach (var message in state.ChatHistory)
         {
             await InsertMessageAsync(message);

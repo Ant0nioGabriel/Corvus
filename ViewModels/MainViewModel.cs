@@ -837,7 +837,24 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     {
         ServerConnectionStatus = "Conectando...";
         ChatMessages.Clear();
-        await _networkClient.ConnectAsync(ServerAddress, Username);
+        try
+        {
+            await _networkClient.ConnectAsync(ServerAddress, Username);
+        }
+        catch (SessionExpiredException)
+        {
+            // sem sessão válida (primeira vez após a atualização, ou token expirado): pede o login de novo
+            ServerConnectionStatus = "Sessão expirada. Entre novamente.";
+            AuthEmailInput = UserEmail;
+            AuthUsernameInput = Username;
+            AuthPasswordInput = "";
+            AuthStatusBrush = "#ef4444";
+            AuthStatusMessage = "Sua sessão expirou. Entre novamente com seu e-mail e senha.";
+            IsRegisterMode = false;
+            IsAuthScreenVisible = true;
+            throw;
+        }
+
         await _networkClient.LeaveVoiceCallAsync();
         await _networkClient.UpdateProfileAsync(CustomStatusText, _userAvatarBase64);
         IsConnectedToServer = true;
@@ -2490,7 +2507,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
         if (_networkClient.IsConnected)
         {
-            await _networkClient.CreateChannelAsync(name);
+            await _networkClient.CreateChannelAsync(name, isVoice: true);
         }
         else if (!CustomChannels.Any(c => c.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
         {
@@ -2547,7 +2564,11 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         }
     }
 
-    private void OnServerMetadataUpdated(IReadOnlyList<string> serverChannels, string selfId, string selfRole)
+    private void OnServerMetadataUpdated(
+        IReadOnlyList<string> textChannels,
+        IReadOnlyList<string> serverChannels,
+        string selfId,
+        string selfRole)
     {
         IsCurrentUserAdmin = selfRole.Contains("Mestre", StringComparison.OrdinalIgnoreCase);
         CurrentUserRoleText = IsCurrentUserAdmin ? "👑 Mestre (Admin)" : "🐦‍⬛ Acólito";
@@ -3733,6 +3754,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         var settings = CorvusSettingsService.Load();
         settings.IsAuthenticated = false;
         CorvusSettingsService.Save(settings);
+        _networkClient.ClearSessions();
 
         AuthEmailInput = UserEmail;
         AuthUsernameInput = Username;

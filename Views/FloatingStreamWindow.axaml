@@ -11,6 +11,7 @@
         ExtendClientAreaToDecorationsHint="True"
         ExtendClientAreaTitleBarHeightHint="-1"
         Background="#060508"
+        RenderOptions.BitmapInterpolationMode="HighQuality"
         Icon="/Assets/CorvusIcon.ico"
         WindowStartupLocation="Manual">
 
