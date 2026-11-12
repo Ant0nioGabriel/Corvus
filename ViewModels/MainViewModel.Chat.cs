@@ -265,6 +265,7 @@ public partial class MainViewModel
         GemiTextChannelForeground = channel == "gemi" ? activeFg : "#9e94a8";
         MungaTextChannelBackground = channel == "munga" ? activeBrush : InactiveChannelBrush;
         MungaTextChannelForeground = channel == "munga" ? activeFg : "#9e94a8";
+        RefreshVisibleChatMessages();
     }
 
     [RelayCommand]
@@ -292,24 +293,28 @@ public partial class MainViewModel
             return;
         }
 
+        var scopedChannel = IsDirectMessageActive ? $"dm:{ActiveDmTargetUser}" : CurrentScopedChannelKey;
+
         if (_networkClient.IsConnected)
         {
             await _networkClient.SendChatMessageAsync(
                 content: "",
                 voiceBase64: Convert.ToBase64String(pcmBytes),
                 voiceDuration: duration,
-                targetUser: ActiveDmTargetUser);
+                targetUser: ActiveDmTargetUser,
+                channel: scopedChannel);
         }
         else
         {
-            ChatMessages.Add(new ChatMessage(
+            AddAndFilterMessage(new ChatMessage(
                 Username,
                 CurrentUserRoleText,
-                _activeChannelName,
+                scopedChannel,
                 "",
                 DateTime.Now.ToString("HH:mm"),
                 VoiceNoteBytes: pcmBytes,
                 VoiceNoteDuration: duration,
+                TargetUser: ActiveDmTargetUser,
                 SenderAvatar: UserAvatarBitmap));
         }
     }
@@ -329,6 +334,8 @@ public partial class MainViewModel
             ? $"{fileBytes.Length / (1024.0 * 1024.0):0.00} MB"
             : $"{fileBytes.Length / 1024.0:0.00} KB";
 
+        var scopedChannel = IsDirectMessageActive ? $"dm:{ActiveDmTargetUser}" : CurrentScopedChannelKey;
+
         if (_networkClient.IsConnected)
         {
             await _networkClient.SendChatMessageAsync(
@@ -336,7 +343,8 @@ public partial class MainViewModel
                 imageBase64: isImage ? Convert.ToBase64String(fileBytes) : null,
                 fileName: fileName,
                 fileSizeText: sizeText,
-                targetUser: ActiveDmTargetUser);
+                targetUser: ActiveDmTargetUser,
+                channel: scopedChannel);
             ChatInputText = "";
         }
         else
@@ -348,15 +356,16 @@ public partial class MainViewModel
                 bmp = new Bitmap(ms);
             }
 
-            ChatMessages.Add(new ChatMessage(
+            AddAndFilterMessage(new ChatMessage(
                 Username,
                 CurrentUserRoleText,
-                _activeChannelName,
+                scopedChannel,
                 ChatInputText.Trim(),
                 DateTime.Now.ToString("HH:mm"),
                 AttachmentImage: bmp,
                 FileName: fileName,
                 FileSizeText: sizeText,
+                TargetUser: ActiveDmTargetUser,
                 SenderAvatar: UserAvatarBitmap));
             ChatInputText = "";
         }
@@ -373,18 +382,24 @@ public partial class MainViewModel
 
         ChatInputText = "";
 
+        var scopedChannel = IsDirectMessageActive ? $"dm:{ActiveDmTargetUser}" : CurrentScopedChannelKey;
+
         if (_networkClient.IsConnected)
         {
-            await _networkClient.SendChatMessageAsync(text, targetUser: ActiveDmTargetUser);
+            await _networkClient.SendChatMessageAsync(
+                text,
+                targetUser: ActiveDmTargetUser,
+                channel: scopedChannel);
         }
         else
         {
-            ChatMessages.Add(new ChatMessage(
+            AddAndFilterMessage(new ChatMessage(
                 Username,
                 CurrentUserRoleText,
-                _activeChannelName,
+                scopedChannel,
                 text,
                 DateTime.Now.ToString("HH:mm"),
+                TargetUser: ActiveDmTargetUser,
                 SenderAvatar: UserAvatarBitmap));
         }
     }

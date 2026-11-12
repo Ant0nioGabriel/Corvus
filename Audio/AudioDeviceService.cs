@@ -8,7 +8,7 @@ public static class AudioDeviceService
 {
     public static IReadOnlyList<AudioDeviceOption> ListDeviceOptions()
     {
-        PortAudio.Initialize();
+        PortAudioLifecycle.Acquire();
 
         try
         {
@@ -57,7 +57,7 @@ public static class AudioDeviceService
         }
         finally
         {
-            PortAudio.Terminate();
+            PortAudioLifecycle.Release();
         }
     }
 

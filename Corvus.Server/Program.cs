@@ -1022,9 +1022,28 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
                 if (sender.IsSpeaking != isSpeaking)
                 {
                     sender.IsSpeaking = isSpeaking;
-                    await BroadcastRoomStateAsync();
+                    await BroadcastSpeakingStateAsync(sender.Username, isSpeaking);
                 }
                 break;
+
+            case "join_server":
+            {
+                var srvId = root.TryGetProperty("serverId", out var sProp) ? sProp.GetString()?.Trim() : null;
+                if (!string.IsNullOrWhiteSpace(srvId))
+                {
+                    bool added;
+                    lock (sender.JoinedServers)
+                    {
+                        added = sender.JoinedServers.Add(srvId);
+                    }
+
+                    if (added)
+                    {
+                        await SendChatHistoryToClientAsync(sender, srvId);
+                    }
+                }
+                break;
+            }
 
             case "chat_message":
                 var content = root.TryGetProperty("content", out var cProp) ? cProp.GetString()?.Trim() ?? "" : "";
@@ -1041,7 +1060,7 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
                     !string.IsNullOrEmpty(fileName) ||
                     !string.IsNullOrEmpty(voiceBase64))
                 {
-                    var textChannel = string.IsNullOrWhiteSpace(targetUser) ? ResolveTextChannel(requestedTextChannel) : "";
+                    var textChannel = string.IsNullOrWhiteSpace(targetUser) ? ResolveTextChannel(requestedTextChannel) : $"dm:{targetUser.Trim()}";
                     Console.WriteLine($"[💬 {(string.IsNullOrEmpty(textChannel) ? $"DM:{targetUser}" : textChannel)}] {sender.Username}: {content} {(fileName is not null ? $"[Anexo: {fileName}]" : "")} {(voiceBase64 is not null ? $"[Áudio: {voiceDuration}]" : "")}");
                     await BroadcastChatMessageAsync(sender, textChannel, content, imageBase64, fileName, fileSizeText, voiceBase64, voiceDuration, targetUser);
                 }
@@ -1407,6 +1426,17 @@ async Task BroadcastChatMessageAsync(
         timestamp
     };
 
+    string? messageServerId = null;
+    var sepIdx = textChannel.IndexOf(":#", StringComparison.Ordinal);
+    if (sepIdx > 0)
+    {
+        messageServerId = textChannel[..sepIdx];
+        lock (sender.JoinedServers)
+        {
+            sender.JoinedServers.Add(messageServerId);
+        }
+    }
+
     var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(msgObj));
     foreach (var client in clients.Values)
     {
@@ -1415,6 +1445,20 @@ async Task BroadcastChatMessageAsync(
             client.Id != sender.Id)
         {
             continue;
+        }
+
+        if (string.IsNullOrEmpty(targetUser) && !string.IsNullOrEmpty(messageServerId))
+        {
+            bool isMember;
+            lock (client.JoinedServers)
+            {
+                isMember = client.JoinedServers.Contains(messageServerId);
+            }
+
+            if (!isMember)
+            {
+                continue;
+            }
         }
 
         if (client.Socket.State == WebSocketState.Open)
@@ -1439,15 +1483,44 @@ async Task BroadcastChatMessageAsync(
     }
 }
 
-async Task SendChatHistoryToClientAsync(ConnectedClient target)
+async Task SendChatHistoryToClientAsync(ConnectedClient target, string? onlyServerId = null)
 {
     StoredChatMessage[] snapshot;
     lock (stateLock)
     {
         snapshot = chatHistory
-            .Where(m => string.IsNullOrEmpty(m.TargetUser) ||
-                        m.Sender.Equals(target.Username, StringComparison.OrdinalIgnoreCase) ||
-                        m.TargetUser.Equals(target.Username, StringComparison.OrdinalIgnoreCase))
+            .Where(m =>
+            {
+                if (!string.IsNullOrWhiteSpace(onlyServerId))
+                {
+                    if (!string.IsNullOrEmpty(m.TargetUser))
+                    {
+                        return false;
+                    }
+
+                    var srvIdx = m.Channel.IndexOf(":#", StringComparison.Ordinal);
+                    return srvIdx > 0 &&
+                           m.Channel[..srvIdx].Equals(onlyServerId, StringComparison.OrdinalIgnoreCase);
+                }
+
+                if (!string.IsNullOrEmpty(m.TargetUser))
+                {
+                    return m.Sender.Equals(target.Username, StringComparison.OrdinalIgnoreCase) ||
+                           m.TargetUser.Equals(target.Username, StringComparison.OrdinalIgnoreCase);
+                }
+
+                var idx = m.Channel.IndexOf(":#", StringComparison.Ordinal);
+                if (idx > 0)
+                {
+                    var srvId = m.Channel[..idx];
+                    lock (target.JoinedServers)
+                    {
+                        return target.JoinedServers.Contains(srvId);
+                    }
+                }
+
+                return true;
+            })
             .TakeLast(80)
             .ToArray();
     }
@@ -1604,6 +1677,39 @@ async Task SendFriendsStateToClientAsync(ConnectedClient target)
     finally
     {
         target.SendLock.Release();
+    }
+}
+
+async Task BroadcastSpeakingStateAsync(string username, bool isSpeaking)
+{
+    var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
+    {
+        type = "speaking_state",
+        username,
+        isSpeaking
+    }));
+
+    foreach (var client in clients.Values)
+    {
+        if (client.Socket.State == WebSocketState.Open)
+        {
+            await client.SendLock.WaitAsync();
+            try
+            {
+                await client.Socket.SendAsync(
+                    new ArraySegment<byte>(bytes),
+                    WebSocketMessageType.Text,
+                    true,
+                    CancellationToken.None);
+            }
+            catch
+            {
+            }
+            finally
+            {
+                client.SendLock.Release();
+            }
+        }
     }
 }
 
@@ -1777,10 +1883,21 @@ void PersistChannels()
 
 string ResolveTextChannel(string? requested)
 {
+    var clean = (requested ?? "").Trim();
+    if (string.IsNullOrEmpty(clean))
+    {
+        return DefaultTextChannel;
+    }
+
+    if (clean.Contains(":#", StringComparison.Ordinal))
+    {
+        return clean;
+    }
+
     lock (channelsLock)
     {
-        var match = textChannels.FirstOrDefault(c => c.Equals(requested?.Trim(), StringComparison.OrdinalIgnoreCase));
-        return match ?? textChannels.FirstOrDefault() ?? DefaultTextChannel;
+        var match = textChannels.FirstOrDefault(c => c.Equals(clean, StringComparison.OrdinalIgnoreCase));
+        return match ?? clean;
     }
 }
 
@@ -1989,6 +2106,7 @@ sealed class ConnectedClient
     public bool IsWatchingStream { get; set; }
     public bool IsSpeaking { get; set; }
     public bool IsCameraOn { get; set; }
+    public HashSet<string> JoinedServers { get; } = new(StringComparer.OrdinalIgnoreCase) { "CORVUS" };
     public required WebSocket Socket { get; init; }
     public SemaphoreSlim SendLock { get; } = new(1, 1);
 }

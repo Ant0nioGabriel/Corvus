@@ -264,12 +264,13 @@ public partial class MainViewModel
             UserStatusText = "Chamando...";
         }
 
-        ChatMessages.Add(new ChatMessage(
+        AddAndFilterMessage(new ChatMessage(
             Username,
             CurrentUserRoleText,
             $"dm:{targetUser}",
             $"📞 {Username} iniciou uma chamada.",
-            DateTime.Now.ToString("HH:mm")));
+            DateTime.Now.ToString("HH:mm"),
+            TargetUser: targetUser));
 
         if (_networkClient.IsConnected)
         {
@@ -645,7 +646,7 @@ public partial class MainViewModel
     }
 
     public string CurrentServerInviteLink =>
-        $"corvus://convite/{Uri.EscapeDataString(string.IsNullOrWhiteSpace(CurrentServerName) ? "CORVUS" : CurrentServerName)}";
+        $"corvus://convite/{Uri.EscapeDataString(string.IsNullOrWhiteSpace(CurrentServerId) ? "CORVUS" : CurrentServerId)}/{Uri.EscapeDataString(string.IsNullOrWhiteSpace(CurrentServerName) ? "CORVUS" : CurrentServerName)}";
 
     [RelayCommand]
     private async Task CopyVoiceInvite()

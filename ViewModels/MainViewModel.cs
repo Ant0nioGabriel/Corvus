@@ -79,7 +79,89 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     public ObservableCollection<VoiceChannelGroup> CustomChannels { get; } = new();
     public ObservableCollection<ServerNode> Servers { get; } = new();
     public ObservableCollection<ChatMessage> ChatMessages { get; } = new();
+    private readonly List<ChatMessage> _allMessages = new();
     public ObservableCollection<FriendItem> FriendsList { get; } = new();
+
+    [ObservableProperty]
+    private string _currentServerId = "CORVUS";
+
+    private string CurrentScopedChannelKey =>
+        $"{(string.IsNullOrWhiteSpace(CurrentServerId) ? "CORVUS" : CurrentServerId.Trim())}:#{ActiveTextChannel.Trim().ToLowerInvariant()}";
+
+    private bool IsMessageForCurrentView(ChatMessage msg)
+    {
+        if (IsDirectMessageActive)
+        {
+            var peer = ActiveDmTargetUser?.Trim();
+            if (string.IsNullOrEmpty(peer))
+            {
+                return false;
+            }
+
+            var isDmMessage = !string.IsNullOrWhiteSpace(msg.TargetUser) ||
+                              msg.Channel.StartsWith("dm:", StringComparison.OrdinalIgnoreCase);
+            if (!isDmMessage)
+            {
+                return false;
+            }
+
+            var target = !string.IsNullOrWhiteSpace(msg.TargetUser)
+                ? msg.TargetUser.Trim()
+                : msg.Channel["dm:".Length..].Trim();
+
+            var fromMeToPeer = msg.Sender.Equals(Username, StringComparison.OrdinalIgnoreCase) &&
+                               target.Equals(peer, StringComparison.OrdinalIgnoreCase);
+            var fromPeerToMe = msg.Sender.Equals(peer, StringComparison.OrdinalIgnoreCase) &&
+                               target.Equals(Username, StringComparison.OrdinalIgnoreCase);
+
+            return fromMeToPeer || fromPeerToMe;
+        }
+
+        if (IsFriendsViewVisible)
+        {
+            return false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(msg.TargetUser) ||
+            msg.Channel.StartsWith("dm:", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var msgChannel = (msg.Channel ?? "").Trim();
+        var scopedKey = CurrentScopedChannelKey;
+        if (msgChannel.Contains(":#", StringComparison.Ordinal))
+        {
+            return msgChannel.Equals(scopedKey, StringComparison.OrdinalIgnoreCase);
+        }
+
+        var isPrimaryServer = string.IsNullOrWhiteSpace(CurrentServerId) ||
+                              CurrentServerId.Equals("CORVUS", StringComparison.OrdinalIgnoreCase);
+
+        return isPrimaryServer &&
+               msgChannel.TrimStart('#').Equals(ActiveTextChannel, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void AddAndFilterMessage(ChatMessage msg)
+    {
+        _allMessages.Add(msg);
+        if (IsMessageForCurrentView(msg))
+        {
+            ChatMessages.Add(msg);
+        }
+    }
+
+    private void RefreshVisibleChatMessages()
+    {
+        ChatMessages.Clear();
+        foreach (var msg in _allMessages)
+        {
+            if (IsMessageForCurrentView(msg))
+            {
+                ChatMessages.Add(msg);
+            }
+        }
+    }
 
     [ObservableProperty]
     private bool _hasJoinedPrimaryServer;
@@ -196,7 +278,11 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     partial void OnIsFriendsViewVisibleChanged(bool value) => NotifyHeaderAndSidebarStateChanged();
     partial void OnIsMembersSidebarOpenChanged(bool value) => NotifyHeaderAndSidebarStateChanged();
     partial void OnActiveTextChannelChanged(string value) => NotifyHeaderAndSidebarStateChanged();
-    partial void OnCurrentServerNameChanged(string value) => NotifyHeaderAndSidebarStateChanged();
+    partial void OnCurrentServerNameChanged(string value)
+    {
+        NotifyHeaderAndSidebarStateChanged();
+        RefreshVisibleChatMessages();
+    }
     partial void OnChatHeaderTitleChanged(string value) => NotifyHeaderAndSidebarStateChanged();
 
     [RelayCommand]
@@ -432,10 +518,24 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             }
 
             ServerConnectionStatus = "Conectando...";
+            _allMessages.Clear();
             ChatMessages.Clear();
             await _networkClient.ConnectAsync(ServerAddress, Username);
             await _networkClient.LeaveVoiceCallAsync();
             await _networkClient.UpdateProfileAsync(CustomStatusText, _userAvatarBase64);
+            foreach (var srv in Servers)
+            {
+                if (!string.IsNullOrWhiteSpace(srv.ServerId) &&
+                    !srv.ServerId.Equals("CORVUS", StringComparison.OrdinalIgnoreCase))
+                {
+                    await _networkClient.JoinServerScopeAsync(srv.ServerId);
+                }
+            }
+            if (!string.IsNullOrWhiteSpace(CurrentServerId) &&
+                !CurrentServerId.Equals("CORVUS", StringComparison.OrdinalIgnoreCase))
+            {
+                await _networkClient.JoinServerScopeAsync(CurrentServerId);
+            }
             IsConnectedToServer = true;
             IsInVoiceCall = false;
             UserStatusText = "Online";
@@ -545,6 +645,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     {
         var rawInviteOrAddress = (NewServerAddress ?? "").Trim();
         var rawName = (NewServerName ?? "").Trim();
+        string? parsedServerId = null;
 
         if (IsServerStepJoin)
         {
@@ -559,10 +660,15 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
             if (invite.StartsWith("corvus://convite/", StringComparison.OrdinalIgnoreCase))
             {
-                var slug = Uri.UnescapeDataString(invite["corvus://convite/".Length..].Trim('/'));
-                if (!string.IsNullOrWhiteSpace(slug))
+                var rawParts = invite["corvus://convite/".Length..].Trim('/').Split('/');
+                if (rawParts.Length >= 2)
                 {
-                    parsedServerName = slug;
+                    parsedServerId = Uri.UnescapeDataString(rawParts[0]);
+                    parsedServerName = Uri.UnescapeDataString(rawParts[1]);
+                }
+                else if (rawParts.Length == 1 && !string.IsNullOrWhiteSpace(rawParts[0]))
+                {
+                    parsedServerName = Uri.UnescapeDataString(rawParts[0]);
                 }
             }
             else if (invite.Contains('.') || invite.Contains(':') || invite.StartsWith("http", StringComparison.OrdinalIgnoreCase))
@@ -612,8 +718,18 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             initials = "CV";
         }
 
-        var node = new ServerNode(name, addr, initials, NewServerIconPreview);
-        Servers.Add(node);
+        var newServerId = !string.IsNullOrWhiteSpace(parsedServerId)
+            ? parsedServerId
+            : $"SRV-{Guid.NewGuid().ToString("N")[..8].ToUpperInvariant()}";
+
+        var node = Servers.FirstOrDefault(s => s.ServerId.Equals(newServerId, StringComparison.OrdinalIgnoreCase));
+        if (node is null)
+        {
+            node = new ServerNode(newServerId, name, addr, initials, NewServerIconPreview);
+            Servers.Add(node);
+        }
+
+        CurrentServerId = newServerId;
         CurrentServerName = name.ToUpperInvariant();
         SaveJoinedServerSetting(CurrentServerName);
         SetServerModalStep(0);
@@ -632,6 +748,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private async Task SelectPrimaryServer()
     {
         HasJoinedPrimaryServer = true;
+        CurrentServerId = "CORVUS";
         CurrentServerName = "CORVUS";
         SelectTextChannel(string.IsNullOrWhiteSpace(ActiveTextChannel) ? "geral" : ActiveTextChannel);
         ServerAddress = CorvusUserSettings.DefaultCloudServer;
@@ -657,6 +774,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             return;
         }
 
+        CurrentServerId = string.IsNullOrWhiteSpace(server.ServerId) ? "CORVUS" : server.ServerId;
         CurrentServerName = server.Name.ToUpperInvariant();
         SelectTextChannel(string.IsNullOrWhiteSpace(ActiveTextChannel) ? "geral" : ActiveTextChannel);
         var targetAddr = string.IsNullOrWhiteSpace(server.Address) ? CorvusUserSettings.DefaultCloudServer : server.Address;
@@ -676,6 +794,10 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 IsConnectedToServer = false;
                 ServerConnectionStatus = $"Falha ao conectar: {ex.Message}";
             }
+        }
+        else
+        {
+            await _networkClient.JoinServerScopeAsync(CurrentServerId);
         }
     }
 

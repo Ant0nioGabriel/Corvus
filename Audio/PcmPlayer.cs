@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Threading;
 using PortAudioSharp;
@@ -22,6 +23,8 @@ public sealed class PcmPlayer : IDisposable
     private int _readPos;
     private int _writePos;
     private int _count;
+    private long _totalReadSamples;
+    private readonly Dictionary<string, long> _speakerCursors = new(StringComparer.OrdinalIgnoreCase);
     private bool _primed;
     private float _lastSampleL;
     private float _lastSampleR;
@@ -64,6 +67,7 @@ public sealed class PcmPlayer : IDisposable
                 overflow = Math.Min(_count, (overflow + _channels - 1) / _channels * _channels);
                 _readPos = (_readPos + overflow) % _ring.Length;
                 _count -= overflow;
+                _totalReadSamples += overflow;
             }
 
             for (var i = 0; i < samples; i++)
@@ -78,12 +82,98 @@ public sealed class PcmPlayer : IDisposable
     }
 
     /// <summary>
-    /// Soma (mixa) o pacote de áudio sobre o que já está no buffer ou escreve se estiver vazio.
-    /// Evita picotes quando 2 ou mais amigos falam ao mesmo tempo.
+    /// Soma (mixa) o pacote de áudio do participante sobre o que já está no buffer
+    /// usando cursor próprio por remetente, evitando picotes quando vários amigos falam juntos.
     /// </summary>
-    public void WriteOrMix(byte[] data, int offset, int count, float volume = 1f)
+    public void WriteOrMix(string? senderUsername, byte[] data, int offset, int count, float volume = 1f)
     {
-        Write(data, offset, count, volume);
+        if (volume <= 0.001f)
+        {
+            return;
+        }
+
+        var samples = count / 2;
+        samples -= samples % _channels;
+        if (samples <= 0 || samples > _ring.Length)
+        {
+            return;
+        }
+
+        if (!EnsureStarted())
+        {
+            return;
+        }
+
+        var key = string.IsNullOrWhiteSpace(senderUsername) ? "__default__" : senderUsername;
+
+        lock (_ringLock)
+        {
+            if (!_speakerCursors.TryGetValue(key, out var cursor) || cursor < _totalReadSamples)
+            {
+                cursor = _totalReadSamples;
+            }
+
+            var maxEnd = _totalReadSamples + _ring.Length;
+            if (cursor + samples > maxEnd)
+            {
+                cursor = Math.Max(_totalReadSamples, maxEnd - samples);
+            }
+
+            var startOffset = (int)(cursor - _totalReadSamples);
+            var endOffset = startOffset + samples;
+            if (endOffset > _count)
+            {
+                for (var k = _count; k < endOffset; k++)
+                {
+                    _ring[(_readPos + k) % _ring.Length] = 0f;
+                }
+
+                _count = endOffset;
+                _writePos = (_readPos + _count) % _ring.Length;
+            }
+
+            for (var i = 0; i < samples; i++)
+            {
+                var idx = (_readPos + startOffset + i) % _ring.Length;
+                var pcm = (short)(data[offset + i * 2] | (data[offset + i * 2 + 1] << 8));
+                var sample = (pcm / 32768f) * volume;
+                _ring[idx] = SoftLimit(_ring[idx] + sample);
+            }
+
+            _speakerCursors[key] = cursor + samples;
+
+            if (_speakerCursors.Count > 32)
+            {
+                List<string>? stale = null;
+                foreach (var kvp in _speakerCursors)
+                {
+                    if (kvp.Value < _totalReadSamples)
+                    {
+                        stale ??= new List<string>();
+                        stale.Add(kvp.Key);
+                    }
+                }
+
+                if (stale is not null)
+                {
+                    foreach (var s in stale)
+                    {
+                        _speakerCursors.Remove(s);
+                    }
+                }
+            }
+        }
+    }
+
+    private static float SoftLimit(float x)
+    {
+        var abs = MathF.Abs(x);
+        if (abs <= 0.9f)
+        {
+            return x;
+        }
+
+        return MathF.Sign(x) * (0.9f + 0.1f * MathF.Tanh((abs - 0.9f) / 0.1f));
     }
 
     public void Stop()
@@ -110,7 +200,7 @@ public sealed class PcmPlayer : IDisposable
 
                 if (_portAudioInitialized)
                 {
-                    try { PortAudio.Terminate(); } catch { }
+                    PortAudioLifecycle.Release();
                     _portAudioInitialized = false;
                 }
             }
@@ -121,6 +211,8 @@ public sealed class PcmPlayer : IDisposable
             _readPos = 0;
             _writePos = 0;
             _count = 0;
+            _totalReadSamples = 0;
+            _speakerCursors.Clear();
             _primed = false;
             _lastSampleL = 0f;
             _lastSampleR = 0f;
@@ -151,7 +243,7 @@ public sealed class PcmPlayer : IDisposable
 
             try
             {
-                PortAudio.Initialize();
+                PortAudioLifecycle.Acquire();
                 _portAudioInitialized = true;
 
                 var device = PortAudio.DefaultOutputDevice;
@@ -191,7 +283,7 @@ public sealed class PcmPlayer : IDisposable
                 _callback = null;
                 if (_portAudioInitialized)
                 {
-                    try { PortAudio.Terminate(); } catch { }
+                    PortAudioLifecycle.Release();
                     _portAudioInitialized = false;
                 }
 
@@ -235,6 +327,7 @@ public sealed class PcmPlayer : IDisposable
                 }
 
                 _count -= copied;
+                _totalReadSamples += copied;
                 if (copied >= _channels)
                 {
                     _lastSampleL = scratch[copied - _channels];

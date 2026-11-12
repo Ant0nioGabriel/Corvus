@@ -444,6 +444,21 @@ public sealed class CorvusNetworkClient : IDisposable
         await SendTextAsync(payload);
     }
 
+    public async Task JoinServerScopeAsync(string serverId)
+    {
+        if (string.IsNullOrWhiteSpace(serverId) || !IsConnected)
+        {
+            return;
+        }
+
+        var payload = JsonSerializer.Serialize(new
+        {
+            type = "join_server",
+            serverId = serverId.Trim()
+        });
+        await SendTextAsync(payload);
+    }
+
     public async Task CreateChannelAsync(string channelName, bool isVoice = true)
     {
         var payload = JsonSerializer.Serialize(new
@@ -758,6 +773,9 @@ public sealed class CorvusNetworkClient : IDisposable
         }
     }
 
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(int Length, int Hash), Bitmap> AvatarCache = new();
+    private List<RoomMember> _lastRoomMembers = new();
+
     private static Bitmap? TryDecodeAvatar(JsonElement parent, string propertyName)
     {
         try
@@ -768,9 +786,13 @@ public sealed class CorvusNetworkClient : IDisposable
                 var b64 = prop.GetString();
                 if (!string.IsNullOrWhiteSpace(b64))
                 {
-                    var bytes = Convert.FromBase64String(b64);
-                    using var ms = new MemoryStream(bytes);
-                    return new Bitmap(ms);
+                    var key = (b64.Length, string.GetHashCode(b64));
+                    return AvatarCache.GetOrAdd(key, _ =>
+                    {
+                        var bytes = Convert.FromBase64String(b64);
+                        using var ms = new MemoryStream(bytes);
+                        return new Bitmap(ms);
+                    });
                 }
             }
         }
@@ -877,6 +899,36 @@ public sealed class CorvusNetworkClient : IDisposable
                 return;
             }
 
+            if (type == "speaking_state")
+            {
+                var spkUser = root.TryGetProperty("username", out var uProp) ? uProp.GetString() : null;
+                var spkFlag = root.TryGetProperty("isSpeaking", out var sProp) && sProp.GetBoolean();
+                if (!string.IsNullOrWhiteSpace(spkUser) && _lastRoomMembers.Count > 0)
+                {
+                    var updated = new List<RoomMember>(_lastRoomMembers.Count);
+                    var changed = false;
+                    foreach (var m in _lastRoomMembers)
+                    {
+                        if (m.Username.Equals(spkUser, StringComparison.OrdinalIgnoreCase))
+                        {
+                            updated.Add(m with { IsSpeaking = spkFlag });
+                            changed = true;
+                        }
+                        else
+                        {
+                            updated.Add(m);
+                        }
+                    }
+
+                    if (changed)
+                    {
+                        _lastRoomMembers = updated;
+                        Dispatcher.UIThread.Post(() => RoomStateUpdated?.Invoke(updated));
+                    }
+                }
+                return;
+            }
+
             if (type != "room_state")
             {
                 return;
@@ -914,6 +966,8 @@ public sealed class CorvusNetworkClient : IDisposable
                     customStatus,
                     avatarBmp));
             }
+
+            _lastRoomMembers = list;
 
             Dispatcher.UIThread.Post(() =>
             {

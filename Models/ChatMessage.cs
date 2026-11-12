@@ -28,6 +28,39 @@ public sealed record ChatMessage(
         !string.IsNullOrWhiteSpace(Content) &&
         Content.Contains("corvus://convite/", System.StringComparison.OrdinalIgnoreCase);
 
+    public string InvitedServerId
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(Content))
+            {
+                return "CORVUS";
+            }
+
+            var idx = Content.IndexOf("corvus://convite/", System.StringComparison.OrdinalIgnoreCase);
+            if (idx < 0)
+            {
+                return "CORVUS";
+            }
+
+            var raw = Content[(idx + "corvus://convite/".Length)..].Trim();
+            var endIdx = raw.IndexOfAny(new[] { ' ', '\r', '\n', '\t' });
+            if (endIdx >= 0)
+            {
+                raw = raw[..endIdx];
+            }
+
+            var parts = raw.Trim('/').Split('/');
+            if (parts.Length >= 2 && !string.IsNullOrWhiteSpace(parts[0]))
+            {
+                var id = System.Uri.UnescapeDataString(parts[0]);
+                return string.IsNullOrWhiteSpace(id) ? "CORVUS" : id;
+            }
+
+            return "CORVUS";
+        }
+    }
+
     public string InvitedServerName
     {
         get
@@ -50,7 +83,9 @@ public sealed record ChatMessage(
                 raw = raw[..endIdx];
             }
 
-            var decoded = System.Uri.UnescapeDataString(raw.Trim('/'));
+            var parts = raw.Trim('/').Split('/');
+            var namePart = parts.Length >= 2 ? parts[1] : (parts.Length == 1 ? parts[0] : "");
+            var decoded = System.Uri.UnescapeDataString(namePart);
             return string.IsNullOrWhiteSpace(decoded) ? "CORVUS" : decoded;
         }
     }

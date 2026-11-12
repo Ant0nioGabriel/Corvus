@@ -172,11 +172,14 @@ public partial class MainViewModel
 
         if (_networkClient.IsConnected)
         {
-            await _networkClient.SendChatMessageAsync(messageText, targetUser: targetUsername);
+            await _networkClient.SendChatMessageAsync(
+                messageText,
+                targetUser: targetUsername,
+                channel: $"dm:{targetUsername}");
         }
         else
         {
-            ChatMessages.Add(new ChatMessage(
+            AddAndFilterMessage(new ChatMessage(
                 Username,
                 CurrentUserRoleText,
                 $"dm:{targetUsername}",
@@ -192,16 +195,47 @@ public partial class MainViewModel
     [RelayCommand]
     private async Task AcceptServerInviteFromMessage(ChatMessage? message)
     {
+        var serverId = message?.InvitedServerId;
+        if (string.IsNullOrWhiteSpace(serverId))
+        {
+            serverId = "CORVUS";
+        }
+
         var serverName = message?.InvitedServerName;
         if (string.IsNullOrWhiteSpace(serverName))
         {
             serverName = "CORVUS";
         }
 
-        HasJoinedPrimaryServer = true;
-        CurrentServerName = serverName.ToUpperInvariant();
-        SaveJoinedServerSetting(CurrentServerName);
-        await SelectPrimaryServer();
+        if (serverId.Equals("CORVUS", StringComparison.OrdinalIgnoreCase))
+        {
+            HasJoinedPrimaryServer = true;
+            CurrentServerId = "CORVUS";
+            CurrentServerName = "CORVUS";
+            SaveJoinedServerSetting(CurrentServerName);
+            await SelectPrimaryServer();
+            return;
+        }
+
+        var existing = Servers.FirstOrDefault(s =>
+            s.ServerId.Equals(serverId, StringComparison.OrdinalIgnoreCase));
+        if (existing is null)
+        {
+            var initials = string.Concat(
+                serverName.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                    .Take(2)
+                    .Select(w => char.ToUpperInvariant(w[0])));
+            if (string.IsNullOrEmpty(initials))
+            {
+                initials = "CV";
+            }
+
+            existing = new ServerNode(serverId, serverName, Corvus.Services.CorvusUserSettings.DefaultCloudServer, initials);
+            Servers.Add(existing);
+        }
+
+        SaveJoinedServerSetting(serverName.ToUpperInvariant());
+        await SelectServer(existing);
     }
 
     [RelayCommand]
@@ -253,5 +287,6 @@ public partial class MainViewModel
         GemiTextChannelForeground = "#9e94a8";
         MungaTextChannelBackground = InactiveChannelBrush;
         MungaTextChannelForeground = "#9e94a8";
+        RefreshVisibleChatMessages();
     }
 }

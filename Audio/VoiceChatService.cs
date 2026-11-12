@@ -116,7 +116,7 @@ public sealed class VoiceChatService : IDisposable
 
         try
         {
-            PortAudio.Initialize();
+            PortAudioLifecycle.Acquire();
             _portAudioInitialized = true;
 
             var deviceIndex = inputDeviceIndex ?? PortAudio.DefaultInputDevice;
@@ -268,28 +268,12 @@ public sealed class VoiceChatService : IDisposable
         }
 
         var volume = senderUsername is not null ? GetParticipantVolume(senderUsername) : 1.0f;
-        if (MathF.Abs(volume - 1.0f) < 0.01f)
-        {
-            _player.Write(packet, offset, count);
-            return;
-        }
-
         if (volume <= 0.001f)
         {
             return;
         }
 
-        var scaled = new byte[count];
-        for (var i = 0; i + 1 < count; i += 2)
-        {
-            var sample = (short)(packet[offset + i] | (packet[offset + i + 1] << 8));
-            var normalized = SoftLimit((sample / 32768f) * volume);
-            var outSample = (short)Math.Clamp(normalized * 32767f, short.MinValue, short.MaxValue);
-            scaled[i] = (byte)(outSample & 0xFF);
-            scaled[i + 1] = (byte)((outSample >> 8) & 0xFF);
-        }
-
-        _player.Write(scaled, 0, count);
+        _player.WriteOrMix(senderUsername, packet, offset, count, volume);
     }
 
     public void StopCapture()
@@ -314,7 +298,7 @@ public sealed class VoiceChatService : IDisposable
 
             if (_portAudioInitialized)
             {
-                try { PortAudio.Terminate(); } catch { }
+                PortAudioLifecycle.Release();
                 _portAudioInitialized = false;
             }
         }

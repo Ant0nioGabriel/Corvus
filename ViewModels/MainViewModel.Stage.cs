@@ -453,7 +453,7 @@ public partial class MainViewModel
 
     private void HandleIncomingChatMessage(ChatMessage message)
     {
-        ChatMessages.Add(message);
+        AddAndFilterMessage(message);
 
         if (!IsVoiceChannelStageVisible || !ShowNewMessagePreview ||
             message.Sender.Equals(Username, StringComparison.OrdinalIgnoreCase))

@@ -32,7 +32,7 @@ public sealed class AudioMonitorService : IDisposable
 
     public void Start(int? inputDeviceIndex = null, int? outputDeviceIndex = null)
     {
-        PortAudio.Initialize();
+        PortAudioLifecycle.Acquire();
         _initialized = true;
 
         try
@@ -167,7 +167,7 @@ public sealed class AudioMonitorService : IDisposable
             _stream = null;
             _denoiser?.Dispose();
             _denoiser = null;
-            PortAudio.Terminate();
+            PortAudioLifecycle.Release();
             _initialized = false;
             throw;
         }
@@ -199,7 +199,7 @@ public sealed class AudioMonitorService : IDisposable
 
             if (_initialized)
             {
-                PortAudio.Terminate();
+                PortAudioLifecycle.Release();
                 _initialized = false;
             }
             LevelMeasured?.Invoke(0f);

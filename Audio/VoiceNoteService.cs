@@ -42,7 +42,7 @@ public sealed class VoiceNoteService : IDisposable
 
         try
         {
-            PortAudio.Initialize();
+            PortAudioLifecycle.Acquire();
             _portAudioInitialized = true;
 
             var deviceIndex = inputDeviceIndex ?? PortAudio.DefaultInputDevice;
@@ -168,7 +168,7 @@ public sealed class VoiceNoteService : IDisposable
 
             if (_portAudioInitialized)
             {
-                try { PortAudio.Terminate(); } catch { }
+                PortAudioLifecycle.Release();
                 _portAudioInitialized = false;
             }
         }
@@ -187,7 +187,7 @@ public sealed class VoiceNoteService : IDisposable
             PaStream? playStream = null;
             try
             {
-                PortAudio.Initialize();
+                PortAudioLifecycle.Acquire();
                 initialized = true;
 
                 var deviceIndex = PortAudio.DefaultOutputDevice;
@@ -275,7 +275,7 @@ public sealed class VoiceNoteService : IDisposable
                 playStream?.Dispose();
                 if (initialized)
                 {
-                    try { PortAudio.Terminate(); } catch { }
+                    PortAudioLifecycle.Release();
                 }
             }
         });
