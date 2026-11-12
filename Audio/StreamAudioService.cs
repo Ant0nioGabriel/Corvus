@@ -24,8 +24,8 @@ public sealed class StreamAudioService : IDisposable
     private Task? _captureTask;
     private bool _muteOutgoingStreamAudio;
 
-    // Player WaveOut para quem assiste à transmissão
-    private readonly PcmPlayer _viewerPlayer = new(SampleRate, Channels, prebufferMs: 100, maxBufferMs: 500);
+    // Player WaveOut para quem assiste à transmissão (Jitter buffer mais folgado para absorver frames de vídeo)
+    private readonly PcmPlayer _viewerPlayer = new(SampleRate, Channels, prebufferMs: 180, maxBufferMs: 900);
     private float _viewerVolume = 1.0f;
     private bool _viewerMuted;
 
@@ -140,10 +140,12 @@ public sealed class StreamAudioService : IDisposable
             }
 
             var bytesPerFrame = Channels * (BitsPerSample / 8); // 4 bytes por frame
+            const int targetChunkBytes = 7680; // ~40ms de áudio 48kHz estéreo 16-bit
+            using var batchStream = new System.IO.MemoryStream(targetChunkBytes * 2);
 
             while (!token.IsCancellationRequested)
             {
-                Thread.Sleep(15);
+                Thread.Sleep(12);
 
                 while (!token.IsCancellationRequested &&
                        captureClient.GetNextPacketSize(out var packetFrames) == 0 &&
@@ -162,14 +164,31 @@ public sealed class StreamAudioService : IDisposable
                     try
                     {
                         var byteCount = (int)framesToRead * bytesPerFrame;
-                        if (byteCount > 0 &&
-                            !MuteOutgoingStreamAudio &&
-                            (bufferFlags & AudclntBufferFlagsSilent) == 0)
+                        if (byteCount > 0 && !MuteOutgoingStreamAudio)
                         {
-                            var packet = new byte[byteCount + 1];
-                            packet[0] = 2; // Byte 0 = 2 (Áudio da transmissão)
-                            Marshal.Copy(dataPtr, packet, 1, byteCount);
-                            AudioPacketCaptured?.Invoke(packet);
+                            if ((bufferFlags & AudclntBufferFlagsSilent) != 0)
+                            {
+                                // Se o Windows sinalizar silêncio, escreve zeros contínuos para manter fluxo e não secar o buffer
+                                var silentBytes = new byte[byteCount];
+                                batchStream.Write(silentBytes, 0, byteCount);
+                            }
+                            else
+                            {
+                                var temp = new byte[byteCount];
+                                Marshal.Copy(dataPtr, temp, 0, byteCount);
+                                batchStream.Write(temp, 0, byteCount);
+                            }
+
+                            if (batchStream.Length >= targetChunkBytes)
+                            {
+                                var rawAudio = batchStream.ToArray();
+                                batchStream.SetLength(0);
+
+                                var packet = new byte[rawAudio.Length + 1];
+                                packet[0] = 2; // Byte 0 = 2 (Áudio da transmissão)
+                                Buffer.BlockCopy(rawAudio, 0, packet, 1, rawAudio.Length);
+                                AudioPacketCaptured?.Invoke(packet);
+                            }
                         }
                     }
                     finally

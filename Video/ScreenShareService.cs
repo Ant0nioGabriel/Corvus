@@ -195,7 +195,9 @@ public sealed class ScreenShareService : IDisposable
             var jpegEncoder = ImageCodecInfo.GetImageEncoders()
                 .FirstOrDefault(c => c.FormatID == ImageFormat.Jpeg.Guid);
             using var jpegParams = new EncoderParameters(1);
-            jpegParams.Param[0] = new EncoderParameter(Encoder.Quality, 62L);
+            // Em 1080p/1440p usa qualidade 48L para manter pacotes leves (~35KB) e não atrasar o áudio no WebSocket
+            var quality = captureWidth >= 1920 ? 48L : 58L;
+            jpegParams.Param[0] = new EncoderParameter(Encoder.Quality, quality);
 
             var outputBitmaps = new[]
             {

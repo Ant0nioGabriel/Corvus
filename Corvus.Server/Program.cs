@@ -1182,11 +1182,11 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
     }
 }
 
-async Task ForwardMediaToChannelAsync(ConnectedClient sender, byte[] payload)
+Task ForwardMediaToChannelAsync(ConnectedClient sender, byte[] payload)
 {
     if (string.IsNullOrEmpty(sender.Channel))
     {
-        return;
+        return Task.CompletedTask;
     }
 
     var packetType = payload[0];
@@ -1206,8 +1206,6 @@ async Task ForwardMediaToChannelAsync(ConnectedClient sender, byte[] payload)
         Buffer.BlockCopy(payload, 1, outgoingPayload, 2 + nameLen, payload.Length - 1);
     }
 
-    var tasks = new List<Task>();
-
     foreach (var other in clients.Values)
     {
         if (other.Id == sender.Id ||
@@ -1224,18 +1222,19 @@ async Task ForwardMediaToChannelAsync(ConnectedClient sender, byte[] payload)
             continue;
         }
 
+        // Se for quadro de vídeo (1 ou 4) e o socket do destinatário já estiver ocupado enviando algo (ex: voz),
+        // descarta o quadro de vídeo imediatamente para dar prioridade total ao áudio!
         if ((packetType is 1 or 4) && other.SendLock.CurrentCount == 0)
         {
             continue;
         }
 
-        tasks.Add(SendBinarySafeAsync(other, outgoingPayload));
+        // Dispara o envio de forma independente por cliente para que a oscilação de rede
+        // de um participante nunca atrase a entrega de voz para os demais da sala!
+        _ = SendBinarySafeAsync(other, outgoingPayload);
     }
 
-    if (tasks.Count > 0)
-    {
-        await Task.WhenAll(tasks);
-    }
+    return Task.CompletedTask;
 }
 
 async Task SendDirectCallSignalAsync(

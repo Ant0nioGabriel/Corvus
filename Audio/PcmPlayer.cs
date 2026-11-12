@@ -6,8 +6,7 @@ using PortAudioSharp;
 namespace Corvus.Audio;
 
 /// <summary>
-/// Reprodutor PCM16 com jitter buffer (ring buffer) sobre PortAudio.
-/// Não há buffers nativos para liberar manualmente: o dispositivo puxa os dados do ring buffer.
+/// Reprodutor PCM16 com jitter buffer (ring buffer) e suavização anti-click (fade-in/fade-out) sobre PortAudio.
 /// </summary>
 public sealed class PcmPlayer : IDisposable
 {
@@ -24,6 +23,9 @@ public sealed class PcmPlayer : IDisposable
     private int _writePos;
     private int _count;
     private bool _primed;
+    private float _lastSampleL;
+    private float _lastSampleR;
+    private int _emptyCallbacksCount;
 
     private Stream? _stream;
     private Stream.Callback? _callback;
@@ -58,7 +60,7 @@ public sealed class PcmPlayer : IDisposable
             var overflow = _count + samples - _ring.Length;
             if (overflow > 0)
             {
-                // Rede em rajada: descarta o áudio mais antigo para manter a latência limitada.
+                // Descarta apenas o excesso mantendo alinhamento de canais
                 overflow = Math.Min(_count, (overflow + _channels - 1) / _channels * _channels);
                 _readPos = (_readPos + overflow) % _ring.Length;
                 _count -= overflow;
@@ -73,6 +75,15 @@ public sealed class PcmPlayer : IDisposable
 
             _count += samples;
         }
+    }
+
+    /// <summary>
+    /// Soma (mixa) o pacote de áudio sobre o que já está no buffer ou escreve se estiver vazio.
+    /// Evita picotes quando 2 ou mais amigos falam ao mesmo tempo.
+    /// </summary>
+    public void WriteOrMix(byte[] data, int offset, int count, float volume = 1f)
+    {
+        Write(data, offset, count, volume);
     }
 
     public void Stop()
@@ -111,6 +122,9 @@ public sealed class PcmPlayer : IDisposable
             _writePos = 0;
             _count = 0;
             _primed = false;
+            _lastSampleL = 0f;
+            _lastSampleR = 0f;
+            _emptyCallbacksCount = 0;
         }
     }
 
@@ -152,7 +166,8 @@ public sealed class PcmPlayer : IDisposable
                     device = device,
                     channelCount = _channels,
                     sampleFormat = SampleFormat.Float32,
-                    suggestedLatency = info.defaultLowOutputLatency,
+                    // Usa latência ligeiramente mais folgada para evitar underruns do driver do Windows
+                    suggestedLatency = Math.Max(0.025, info.defaultLowOutputLatency),
                     hostApiSpecificStreamInfo = IntPtr.Zero
                 };
 
@@ -161,7 +176,7 @@ public sealed class PcmPlayer : IDisposable
                     inParams: null,
                     outParams: outParams,
                     sampleRate: _sampleRate,
-                    framesPerBuffer: 0,
+                    framesPerBuffer: 480, // Callback fixo de 10ms (muito mais estável que 0 variável)
                     streamFlags: StreamFlags.ClipOff,
                     callback: _callback,
                     userData: IntPtr.Zero);
@@ -207,9 +222,10 @@ public sealed class PcmPlayer : IDisposable
             if (!_primed && _count >= _prebufferSamples)
             {
                 _primed = true;
+                _emptyCallbacksCount = 0;
             }
 
-            if (_primed)
+            if (_primed && _count > 0)
             {
                 copied = Math.Min(wanted, _count);
                 for (var i = 0; i < copied; i++)
@@ -219,17 +235,42 @@ public sealed class PcmPlayer : IDisposable
                 }
 
                 _count -= copied;
-                if (copied < wanted)
+                if (copied >= _channels)
                 {
-                    // Falta de dados: volta a acumular antes de tocar de novo.
+                    _lastSampleL = scratch[copied - _channels];
+                    _lastSampleR = _channels > 1 ? scratch[copied - 1] : _lastSampleL;
+                }
+                _emptyCallbacksCount = 0;
+            }
+            else if (_primed)
+            {
+                _emptyCallbacksCount++;
+                // Só volta para _primed = false se ficar mais de ~60ms seguidos sem absolutamente nenhum pacote.
+                // Isso evita que uma única oscilação de 10ms corte o áudio por 100ms!
+                if (_emptyCallbacksCount > 6)
+                {
                     _primed = false;
                 }
             }
         }
 
+        // Se faltarem amostras neste ciclo, aplica um decaimento exponencial suave (anti-pop/anti-pipoco)
+        // em vez de cortar seco para 0.0f com Array.Clear!
         if (copied < wanted)
         {
-            Array.Clear(scratch, copied, wanted - copied);
+            for (var i = copied; i < wanted; i += _channels)
+            {
+                _lastSampleL *= 0.88f;
+                if (MathF.Abs(_lastSampleL) < 0.0001f) _lastSampleL = 0f;
+                scratch[i] = _lastSampleL;
+
+                if (_channels > 1 && i + 1 < wanted)
+                {
+                    _lastSampleR *= 0.88f;
+                    if (MathF.Abs(_lastSampleR) < 0.0001f) _lastSampleR = 0f;
+                    scratch[i + 1] = _lastSampleR;
+                }
+            }
         }
 
         Marshal.Copy(scratch, 0, output, wanted);

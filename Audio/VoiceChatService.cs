@@ -2,7 +2,6 @@ using System;
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using System.Threading;
-using System.Threading.Tasks;
 using PortAudioSharp;
 using RNNoise.NET;
 
@@ -11,15 +10,18 @@ namespace Corvus.Audio;
 public sealed class VoiceChatService : IDisposable
 {
     private const int SampleRate = 48000;
-    private const uint FramesPerBuffer = 480; // 10ms para o RNNoise
-    private const float VoiceActivityThreshold = 0.025f;
-    private const long SpeakingHoldMs = 280;
+    private const uint FramesPerBuffer = 480; // 10ms exigidos pelo RNNoise
+    private const int FramesPerNetworkPacket = 3; // Agrupa 3x 10ms = 30ms por pacote (~33 pacotes/s em vez de 100/s)
+    private const int SamplesPerNetworkPacket = (int)FramesPerBuffer * FramesPerNetworkPacket; // 1440 amostras
+    private const float VoiceActivityThreshold = 0.018f;
+    private const long SpeakingHoldMs = 380;
 
     private Stream? _inputStream;
     private Denoiser? _denoiser;
     private bool _portAudioInitialized;
 
-    private readonly PcmPlayer _player = new(SampleRate, 1, prebufferMs: 40, maxBufferMs: 200);
+    // Prebuffer de 90ms absorve variações de ping da nuvem sem cortar a fala
+    private readonly PcmPlayer _player = new(SampleRate, 1, prebufferMs: 90, maxBufferMs: 500);
     private readonly ConcurrentDictionary<string, float> _participantVolumes = new(StringComparer.OrdinalIgnoreCase);
 
     public void SetParticipantVolume(string username, float volume)
@@ -39,6 +41,10 @@ public sealed class VoiceChatService : IDisposable
     private float _gain = 1.0f;
     private bool _isCurrentlySpeaking;
     private long _lastVoiceActivityTicks;
+
+    // Buffer de acumulação de 30ms para envio estável na rede
+    private readonly float[] _accumulatedSamples = new float[SamplesPerNetworkPacket];
+    private int _accumulatedFramesCount;
 
     public event Action<byte[]>? VoicePacketCaptured;
     public event Action<bool>? SpeakingStateChanged;
@@ -96,6 +102,7 @@ public sealed class VoiceChatService : IDisposable
 
     private void ClearSpeakingState()
     {
+        _accumulatedFramesCount = 0;
         if (_isCurrentlySpeaking)
         {
             _isCurrentlySpeaking = false;
@@ -125,13 +132,14 @@ public sealed class VoiceChatService : IDisposable
             }
 
             _denoiser = new Denoiser();
+            _accumulatedFramesCount = 0;
 
             var inputParams = new StreamParameters
             {
                 device = deviceIndex,
                 channelCount = 1,
                 sampleFormat = SampleFormat.Float32,
-                suggestedLatency = inputInfo.defaultLowInputLatency,
+                suggestedLatency = Math.Max(0.020, inputInfo.defaultLowInputLatency),
                 hostApiSpecificStreamInfo = IntPtr.Zero
             };
 
@@ -167,7 +175,9 @@ public sealed class VoiceChatService : IDisposable
 
                 for (var i = 0; i < (int)frameCount; i++)
                 {
-                    var abs = Math.Abs(inputSamples[i] * currentGain);
+                    var s = SoftLimit(inputSamples[i] * currentGain);
+                    inputSamples[i] = s;
+                    var abs = MathF.Abs(s);
                     if (abs > peak)
                     {
                         peak = abs;
@@ -175,6 +185,8 @@ public sealed class VoiceChatService : IDisposable
                 }
 
                 var now = Environment.TickCount64;
+                var justStoppedSpeaking = false;
+
                 if (peak >= VoiceActivityThreshold)
                 {
                     _lastVoiceActivityTicks = now;
@@ -187,26 +199,47 @@ public sealed class VoiceChatService : IDisposable
                 else if (_isCurrentlySpeaking && now - _lastVoiceActivityTicks > SpeakingHoldMs)
                 {
                     _isCurrentlySpeaking = false;
+                    justStoppedSpeaking = true;
                     SpeakingStateChanged?.Invoke(false);
                 }
 
-                if (!_isCurrentlySpeaking)
+                if (!_isCurrentlySpeaking && !justStoppedSpeaking)
                 {
+                    _accumulatedFramesCount = 0;
                     return StreamCallbackResult.Continue;
                 }
 
-                var packet = new byte[1 + (int)frameCount * 2];
-                packet[0] = 3; // Byte 0 = 3 (Voz do Microfone com RNNoise)
+                // Copia os 10ms processados para o acumulador de 30ms
+                var dstOffset = _accumulatedFramesCount * (int)FramesPerBuffer;
+                Array.Copy(inputSamples, 0, _accumulatedSamples, dstOffset, (int)frameCount);
+                _accumulatedFramesCount++;
 
-                for (var i = 0; i < (int)frameCount; i++)
+                if (_accumulatedFramesCount >= FramesPerNetworkPacket || justStoppedSpeaking)
                 {
-                    var sample = SoftLimit(inputSamples[i] * currentGain);
-                    var pcm16 = (short)(sample * 32767f);
-                    packet[1 + i * 2] = (byte)(pcm16 & 0xFF);
-                    packet[2 + i * 2] = (byte)((pcm16 >> 8) & 0xFF);
+                    var totalSamples = _accumulatedFramesCount * (int)FramesPerBuffer;
+                    _accumulatedFramesCount = 0;
+
+                    var packet = new byte[1 + totalSamples * 2];
+                    packet[0] = 3; // Byte 0 = 3 (Voz do Microfone)
+
+                    for (var i = 0; i < totalSamples; i++)
+                    {
+                        var sample = _accumulatedSamples[i];
+                        // Se for o último pacote antes do silêncio, aplica fade-out suave nos últimos 5ms
+                        if (justStoppedSpeaking && i > totalSamples - 240)
+                        {
+                            var fade = (float)(totalSamples - i) / 240f;
+                            sample *= Math.Clamp(fade, 0f, 1f);
+                        }
+
+                        var pcm16 = (short)(sample * 32767f);
+                        packet[1 + i * 2] = (byte)(pcm16 & 0xFF);
+                        packet[2 + i * 2] = (byte)((pcm16 >> 8) & 0xFF);
+                    }
+
+                    VoicePacketCaptured?.Invoke(packet);
                 }
 
-                VoicePacketCaptured?.Invoke(packet);
                 return StreamCallbackResult.Continue;
             };
 
