@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -19,6 +20,18 @@ public sealed class VoiceChatService : IDisposable
     private bool _portAudioInitialized;
 
     private readonly PcmPlayer _player = new(SampleRate, 1, prebufferMs: 40, maxBufferMs: 200);
+    private readonly ConcurrentDictionary<string, float> _participantVolumes = new(StringComparer.OrdinalIgnoreCase);
+
+    public void SetParticipantVolume(string username, float volume)
+    {
+        if (!string.IsNullOrWhiteSpace(username))
+        {
+            _participantVolumes[username] = Math.Clamp(volume, 0f, 2f);
+        }
+    }
+
+    public float GetParticipantVolume(string username) =>
+        !string.IsNullOrWhiteSpace(username) && _participantVolumes.TryGetValue(username, out var v) ? v : 1.0f;
 
     private bool _isMuted = true;
     private bool _isDeafened;
@@ -214,14 +227,36 @@ public sealed class VoiceChatService : IDisposable
         }
     }
 
-    public void PlayIncomingVoicePacket(byte[] packet, int offset, int count)
+    public void PlayIncomingVoicePacket(byte[] packet, int offset, int count, string? senderUsername = null)
     {
         if (IsDeafened || count <= 0)
         {
             return;
         }
 
-        _player.Write(packet, offset, count);
+        var volume = senderUsername is not null ? GetParticipantVolume(senderUsername) : 1.0f;
+        if (MathF.Abs(volume - 1.0f) < 0.01f)
+        {
+            _player.Write(packet, offset, count);
+            return;
+        }
+
+        if (volume <= 0.001f)
+        {
+            return;
+        }
+
+        var scaled = new byte[count];
+        for (var i = 0; i + 1 < count; i += 2)
+        {
+            var sample = (short)(packet[offset + i] | (packet[offset + i + 1] << 8));
+            var normalized = SoftLimit((sample / 32768f) * volume);
+            var outSample = (short)Math.Clamp(normalized * 32767f, short.MinValue, short.MaxValue);
+            scaled[i] = (byte)(outSample & 0xFF);
+            scaled[i + 1] = (byte)((outSample >> 8) & 0xFF);
+        }
+
+        _player.Write(scaled, 0, count);
     }
 
     public void StopCapture()

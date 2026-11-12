@@ -9,3 +9,7 @@ services:
     envVars:
       - key: DATABASE_URL
         sync: false
+      - key: CORVUS_AUTH_SECRET
+        generateValue: true
+      - key: CORVUS_ADMIN_EMAIL
+        sync: false

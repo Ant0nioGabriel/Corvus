@@ -1,12 +1,53 @@
 services:
+  corvus-db:
+    image: postgres:17-alpine
+    container_name: corvus-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-corvus}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-corvus_secret_password}
+      POSTGRES_DB: ${POSTGRES_DB:-corvus_db}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-corvus} -d ${POSTGRES_DB:-corvus_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: corvus-pgadmin
+    restart: unless-stopped
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL:-admin@corvus.local}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD:-admin}
+    ports:
+      - "5051:80"
+    volumes:
+      - pgadmin_data:/var/lib/pgadmin
+    depends_on:
+      corvus-db:
+        condition: service_healthy
+
   corvus-server:
     build:
-      context: ./Corvus.Server
+      context: .
       dockerfile: Dockerfile
     container_name: corvus-server
     restart: unless-stopped
     environment:
       - PORT=5050
+      - DATABASE_URL=postgres://${POSTGRES_USER:-corvus}:${POSTGRES_PASSWORD:-corvus_secret_password}@corvus-db:5432/${POSTGRES_DB:-corvus_db}?sslmode=disable
+      - CORVUS_AUTH_SECRET=${CORVUS_AUTH_SECRET:-dev_local_secret_change_in_prod}
     ports:
       - "5050:5050"
+    depends_on:
+      corvus-db:
+        condition: service_healthy
 
+volumes:
+  pgdata:
+  pgadmin_data:

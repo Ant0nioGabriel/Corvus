@@ -176,59 +176,107 @@ public sealed class VoiceNoteService : IDisposable
 
     public static void PlayVoiceNote(byte[] pcmBytes)
     {
-        if (!OperatingSystem.IsWindows() || pcmBytes.Length == 0)
+        if (pcmBytes.Length < 2)
         {
             return;
         }
 
         _ = Task.Run(async () =>
         {
-            var fmt = new WaveFormatEx
-            {
-                wFormatTag = 1,
-                nChannels = 1,
-                nSamplesPerSec = StoredSampleRate,
-                nAvgBytesPerSec = StoredSampleRate * 2,
-                nBlockAlign = 2,
-                wBitsPerSample = 16,
-                cbSize = 0
-            };
-
-            if (waveOutOpen(out var hWaveOut, -1, ref fmt, IntPtr.Zero, IntPtr.Zero, 0) != 0)
-            {
-                return;
-            }
-
-            var dataPtr = Marshal.AllocHGlobal(pcmBytes.Length);
-            Marshal.Copy(pcmBytes, 0, dataPtr, pcmBytes.Length);
-
-            var hdr = new WaveHdr
-            {
-                lpData = dataPtr,
-                dwBufferLength = (uint)pcmBytes.Length,
-                dwFlags = 0
-            };
-
-            var hdrSize = Marshal.SizeOf<WaveHdr>();
-            var hdrPtr = Marshal.AllocHGlobal(hdrSize);
-            Marshal.StructureToPtr(hdr, hdrPtr, false);
-
+            var initialized = false;
+            PaStream? playStream = null;
             try
             {
-                if (waveOutPrepareHeader(hWaveOut, hdrPtr, (uint)hdrSize) == 0)
+                PortAudio.Initialize();
+                initialized = true;
+
+                var deviceIndex = PortAudio.DefaultOutputDevice;
+                if (deviceIndex == PortAudio.NoDevice)
                 {
-                    waveOutWrite(hWaveOut, hdrPtr, (uint)hdrSize);
-                    var durationMs = (int)((pcmBytes.Length / (double)(StoredSampleRate * 2)) * 1000) + 250;
-                    await Task.Delay(Math.Clamp(durationMs, 300, 120000));
-                    waveOutUnprepareHeader(hWaveOut, hdrPtr, (uint)hdrSize);
+                    return;
                 }
+
+                var outputInfo = PortAudio.GetDeviceInfo(deviceIndex);
+                if (outputInfo.maxOutputChannels < 1)
+                {
+                    return;
+                }
+
+                var outputParams = new StreamParameters
+                {
+                    device = deviceIndex,
+                    channelCount = 1,
+                    sampleFormat = SampleFormat.Int16,
+                    suggestedLatency = outputInfo.defaultLowOutputLatency,
+                    hostApiSpecificStreamInfo = IntPtr.Zero
+                };
+
+                var offset = 0;
+                var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+                PaStream.Callback callback = (
+                    IntPtr _,
+                    IntPtr output,
+                    uint frameCount,
+                    ref StreamCallbackTimeInfo _,
+                    StreamCallbackFlags _,
+                    IntPtr _) =>
+                {
+                    if (output == IntPtr.Zero)
+                    {
+                        completed.TrySetResult();
+                        return StreamCallbackResult.Complete;
+                    }
+
+                    var requestedBytes = (int)frameCount * 2;
+                    var remaining = pcmBytes.Length - offset;
+                    if (remaining <= 0)
+                    {
+                        completed.TrySetResult();
+                        return StreamCallbackResult.Complete;
+                    }
+
+                    var toCopy = Math.Min(requestedBytes, remaining);
+                    Marshal.Copy(pcmBytes, offset, output, toCopy);
+                    offset += toCopy;
+
+                    if (toCopy < requestedBytes)
+                    {
+                        var silence = new byte[requestedBytes - toCopy];
+                        Marshal.Copy(silence, 0, IntPtr.Add(output, toCopy), silence.Length);
+                        completed.TrySetResult();
+                        return StreamCallbackResult.Complete;
+                    }
+
+                    return StreamCallbackResult.Continue;
+                };
+
+                playStream = new PaStream(
+                    inParams: null,
+                    outParams: outputParams,
+                    sampleRate: StoredSampleRate,
+                    framesPerBuffer: 480,
+                    streamFlags: StreamFlags.ClipOff,
+                    callback: callback,
+                    userData: IntPtr.Zero);
+
+                playStream.Start();
+                await Task.WhenAny(completed.Task, Task.Delay(TimeSpan.FromMinutes(2)));
+                if (playStream.IsActive)
+                {
+                    playStream.Stop();
+                }
+            }
+            catch
+            {
             }
             finally
             {
-                waveOutReset(hWaveOut);
-                waveOutClose(hWaveOut);
-                Marshal.FreeHGlobal(dataPtr);
-                Marshal.FreeHGlobal(hdrPtr);
+                playStream?.Dispose();
+                if (initialized)
+                {
+                    try { PortAudio.Terminate(); } catch { }
+                }
             }
         });
     }
@@ -237,48 +285,5 @@ public sealed class VoiceNoteService : IDisposable
     {
         StopRecordingInternal();
     }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct WaveFormatEx
-    {
-        public short wFormatTag;
-        public short nChannels;
-        public uint nSamplesPerSec;
-        public uint nAvgBytesPerSec;
-        public short nBlockAlign;
-        public short wBitsPerSample;
-        public short cbSize;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct WaveHdr
-    {
-        public IntPtr lpData;
-        public uint dwBufferLength;
-        public uint dwBytesRecorded;
-        public IntPtr dwUser;
-        public uint dwFlags;
-        public uint dwLoops;
-        public IntPtr lpNext;
-        public IntPtr reserved;
-    }
-
-    [DllImport("winmm.dll")]
-    private static extern int waveOutOpen(out IntPtr phwo, int uDeviceID, ref WaveFormatEx pwfx, IntPtr dwCallback, IntPtr dwInstance, uint fdwOpen);
-
-    [DllImport("winmm.dll")]
-    private static extern int waveOutPrepareHeader(IntPtr hwo, IntPtr pwh, uint cbwh);
-
-    [DllImport("winmm.dll")]
-    private static extern int waveOutWrite(IntPtr hwo, IntPtr pwh, uint cbwh);
-
-    [DllImport("winmm.dll")]
-    private static extern int waveOutUnprepareHeader(IntPtr hwo, IntPtr pwh, uint cbwh);
-
-    [DllImport("winmm.dll")]
-    private static extern int waveOutReset(IntPtr hwo);
-
-    [DllImport("winmm.dll")]
-    private static extern int waveOutClose(IntPtr hwo);
 }
 

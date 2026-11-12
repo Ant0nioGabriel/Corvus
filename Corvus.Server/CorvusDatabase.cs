@@ -84,9 +84,17 @@ internal sealed class CorvusDatabase
                 password_hash text NOT NULL DEFAULT '',
                 custom_status text NOT NULL DEFAULT '',
                 avatar_base64 text,
+                user_id       text NOT NULL DEFAULT '',
+                user_tag      text NOT NULL DEFAULT '',
+                handle_key    text NOT NULL DEFAULT '',
                 created_at    timestamptz NOT NULL DEFAULT now()
             );
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS user_id text NOT NULL DEFAULT '';
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS user_tag text NOT NULL DEFAULT '';
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS handle_key text NOT NULL DEFAULT '';
             CREATE UNIQUE INDEX IF NOT EXISTS users_email_key ON users (lower(email)) WHERE email <> '';
+            CREATE UNIQUE INDEX IF NOT EXISTS users_user_id_key ON users (user_id) WHERE user_id <> '';
+            CREATE UNIQUE INDEX IF NOT EXISTS users_handle_key_idx ON users (handle_key) WHERE handle_key <> '';
 
             CREATE TABLE IF NOT EXISTS friendships (
                 requester text NOT NULL,
@@ -163,7 +171,7 @@ internal sealed class CorvusDatabase
         }
 
         await using (var cmd = new NpgsqlCommand(
-                         "SELECT username, email, password_hash, custom_status, avatar_base64 FROM users", connection))
+                         "SELECT username, email, password_hash, custom_status, avatar_base64, user_id, user_tag FROM users", connection))
         await using (var reader = await cmd.ExecuteReaderAsync())
         {
             while (await reader.ReadAsync())
@@ -174,7 +182,9 @@ internal sealed class CorvusDatabase
                     Email = reader.GetString(1),
                     PasswordHash = reader.GetString(2),
                     CustomStatus = reader.GetString(3),
-                    AvatarBase64 = reader.IsDBNull(4) ? null : reader.GetString(4)
+                    AvatarBase64 = reader.IsDBNull(4) ? null : reader.GetString(4),
+                    UserId = reader.IsDBNull(5) ? "" : reader.GetString(5),
+                    UserTag = reader.IsDBNull(6) ? "" : reader.GetString(6)
                 });
             }
         }
@@ -221,16 +231,21 @@ internal sealed class CorvusDatabase
     /// <summary>Cria ou atualiza a conta completa (e-mail, senha, perfil).</summary>
     public async Task UpsertUserAsync(StoredUserProfile profile)
     {
+        var handleKey = NormalizeHandleKey(profile.Username);
+        var userId = string.IsNullOrWhiteSpace(profile.UserId) ? Guid.NewGuid().ToString("N") : profile.UserId;
         await using var cmd = _dataSource.CreateCommand(
             """
-            INSERT INTO users (username_key, username, email, password_hash, custom_status, avatar_base64)
-            VALUES (lower($1), $2, $3, $4, $5, $6)
+            INSERT INTO users (username_key, username, email, password_hash, custom_status, avatar_base64, user_id, user_tag, handle_key)
+            VALUES (lower($1), $2, $3, $4, $5, $6, $7, $8, $9)
             ON CONFLICT (username_key) DO UPDATE SET
                 username = EXCLUDED.username,
                 email = EXCLUDED.email,
                 password_hash = EXCLUDED.password_hash,
                 custom_status = EXCLUDED.custom_status,
-                avatar_base64 = EXCLUDED.avatar_base64
+                avatar_base64 = EXCLUDED.avatar_base64,
+                user_id = CASE WHEN users.user_id = '' THEN EXCLUDED.user_id ELSE users.user_id END,
+                user_tag = CASE WHEN users.user_tag = '' THEN EXCLUDED.user_tag ELSE users.user_tag END,
+                handle_key = EXCLUDED.handle_key
             """);
         cmd.Parameters.AddWithValue(profile.Username);
         cmd.Parameters.AddWithValue(profile.Username);
@@ -238,8 +253,14 @@ internal sealed class CorvusDatabase
         cmd.Parameters.AddWithValue(profile.PasswordHash ?? "");
         cmd.Parameters.AddWithValue(profile.CustomStatus ?? "");
         cmd.Parameters.AddWithValue((object?)profile.AvatarBase64 ?? DBNull.Value);
+        cmd.Parameters.AddWithValue(userId);
+        cmd.Parameters.AddWithValue(profile.UserTag ?? "");
+        cmd.Parameters.AddWithValue(handleKey);
         await cmd.ExecuteNonQueryAsync();
     }
+
+    private static string NormalizeHandleKey(string username) =>
+        new string((username ?? "").Trim().ToLowerInvariant().Where(c => !char.IsWhiteSpace(c)).ToArray());
 
     /// <summary>Atualiza apenas status/avatar, sem tocar em e-mail e senha.</summary>
     public async Task UpdateProfileAsync(string username, string customStatus, string? avatarBase64)

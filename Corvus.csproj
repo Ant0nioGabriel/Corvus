@@ -5,6 +5,7 @@
     <AssemblyName>Corvus</AssemblyName>
     <RootNamespace>Corvus</RootNamespace>
     <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\CorvusIcon.ico</ApplicationIcon>
   </PropertyGroup>

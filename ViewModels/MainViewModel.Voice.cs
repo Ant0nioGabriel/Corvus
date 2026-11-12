@@ -1,0 +1,968 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Avalonia.Media.Imaging;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Corvus.Models;
+using Corvus.Network;
+
+namespace Corvus.ViewModels;
+
+public partial class MainViewModel
+{
+    public ObservableCollection<VoiceChannelGroup> VoiceChannels { get; } = new()
+    {
+        new VoiceChannelGroup { Name = "Catacumba Geral", Icon = "🕯️" },
+        new VoiceChannelGroup { Name = "Cripta dos Jogos", Icon = "🥀" }
+    };
+
+    [ObservableProperty]
+    private RoomMember? _selectedVolumeMember;
+
+    [ObservableProperty]
+    private bool _isMemberVolumePopupOpen;
+
+    public double SelectedMemberVolumePercent
+    {
+        get => SelectedVolumeMember is null
+            ? 100.0
+            : Math.Round(_voiceChatService.GetParticipantVolume(SelectedVolumeMember.Username) * 100.0);
+        set
+        {
+            if (SelectedVolumeMember is not null)
+            {
+                var clamped = Math.Clamp(value, 0.0, 200.0);
+                _voiceChatService.SetParticipantVolume(SelectedVolumeMember.Username, (float)(clamped / 100.0));
+                OnPropertyChanged();
+            }
+        }
+    }
+
+    public string SelectedVolumeMemberTitle =>
+        SelectedVolumeMember is null ? "" : $"Volume de {SelectedVolumeMember.Username}";
+
+    partial void OnSelectedVolumeMemberChanged(RoomMember? value)
+    {
+        OnPropertyChanged(nameof(SelectedMemberVolumePercent));
+        OnPropertyChanged(nameof(SelectedVolumeMemberTitle));
+    }
+
+    [RelayCommand]
+    private void OpenMemberVolume(RoomMember? member)
+    {
+        if (member is null || member.Username.Equals(Username, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        SelectedVolumeMember = member;
+        IsMemberVolumePopupOpen = true;
+    }
+
+    [RelayCommand]
+    private void CloseMemberVolumePopup() => IsMemberVolumePopupOpen = false;
+
+    [ObservableProperty]
+    private bool _isVoiceChannelStageVisible;
+
+    [ObservableProperty]
+    private string _voiceInviteButtonText = "Convidar para voz";
+
+    [ObservableProperty]
+    private bool _isInVoiceCall;
+
+    [ObservableProperty]
+    private string _userStatusText = "Online";
+
+    [ObservableProperty]
+    private string _currentVoiceChannel = "Sem chamada";
+
+    [ObservableProperty]
+    private string _catacumbaChannelTitle = "🕯️ Catacumba Geral (0/4)";
+
+    [ObservableProperty]
+    private string _criptaChannelTitle = "🥀 Cripta dos Jogos (0/4)";
+
+    [ObservableProperty]
+    private bool _isCreateChannelBoxVisible;
+
+    [ObservableProperty]
+    private string _newChannelName = "";
+
+    [ObservableProperty]
+    private bool _isDirectCallOverlayVisible;
+
+    [ObservableProperty]
+    private bool _isIncomingDirectCall;
+
+    [ObservableProperty]
+    private bool _isInDirectCall;
+
+    [ObservableProperty]
+    private string _directCallStatusText = "";
+
+    [ObservableProperty]
+    private bool _isCameraEnabled;
+
+    [ObservableProperty]
+    private WriteableBitmap? _currentCameraFrame;
+
+    [ObservableProperty]
+    private Bitmap? _remoteCameraFrame;
+
+    [ObservableProperty]
+    private bool _isRemoteCameraActive;
+
+    [ObservableProperty]
+    private string _cameraButtonBackground = "#121214";
+
+    [ObservableProperty]
+    private string _cameraButtonForeground = "#a1a1aa";
+
+    [ObservableProperty]
+    private bool _isMuted = true;
+
+    [ObservableProperty]
+    private string _micBackground = "#2b090c";
+
+    [ObservableProperty]
+    private string _micForeground = "#ef4444";
+
+    [ObservableProperty]
+    private string _micStatusText = "Mutado";
+
+    [ObservableProperty]
+    private bool _isDeafened;
+
+    [ObservableProperty]
+    private string _deafenBackground = "#121214";
+
+    [ObservableProperty]
+    private string _deafenForeground = "#a1a1aa";
+
+    [ObservableProperty]
+    private bool _isNoiseSuppressionPopupOpen;
+
+    [ObservableProperty]
+    private string _noiseSuppressionButtonBackground = "Transparent";
+
+    [ObservableProperty]
+    private string _micTestButtonText = "Testar";
+
+    [ObservableProperty]
+    private double _micTestMeterWidth;
+
+    private bool _isNoiseSuppressionEnabled = true;
+
+    public bool IsNoiseSuppressionEnabled
+    {
+        get => _isNoiseSuppressionEnabled;
+        set
+        {
+            if (SetProperty(ref _isNoiseSuppressionEnabled, value))
+            {
+                _voiceChatService.NoiseSuppressionEnabled = value;
+                _audioMonitorService.NoiseSuppressionEnabled = value;
+            }
+        }
+    }
+
+    public bool IsDirectCallStageVisible => IsDirectCallOverlayVisible || IsInDirectCall;
+    public string DirectCallPeerName => _directCallPeer ?? ActiveDmTargetUser ?? "Amigo";
+
+    partial void OnIsDirectCallOverlayVisibleChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsDirectCallStageVisible));
+        OnPropertyChanged(nameof(DirectCallPeerName));
+    }
+
+    partial void OnIsInDirectCallChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsDirectCallStageVisible));
+        OnPropertyChanged(nameof(DirectCallPeerName));
+    }
+
+    [RelayCommand]
+    private async Task LeaveVoiceCall()
+    {
+        if (!_networkClient.IsConnected || !IsInVoiceCall)
+        {
+            return;
+        }
+
+        try
+        {
+            if (_directCallId is not null)
+            {
+                var callId = _directCallId;
+                RememberCancelledDirectCall(callId);
+                await _networkClient.EndDirectCallAsync(callId);
+                _sfx.PlayLeaveCall();
+                FinishDirectCallLocally();
+                return;
+            }
+
+            await StopWatchingRemoteStream();
+            if (IsScreenSharing)
+            {
+                await ToggleScreenShare();
+            }
+
+            _voiceChatService.StopCapture();
+            _voiceChatService.StopPlayback();
+            IsInVoiceCall = false;
+            IsVoiceChannelStageVisible = false;
+            ActiveVoiceChannelMembers.Clear();
+            CurrentVoiceChannel = "Sem chamada";
+            UserStatusText = "Online";
+            IsSomeoneStreamingInChannel = false;
+            ShowWatchStreamInvite = false;
+            _sfx.PlayLeaveCall();
+            await _networkClient.LeaveVoiceCallAsync();
+        }
+        catch (Exception ex)
+        {
+            ServerConnectionStatus = $"Falha ao sair da chamada: {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
+    private async Task StartDirectCall()
+    {
+        var targetUser = ActiveDmTargetUser?.Trim();
+        if (string.IsNullOrEmpty(targetUser) || IsDirectCallOverlayVisible || IsInDirectCall)
+        {
+            return;
+        }
+
+        _cancelDirectCallRequested = false;
+        _directCallPeer = targetUser;
+        var localCallId = $"local-{Guid.NewGuid():N}";
+        _directCallId = localCallId;
+        IsIncomingDirectCall = false;
+        IsDirectCallOverlayVisible = true;
+        DirectCallStatusText = $"Chamando {targetUser}...";
+        OnPropertyChanged(nameof(DirectCallPeerName));
+        _sfx.StartDirectCallRinging();
+        StartDirectCallTimeout(localCallId);
+
+        if (IsInVoiceCall)
+        {
+            await StopWatchingRemoteStream();
+            _voiceChatService.StopCapture();
+            _voiceChatService.StopPlayback();
+            if (_networkClient.IsConnected)
+            {
+                await _networkClient.LeaveVoiceCallAsync();
+            }
+            IsInVoiceCall = false;
+            CurrentVoiceChannel = $"Chamando {targetUser}...";
+            UserStatusText = "Chamando...";
+        }
+
+        ChatMessages.Add(new ChatMessage(
+            Username,
+            CurrentUserRoleText,
+            $"dm:{targetUser}",
+            $"📞 {Username} iniciou uma chamada.",
+            DateTime.Now.ToString("HH:mm")));
+
+        if (_networkClient.IsConnected)
+        {
+            await _networkClient.RequestDirectCallAsync(targetUser);
+        }
+    }
+
+    [RelayCommand]
+    private async Task AcceptDirectCall()
+    {
+        if (!IsIncomingDirectCall || string.IsNullOrEmpty(_directCallId))
+        {
+            return;
+        }
+
+        try
+        {
+            if (IsInVoiceCall)
+            {
+                await StopWatchingRemoteStream();
+                _voiceChatService.StopCapture();
+                _voiceChatService.StopPlayback();
+                await _networkClient.LeaveVoiceCallAsync();
+                IsInVoiceCall = false;
+            }
+
+            DirectCallStatusText = $"Conectando com {_directCallPeer}...";
+            await _networkClient.RespondToDirectCallAsync(_directCallId, accept: true);
+        }
+        catch (Exception ex)
+        {
+            ServerConnectionStatus = $"Falha ao atender ligação: {ex.Message}";
+            await _networkClient.RespondToDirectCallAsync(_directCallId, accept: false);
+        }
+    }
+
+    [RelayCommand]
+    private async Task DeclineDirectCall()
+    {
+        if (!string.IsNullOrEmpty(_directCallId) && !_directCallId.StartsWith("local-", StringComparison.Ordinal))
+        {
+            var callId = _directCallId;
+            RememberCancelledDirectCall(callId);
+            if (_networkClient.IsConnected)
+            {
+                await _networkClient.RespondToDirectCallAsync(callId, accept: false);
+            }
+        }
+
+        FinishDirectCallLocally();
+    }
+
+    [RelayCommand]
+    private async Task CancelDirectCall()
+    {
+        if (IsInDirectCall)
+        {
+            await LeaveVoiceCall();
+            return;
+        }
+
+        if (IsIncomingDirectCall)
+        {
+            await DeclineDirectCall();
+            return;
+        }
+
+        var callId = _directCallId;
+        if (!string.IsNullOrEmpty(callId) && !callId.StartsWith("local-", StringComparison.Ordinal))
+        {
+            RememberCancelledDirectCall(callId);
+            if (_networkClient.IsConnected)
+            {
+                await _networkClient.CancelDirectCallAsync(callId);
+            }
+        }
+        else
+        {
+            _cancelDirectCallRequested = true;
+        }
+
+        FinishDirectCallLocally();
+    }
+
+    private void HandleDirectCallSignal(DirectCallSignal signal)
+    {
+        switch (signal.Type)
+        {
+            case "direct_call_incoming":
+                if (IsDirectCallOverlayVisible || IsInDirectCall)
+                {
+                    _ = _networkClient.RespondToDirectCallAsync(signal.CallId, accept: false);
+                    return;
+                }
+
+                _directCallId = signal.CallId;
+                _directCallPeer = signal.Username;
+                if (string.IsNullOrWhiteSpace(ActiveDmTargetUser))
+                {
+                    IsFriendsViewVisible = false;
+                    ActiveDmTargetUser = signal.Username;
+                    ChatHeaderTitle = signal.Username;
+                }
+                IsIncomingDirectCall = true;
+                IsDirectCallOverlayVisible = true;
+                DirectCallStatusText = $"{signal.Username} está ligando para você...";
+                OnPropertyChanged(nameof(DirectCallPeerName));
+                _sfx.StartDirectCallRinging();
+                StartDirectCallTimeout(signal.CallId);
+                break;
+
+            case "direct_call_ringing":
+                _directCallId = signal.CallId;
+                _directCallPeer = signal.Username;
+                if (_cancelDirectCallRequested)
+                {
+                    RememberCancelledDirectCall(signal.CallId);
+                    _ = _networkClient.CancelDirectCallAsync(signal.CallId);
+                    FinishDirectCallLocally();
+                    return;
+                }
+
+                IsIncomingDirectCall = false;
+                IsDirectCallOverlayVisible = true;
+                DirectCallStatusText = $"Chamando {signal.Username}...";
+                OnPropertyChanged(nameof(DirectCallPeerName));
+                _sfx.StartDirectCallRinging();
+                StartDirectCallTimeout(signal.CallId);
+                break;
+
+            case "direct_call_failed":
+                if (_directCallId is not null &&
+                    !_directCallId.StartsWith("local-", StringComparison.Ordinal) &&
+                    !string.IsNullOrEmpty(signal.CallId) &&
+                    _directCallId != signal.CallId)
+                {
+                    return;
+                }
+
+                ServerConnectionStatus = signal.Message;
+                break;
+
+            case "direct_call_declined":
+            case "direct_call_cancelled":
+                if (_directCallId != signal.CallId)
+                {
+                    return;
+                }
+
+                ServerConnectionStatus = signal.Type == "direct_call_declined"
+                    ? $"{signal.Username} recusou a ligação."
+                    : "Ligação cancelada.";
+                FinishDirectCallLocally();
+                break;
+
+            case "direct_call_connected":
+                if (_cancelledDirectCallIds.Contains(signal.CallId))
+                {
+                    _ = _networkClient.EndDirectCallAsync(signal.CallId);
+                    return;
+                }
+
+                if (_directCallId is not null &&
+                    !_directCallId.StartsWith("local-", StringComparison.Ordinal) &&
+                    _directCallId != signal.CallId)
+                {
+                    return;
+                }
+
+                _directCallId = signal.CallId;
+                _directCallPeer = signal.Username;
+                _sfx.StopDirectCallRinging();
+                CancelDirectCallTimeout();
+                IsDirectCallOverlayVisible = false;
+                IsIncomingDirectCall = false;
+                IsInDirectCall = true;
+                IsInVoiceCall = true;
+                DirectCallStatusText = $"Em voz com {signal.Username}";
+                UserStatusText = "Ligação direta";
+                CurrentVoiceChannel = $"Ligação direta com {signal.Username}";
+                OnPropertyChanged(nameof(DirectCallPeerName));
+                StartVoiceCapture();
+                break;
+
+            case "direct_call_ended":
+                _cancelledDirectCallIds.Remove(signal.CallId);
+                if (_directCallId == signal.CallId)
+                {
+                    ServerConnectionStatus = $"Ligação encerrada por {signal.Username}.";
+                    FinishDirectCallLocally();
+                }
+                break;
+        }
+    }
+
+    private void StartDirectCallTimeout(string callId)
+    {
+        CancelDirectCallTimeout();
+        _directCallTimeout = new CancellationTokenSource();
+        _ = ExpireDirectCallAsync(callId, _directCallTimeout.Token);
+    }
+
+    private async Task ExpireDirectCallAsync(string callId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromMinutes(1), cancellationToken);
+            if (_directCallId != callId || !IsDirectCallOverlayVisible || IsInVoiceCall)
+            {
+                return;
+            }
+
+            if (!callId.StartsWith("local-", StringComparison.Ordinal) && _networkClient.IsConnected)
+            {
+                RememberCancelledDirectCall(callId);
+                await _networkClient.CancelDirectCallAsync(callId);
+            }
+            ServerConnectionStatus = "Ninguém atendeu à ligação.";
+            FinishDirectCallLocally();
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private void CancelDirectCallTimeout()
+    {
+        var timeout = _directCallTimeout;
+        _directCallTimeout = null;
+        if (timeout is not null)
+        {
+            timeout.Cancel();
+            timeout.Dispose();
+        }
+    }
+
+    private void RememberCancelledDirectCall(string callId)
+    {
+        _cancelledDirectCallIds.Add(callId);
+        if (_cancelledDirectCallIds.Count > 32)
+        {
+            _cancelledDirectCallIds.Remove(_cancelledDirectCallIds.First());
+        }
+    }
+
+    private void FinishDirectCallLocally()
+    {
+        _sfx.StopDirectCallRinging();
+        CancelDirectCallTimeout();
+        _voiceChatService.StopCapture();
+        _voiceChatService.StopPlayback();
+        _directCallId = null;
+        _directCallPeer = null;
+        _cancelDirectCallRequested = false;
+        IsDirectCallOverlayVisible = false;
+        IsIncomingDirectCall = false;
+        IsInDirectCall = false;
+        IsInVoiceCall = false;
+        UserStatusText = "Online";
+        CurrentVoiceChannel = "Sem chamada";
+        OnPropertyChanged(nameof(DirectCallPeerName));
+    }
+
+    [RelayCommand]
+    private async Task ToggleCamera()
+    {
+        if (IsCameraEnabled)
+        {
+            await _cameraService.StopAsync();
+            IsCameraEnabled = false;
+            CurrentCameraFrame = null;
+            RefreshMediaButtonsForTheme();
+            _ = _networkClient.SetCameraStatusAsync(false);
+        }
+        else
+        {
+            _cameraService.Start(Username);
+            IsCameraEnabled = true;
+            CameraButtonBackground = "#991b1b";
+            CameraButtonForeground = "#ffffff";
+            _ = _networkClient.SetCameraStatusAsync(true);
+        }
+    }
+
+    [RelayCommand]
+    private Task JoinCatacumba() => JoinVoiceChannelAsync("Catacumba Geral");
+
+    [RelayCommand]
+    private Task JoinCripta() => JoinVoiceChannelAsync("Cripta dos Jogos");
+
+    [RelayCommand]
+    private async Task JoinCustomChannel(VoiceChannelGroup? channel)
+    {
+        if (channel is not null)
+        {
+            await JoinVoiceChannelAsync(channel.Name);
+        }
+    }
+
+    private async Task JoinVoiceChannelAsync(string channelName)
+    {
+        if (!_networkClient.IsConnected)
+        {
+            try
+            {
+                await ConnectToServerInternalAsync();
+            }
+            catch
+            {
+                return;
+            }
+        }
+
+        var alreadyInThisChannel = IsInVoiceCall &&
+                                   string.Equals(_activeChannelName, channelName, StringComparison.OrdinalIgnoreCase);
+
+        if (!alreadyInThisChannel)
+        {
+            var rejoiningCall = !IsInVoiceCall;
+            await StopWatchingRemoteStream();
+            await _networkClient.JoinChannelAsync(channelName);
+            _activeChannelName = channelName;
+            CurrentVoiceChannel = $"{channelName} / {CurrentServerName}";
+            IsInVoiceCall = true;
+            UserStatusText = "Voz conectada";
+
+            if (rejoiningCall)
+            {
+                StartVoiceCapture();
+                _sfx.PlayJoinCall();
+            }
+        }
+
+        ActiveDmTargetUser = null;
+        IsFriendsViewVisible = false;
+        IsVoiceChannelStageVisible = true;
+        ChatHeaderTitle = channelName;
+        RefreshActiveVoiceChannelMembers();
+    }
+
+    [RelayCommand]
+    private void OpenActiveVoiceStage()
+    {
+        if (!IsInVoiceCall || IsInDirectCall)
+        {
+            return;
+        }
+
+        ActiveDmTargetUser = null;
+        IsFriendsViewVisible = false;
+        IsVoiceChannelStageVisible = true;
+        ChatHeaderTitle = _activeChannelName;
+        RefreshActiveVoiceChannelMembers();
+    }
+
+    public string CurrentServerInviteLink =>
+        $"corvus://convite/{Uri.EscapeDataString(string.IsNullOrWhiteSpace(CurrentServerName) ? "CORVUS" : CurrentServerName)}";
+
+    [RelayCommand]
+    private async Task CopyVoiceInvite()
+    {
+        VoiceInviteButtonText = "✓ Convite copiado!";
+        await Task.Delay(2200);
+        VoiceInviteButtonText = "Convidar para voz";
+    }
+
+    private void RefreshActiveVoiceChannelMembers()
+    {
+        ActiveVoiceChannelMembers.Clear();
+        if (!IsInVoiceCall)
+        {
+            return;
+        }
+
+        IEnumerable<RoomMember> source = _activeChannelName switch
+        {
+            "Catacumba Geral" => CatacumbaMembers,
+            "Cripta dos Jogos" => CriptaMembers,
+            _ => CustomChannels.FirstOrDefault(c => c.Name.Equals(_activeChannelName, StringComparison.OrdinalIgnoreCase))?.Members
+                 ?? Enumerable.Empty<RoomMember>()
+        };
+
+        foreach (var member in source)
+        {
+            ActiveVoiceChannelMembers.Add(member);
+        }
+
+        if (ActiveVoiceChannelMembers.Count == 0)
+        {
+            ActiveVoiceChannelMembers.Add(new RoomMember(
+                Id: "local",
+                Username: Username,
+                Channel: _activeChannelName,
+                Role: CurrentUserRoleText,
+                IsStreaming: IsScreenSharing,
+                IsSpeaking: false,
+                IsCameraOn: IsCameraEnabled,
+                CustomStatus: CustomStatusText,
+                AvatarBitmap: UserAvatarBitmap));
+        }
+
+        RebuildStageTiles();
+    }
+
+    private void StartVoiceCapture()
+    {
+        _voiceChatService.IsMuted = IsMuted;
+        _voiceChatService.IsDeafened = IsDeafened;
+        _voiceChatService.NoiseSuppressionEnabled = IsNoiseSuppressionEnabled;
+        _voiceChatService.Gain = (float)AudioGain;
+        _voiceChatService.StartCapture(SelectedInputDevice?.Index);
+    }
+
+    [RelayCommand]
+    private void ToggleCreateChannelBox()
+    {
+        IsCreateChannelBoxVisible = !IsCreateChannelBoxVisible;
+    }
+
+    [RelayCommand]
+    private async Task DeleteVoiceChannel(VoiceChannelGroup? channel)
+    {
+        if (channel is null || VoiceChannels.Count <= 1 || !IsCurrentUserAdmin)
+        {
+            return;
+        }
+
+        if (_networkClient.IsConnected)
+        {
+            await _networkClient.DeleteChannelAsync(channel.Name, isVoice: true);
+        }
+        else
+        {
+            VoiceChannels.Remove(channel);
+        }
+    }
+
+    private void SyncVoiceChannels(IReadOnlyList<string> serverVoiceChannels)
+    {
+        var existingNames = VoiceChannels.Select(c => c.Name).ToList();
+        if (existingNames.SequenceEqual(serverVoiceChannels, StringComparer.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        var oldMembersByChannel = VoiceChannels.ToDictionary(
+            c => c.Name,
+            c => c.Members.ToList(),
+            StringComparer.OrdinalIgnoreCase);
+
+        VoiceChannels.Clear();
+        foreach (var ch in serverVoiceChannels)
+        {
+            var icon = ch.Equals("Catacumba Geral", StringComparison.OrdinalIgnoreCase)
+                ? "🕯️"
+                : ch.Equals("Cripta dos Jogos", StringComparison.OrdinalIgnoreCase)
+                    ? "🥀"
+                    : "🔊";
+            var group = new VoiceChannelGroup { Name = ch, Icon = icon };
+            if (oldMembersByChannel.TryGetValue(ch, out var oldMembers))
+            {
+                foreach (var m in oldMembers)
+                {
+                    group.Members.Add(m);
+                }
+            }
+            VoiceChannels.Add(group);
+        }
+    }
+
+    [RelayCommand]
+    private async Task CreateNewChannel()
+    {
+        var name = NewChannelName.Trim();
+        if (string.IsNullOrEmpty(name))
+        {
+            return;
+        }
+
+        NewChannelName = "";
+        IsCreateChannelBoxVisible = false;
+
+        if (_networkClient.IsConnected)
+        {
+            await _networkClient.CreateChannelAsync(name, isVoice: true);
+        }
+        else if (!VoiceChannels.Any(c => c.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+        {
+            VoiceChannels.Add(new VoiceChannelGroup { Name = name, Icon = "🌙" });
+        }
+    }
+
+    [RelayCommand]
+    private async Task PromoteOrDemoteMember(RoomMember? member)
+    {
+        if (member is null || !IsCurrentUserAdmin)
+        {
+            return;
+        }
+
+        await _networkClient.ToggleMemberRoleAsync(member.Id);
+    }
+
+    [RelayCommand]
+    private async Task KickMember(RoomMember? member)
+    {
+        if (member is null || !IsCurrentUserAdmin)
+        {
+            return;
+        }
+
+        await _networkClient.KickMemberAsync(member.Id);
+    }
+
+    private void OnRoomStateUpdated(IReadOnlyList<RoomMember> members)
+    {
+        CatacumbaMembers.Clear();
+        CriptaMembers.Clear();
+        AllServerMembers.Clear();
+        foreach (var ch in VoiceChannels)
+        {
+            ch.Members.Clear();
+        }
+        foreach (var custom in CustomChannels)
+        {
+            custom.Members.Clear();
+        }
+
+        foreach (var member in members)
+        {
+            AllServerMembers.Add(member);
+
+            if (string.IsNullOrEmpty(member.Channel) ||
+                member.Channel.StartsWith("direct-call:", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var dynamicGroup = VoiceChannels.FirstOrDefault(c =>
+                c.Name.Equals(member.Channel, StringComparison.OrdinalIgnoreCase));
+            if (dynamicGroup is null)
+            {
+                dynamicGroup = new VoiceChannelGroup { Name = member.Channel, Icon = "🔊" };
+                VoiceChannels.Add(dynamicGroup);
+            }
+            dynamicGroup.Members.Add(member);
+
+            if (member.Channel == "Cripta dos Jogos")
+            {
+                CriptaMembers.Add(member);
+            }
+            else if (member.Channel == "Catacumba Geral")
+            {
+                CatacumbaMembers.Add(member);
+            }
+            else
+            {
+                var customGroup = CustomChannels.FirstOrDefault(c =>
+                    c.Name.Equals(member.Channel, StringComparison.OrdinalIgnoreCase));
+                if (customGroup is null)
+                {
+                    customGroup = new VoiceChannelGroup { Name = member.Channel, Icon = "🔊" };
+                    CustomChannels.Add(customGroup);
+                }
+                customGroup.Members.Add(member);
+            }
+        }
+
+        NotifyVoiceJoins(members);
+
+        OnlineMembersHeader = $"MEMBROS ONLINE — {AllServerMembers.Count}";
+        CatacumbaChannelTitle = $"Catacumba Geral ({CatacumbaMembers.Count}/4)";
+        CriptaChannelTitle = $"Cripta dos Jogos ({CriptaMembers.Count}/4)";
+        RefreshActiveVoiceChannelMembers();
+
+        var activeStreamer = members.FirstOrDefault(m =>
+            !m.Username.Equals(Username, StringComparison.OrdinalIgnoreCase) &&
+            m.IsStreaming &&
+            (m.Channel == _activeChannelName ||
+             (IsInDirectCall && m.Channel.StartsWith("direct-call:", StringComparison.Ordinal))));
+
+        var someoneHasCamera = members.Any(m =>
+            !m.Username.Equals(Username, StringComparison.OrdinalIgnoreCase) &&
+            m.IsCameraOn &&
+            (m.Channel == _activeChannelName ||
+             (IsInDirectCall && m.Channel.StartsWith("direct-call:", StringComparison.Ordinal))));
+        if (!someoneHasCamera && IsRemoteCameraActive)
+        {
+            IsRemoteCameraActive = false;
+            var oldCam = RemoteCameraFrame;
+            RemoteCameraFrame = null;
+            oldCam?.Dispose();
+        }
+
+        if (activeStreamer is not null && !IsScreenSharing)
+        {
+            IsSomeoneStreamingInChannel = true;
+            RemoteStreamerLabel = $"{activeStreamer.Username} está transmitindo";
+            ShowWatchStreamInvite = !IsWatchingRemoteStream;
+        }
+        else
+        {
+            IsSomeoneStreamingInChannel = false;
+            ShowWatchStreamInvite = false;
+            if (IsWatchingRemoteStream)
+            {
+                IsWatchingRemoteStream = false;
+                var oldFrame = RemoteScreenFrame;
+                RemoteScreenFrame = null;
+                oldFrame?.Dispose();
+                _streamAudioService.StopViewerPlayback();
+            }
+        }
+    }
+
+    private void NotifyVoiceJoins(IReadOnlyList<RoomMember> members)
+    {
+        if (!IsConnectedToServer || !IsInVoiceCall)
+        {
+            _joinSoundChannel = null;
+            _joinSoundMembers.Clear();
+            return;
+        }
+
+        var current = new HashSet<string>(
+            members.Where(m => m.Channel == _activeChannelName).Select(m => m.Username),
+            StringComparer.OrdinalIgnoreCase);
+
+        var firstSnapshot = _joinSoundChannel is null;
+        var switchedChannel = !firstSnapshot && _joinSoundChannel != _activeChannelName;
+        var someoneNew = !firstSnapshot && !switchedChannel &&
+                         current.Any(u => !_joinSoundMembers.Contains(u));
+
+        _joinSoundChannel = _activeChannelName;
+        _joinSoundMembers = current;
+
+        if ((someoneNew || switchedChannel) && !IsDeafened)
+        {
+            _sfx.PlayJoinCall();
+        }
+    }
+
+    private void OnRemoteTaggedVoiceReceived(string? senderUsername, byte[] data, int offset, int count)
+    {
+        if (IsInVoiceCall)
+        {
+            _voiceChatService.PlayIncomingVoicePacket(data, offset, count, senderUsername);
+        }
+    }
+
+    [RelayCommand]
+    private void ToggleNoiseSuppressionPopup()
+    {
+        IsNoiseSuppressionPopupOpen = !IsNoiseSuppressionPopupOpen;
+        NoiseSuppressionButtonBackground = IsNoiseSuppressionPopupOpen ? "#2b090c" : "Transparent";
+    }
+
+    [RelayCommand]
+    private void ToggleMicTest() => ToggleAudioMonitor();
+
+    [RelayCommand]
+    private void ToggleMicrophone()
+    {
+        IsMuted = !IsMuted;
+        _voiceChatService.IsMuted = IsMuted;
+
+        if (IsMuted)
+        {
+            _sfx.PlayMute();
+            MicStatusText = "Mutado";
+        }
+        else
+        {
+            _sfx.PlayUnmute();
+            MicStatusText = "Ativo";
+        }
+        RefreshMediaButtonsForTheme();
+    }
+
+    [RelayCommand]
+    private void ToggleDeafen()
+    {
+        IsDeafened = !IsDeafened;
+        _voiceChatService.IsDeafened = IsDeafened;
+
+        if (IsDeafened)
+        {
+            _streamAudioService.ViewerMuted = true;
+        }
+        else
+        {
+            _streamAudioService.ViewerMuted = IsRemoteStreamMuted;
+        }
+        RefreshMediaButtonsForTheme();
+    }
+}

@@ -306,9 +306,16 @@ app.MapPost("/auth/register", async (HttpContext ctx) =>
             return Results.Json(new { ok = false, message = "O nome de usuário deve ter pelo menos 2 caracteres." });
         }
 
-        if (string.IsNullOrWhiteSpace(password) || password.Length < 4)
+        if (string.IsNullOrWhiteSpace(password) ||
+            password.Length < 8 ||
+            !password.Any(char.IsUpper) ||
+            !password.Any(ch => !char.IsLetterOrDigit(ch)))
         {
-            return Results.Json(new { ok = false, message = "A senha deve ter pelo menos 4 caracteres." });
+            return Results.Json(new
+            {
+                ok = false,
+                message = "A senha deve ter no mínimo 8 caracteres, com pelo menos 1 letra maiúscula e 1 caractere especial."
+            });
         }
 
         var passwordHash = HashPassword(password);
@@ -326,11 +333,31 @@ app.MapPost("/auth/register", async (HttpContext ctx) =>
                 return Results.Json(new { ok = false, message = "Este e-mail já está vinculado a outra conta." });
             }
 
-            if (userProfiles.TryGetValue(username, out var existingUser) &&
-                !string.IsNullOrWhiteSpace(existingUser.PasswordHash))
+            static string NormalizeHandle(string u) =>
+                new string((u ?? "").Trim().ToLowerInvariant().Where(c => !char.IsWhiteSpace(c)).ToArray());
+
+            var normalizedNew = NormalizeHandle(username);
+            var handleOwner = userProfiles.Values.FirstOrDefault(p =>
+                !string.IsNullOrWhiteSpace(p.PasswordHash) &&
+                NormalizeHandle(p.Username) == normalizedNew);
+
+            if ((userProfiles.TryGetValue(username, out var existingUser) &&
+                 !string.IsNullOrWhiteSpace(existingUser.PasswordHash)) ||
+                handleOwner is not null)
             {
                 return Results.Json(new { ok = false, message = "Este nome de usuário já está em uso." });
             }
+
+            var usedTags = userProfiles.Values
+                .Where(p => !string.IsNullOrWhiteSpace(p.UserTag))
+                .Select(p => p.UserTag)
+                .ToHashSet(StringComparer.Ordinal);
+            string generatedTag;
+            do
+            {
+                generatedTag = Random.Shared.Next(1000, 10000).ToString("D4");
+            }
+            while (generatedTag == "0143" || usedTags.Contains(generatedTag));
 
             previousProfile = existingUser;
             createdProfile = new StoredUserProfile
@@ -339,7 +366,9 @@ app.MapPost("/auth/register", async (HttpContext ctx) =>
                 Email = email,
                 PasswordHash = passwordHash,
                 CustomStatus = existingUser?.CustomStatus ?? "Disponível nas Sombras",
-                AvatarBase64 = existingUser?.AvatarBase64
+                AvatarBase64 = existingUser?.AvatarBase64,
+                UserId = string.IsNullOrWhiteSpace(existingUser?.UserId) ? Guid.NewGuid().ToString("N") : existingUser.UserId,
+                UserTag = string.IsNullOrWhiteSpace(existingUser?.UserTag) ? generatedTag : existingUser.UserTag
             };
             userProfiles[username] = createdProfile;
         }
@@ -378,6 +407,8 @@ app.MapPost("/auth/register", async (HttpContext ctx) =>
             ok = true,
             username = createdProfile.Username,
             email = createdProfile.Email,
+            userId = createdProfile.UserId,
+            userTag = createdProfile.UserTag,
             customStatus = createdProfile.CustomStatus,
             avatarBase64 = createdProfile.AvatarBase64,
             token = CreateSessionToken(createdProfile.Username),
@@ -444,6 +475,8 @@ app.MapPost("/auth/login", async (HttpContext ctx) =>
             ok = true,
             username = matchedProfile.Username,
             email = matchedProfile.Email,
+            userId = matchedProfile.UserId,
+            userTag = matchedProfile.UserTag,
             customStatus = matchedProfile.CustomStatus,
             avatarBase64 = matchedProfile.AvatarBase64,
             token = CreateSessionToken(matchedProfile.Username),
@@ -1014,6 +1047,36 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
                 }
                 break;
 
+            case "delete_channel":
+                if (sender.Role == "Mestre (Admin)")
+                {
+                    var delIsText = !(root.TryGetProperty("kind", out var delKindProp) &&
+                                      string.Equals(delKindProp.GetString(), "voice", StringComparison.OrdinalIgnoreCase));
+                    var delName = root.TryGetProperty("channelName", out var delNameProp)
+                        ? delNameProp.GetString()?.Trim() ?? ""
+                        : "";
+                    if (!string.IsNullOrEmpty(delName))
+                    {
+                        var removed = false;
+                        lock (channelsLock)
+                        {
+                            var targetList = delIsText ? textChannels : voiceChannels;
+                            if (targetList.Count > 1)
+                            {
+                                removed = targetList.RemoveAll(c => c.Equals(delName, StringComparison.OrdinalIgnoreCase)) > 0;
+                            }
+                        }
+
+                        if (removed)
+                        {
+                            PersistChannels();
+                            Console.WriteLine($"[-] Canal de {(delIsText ? "texto" : "voz")} '{delName}' removido por {sender.Username}");
+                            await BroadcastRoomStateAsync();
+                        }
+                    }
+                }
+                break;
+
             case "toggle_role":
                 if (sender.Role == "Mestre (Admin)")
                 {
@@ -1061,6 +1124,20 @@ async Task ForwardMediaToChannelAsync(ConnectedClient sender, byte[] payload)
     var packetType = payload[0];
     var isVoiceOrCamera = packetType is 3 or 4;
     var isDirectCallChannel = sender.Channel.StartsWith("direct-call:", StringComparison.Ordinal);
+
+    // Empacota voz (3) com o nome do remetente (tipo 5) para controle de volume individual por participante.
+    byte[] outgoingPayload = payload;
+    if (packetType == 3 && payload.Length > 1)
+    {
+        var nameBytes = Encoding.UTF8.GetBytes(sender.Username);
+        var nameLen = Math.Min(nameBytes.Length, 255);
+        outgoingPayload = new byte[2 + nameLen + (payload.Length - 1)];
+        outgoingPayload[0] = 5;
+        outgoingPayload[1] = (byte)nameLen;
+        Buffer.BlockCopy(nameBytes, 0, outgoingPayload, 2, nameLen);
+        Buffer.BlockCopy(payload, 1, outgoingPayload, 2 + nameLen, payload.Length - 1);
+    }
+
     var tasks = new List<Task>();
 
     foreach (var other in clients.Values)
@@ -1073,7 +1150,7 @@ async Task ForwardMediaToChannelAsync(ConnectedClient sender, byte[] payload)
         }
 
         // Vídeo da tela (1) e Áudio da tela (2) vão para quem está assistindo (ou para o amigo na ligação direta);
-        // Voz (3) e Câmera (4) vão para todos na mesma sala/ligação!
+        // Voz (3/5) e Câmera (4) vão para todos na mesma sala/ligação!
         if (!isVoiceOrCamera && !other.IsWatchingStream && !isDirectCallChannel)
         {
             continue;
@@ -1084,7 +1161,7 @@ async Task ForwardMediaToChannelAsync(ConnectedClient sender, byte[] payload)
             continue;
         }
 
-        tasks.Add(SendBinarySafeAsync(other, payload));
+        tasks.Add(SendBinarySafeAsync(other, outgoingPayload));
     }
 
     if (tasks.Count > 0)
@@ -1889,6 +1966,8 @@ sealed class StoredUserProfile
     public string PasswordHash { get; set; } = "";
     public string CustomStatus { get; set; } = "";
     public string? AvatarBase64 { get; set; }
+    public string UserId { get; set; } = "";
+    public string UserTag { get; set; } = "";
 }
 
 sealed class PersistedServerState

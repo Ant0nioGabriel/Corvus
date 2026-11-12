@@ -9,3 +9,4 @@ obj/
 corvus.settings.json
 corvus-server-state.json
 *.pdb
+.env

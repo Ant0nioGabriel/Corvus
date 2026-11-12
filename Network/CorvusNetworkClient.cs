@@ -68,6 +68,7 @@ public sealed class CorvusNetworkClient : IDisposable
     public event Action<Bitmap>? RemoteCameraFrameReceived;
     public event Action<byte[], int, int>? RemoteStreamAudioReceived;
     public event Action<byte[], int, int>? RemoteVoiceReceived;
+    public event Action<string?, byte[], int, int>? RemoteTaggedVoiceReceived;
     public event Action<string>? ConnectionStatusChanged;
     public event Action<DirectCallSignal>? DirectCallSignalReceived;
 
@@ -440,11 +441,22 @@ public sealed class CorvusNetworkClient : IDisposable
         await SendTextAsync(payload);
     }
 
-    public async Task CreateChannelAsync(string channelName, bool isVoice)
+    public async Task CreateChannelAsync(string channelName, bool isVoice = true)
     {
         var payload = JsonSerializer.Serialize(new
         {
             type = "create_channel",
+            channelName,
+            kind = isVoice ? "voice" : "text"
+        });
+        await SendTextAsync(payload);
+    }
+
+    public async Task DeleteChannelAsync(string channelName, bool isVoice)
+    {
+        var payload = JsonSerializer.Serialize(new
+        {
+            type = "delete_channel",
             channelName,
             kind = isVoice ? "voice" : "text"
         });
@@ -689,6 +701,17 @@ public sealed class CorvusNetworkClient : IDisposable
                     else if (data[0] == 3)
                     {
                         RemoteVoiceReceived?.Invoke(data, 1, data.Length - 1);
+                        RemoteTaggedVoiceReceived?.Invoke(null, data, 1, data.Length - 1);
+                    }
+                    else if (data[0] == 5 && data.Length > 2)
+                    {
+                        var nameLen = data[1];
+                        var pcmStart = 2 + nameLen;
+                        if (nameLen > 0 && pcmStart < data.Length)
+                        {
+                            var senderName = Encoding.UTF8.GetString(data, 2, nameLen);
+                            RemoteTaggedVoiceReceived?.Invoke(senderName, data, pcmStart, data.Length - pcmStart);
+                        }
                     }
                     else if (data[0] == 4)
                     {

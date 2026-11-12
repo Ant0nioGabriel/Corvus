@@ -135,7 +135,6 @@ public sealed class ScreenShareService : IDisposable
         ScreenCaptureSource? source)
     {
         var token = captureCancellation.Token;
-        var highResTimerEnabled = TimeBeginPeriod(1) == 0;
 
         try
         {
@@ -169,6 +168,10 @@ public sealed class ScreenShareService : IDisposable
             }
 
             var needsResize = sourceWidth != captureWidth || sourceHeight != captureHeight;
+
+            using var dxgiCapturer = !isWindowCapture ? new DxgiScreenCapturer() : null;
+            var useDxgi = dxgiCapturer is not null &&
+                          dxgiCapturer.TryInitialize(sourceX, sourceY, sourceWidth, sourceHeight);
 
             using var screenBitmap = new GdiBitmap(
                 sourceWidth, sourceHeight, GdiPixelFormat.Format32bppArgb);
@@ -211,15 +214,19 @@ public sealed class ScreenShareService : IDisposable
             var bufferIndex = 0;
             var rowBytes = captureWidth * 4;
             var frameBuffer = new byte[rowBytes * captureHeight];
-            var frameIntervalTicks = (long)(Stopwatch.Frequency / (double)targetFps);
 
             var fpsMeasureStopwatch = Stopwatch.StartNew();
             var framesInWindow = 0;
             double currentMeasuredFps = targetFps;
+            ulong lastEncodedHash = 0;
+            var lastEncodedTicks = 0L;
+            var keyframeIntervalTicks = Stopwatch.Frequency * 2L;
 
-            while (!token.IsCancellationRequested)
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1.0 / targetFps));
+
+            while (await timer.WaitForNextTickAsync(token))
             {
-                var frameStartTicks = Stopwatch.GetTimestamp();
+                var frameChanged = true;
 
                 if (isWindowCapture)
                 {
@@ -231,6 +238,29 @@ public sealed class ScreenShareService : IDisposable
                     finally
                     {
                         screenGraphics.ReleaseHdc(hdc);
+                    }
+                }
+                else if (useDxgi && dxgiCapturer is not null)
+                {
+                    var dxgiStatus = dxgiCapturer.TryCaptureFrame(screenBitmap);
+                    if (dxgiStatus == DxgiScreenCapturer.CaptureStatus.Unchanged)
+                    {
+                        frameChanged = false;
+                    }
+                    else if (dxgiStatus == DxgiScreenCapturer.CaptureStatus.Failed)
+                    {
+                        // Tenta reinicializar DXGI; se falhar, cai no GDI CopyFromScreen.
+                        useDxgi = dxgiCapturer.TryInitialize(sourceX, sourceY, sourceWidth, sourceHeight);
+                        if (!useDxgi)
+                        {
+                            screenGraphics.CopyFromScreen(
+                                sourceX,
+                                sourceY,
+                                0,
+                                0,
+                                new GdiSize(sourceWidth, sourceHeight),
+                                GdiCopyPixelOperation.SourceCopy);
+                        }
                     }
                 }
                 else
@@ -246,55 +276,71 @@ public sealed class ScreenShareService : IDisposable
 
                 var sourceBitmap = screenBitmap;
 
-                if (needsResize && resizedBitmap is not null && resizeGraphics is not null)
+                if (frameChanged && needsResize && resizedBitmap is not null && resizeGraphics is not null)
                 {
                     resizeGraphics.DrawImage(
                         screenBitmap,
                         new GdiRectangle(0, 0, captureWidth, captureHeight));
                     sourceBitmap = resizedBitmap;
                 }
-
-                // Codifica em JPEG leve (fora da UI Thread!) apenas se houver conexão pronta para enviar
-                if (jpegEncoder is not null && ShouldEncodeNetworkFrame?.Invoke() == true)
+                else if (!frameChanged && needsResize && resizedBitmap is not null)
                 {
-                    using var ms = new MemoryStream(64 * 1024);
-                    ms.WriteByte(1); // Byte 0 = 1 (Quadro de vídeo JPEG)
-                    sourceBitmap.Save(ms, jpegEncoder, jpegParams);
-                    EncodedJpegPacketReady?.Invoke(ms.ToArray());
+                    sourceBitmap = resizedBitmap;
                 }
 
-                var bitmapData = sourceBitmap.LockBits(
-                    new GdiRectangle(0, 0, captureWidth, captureHeight),
-                    GdiImageLockMode.ReadOnly,
-                    GdiPixelFormat.Format32bppArgb);
-
-                try
+                if (frameChanged)
                 {
-                    var stride = bitmapData.Stride;
-                    if (Math.Abs(stride) < rowBytes)
-                    {
-                        throw new InvalidOperationException("Stride do frame inválido.");
-                    }
+                    var bitmapData = sourceBitmap.LockBits(
+                        new GdiRectangle(0, 0, captureWidth, captureHeight),
+                        GdiImageLockMode.ReadOnly,
+                        GdiPixelFormat.Format32bppArgb);
 
-                    if (stride == rowBytes)
+                    try
                     {
-                        Marshal.Copy(bitmapData.Scan0, frameBuffer, 0, frameBuffer.Length);
-                    }
-                    else
-                    {
-                        for (var row = 0; row < captureHeight; row++)
+                        var stride = bitmapData.Stride;
+                        if (Math.Abs(stride) < rowBytes)
                         {
-                            Marshal.Copy(
-                                IntPtr.Add(bitmapData.Scan0, row * stride),
-                                frameBuffer,
-                                row * rowBytes,
-                                rowBytes);
+                            throw new InvalidOperationException("Stride do frame inválido.");
+                        }
+
+                        if (stride == rowBytes)
+                        {
+                            Marshal.Copy(bitmapData.Scan0, frameBuffer, 0, frameBuffer.Length);
+                        }
+                        else
+                        {
+                            for (var row = 0; row < captureHeight; row++)
+                            {
+                                Marshal.Copy(
+                                    IntPtr.Add(bitmapData.Scan0, row * stride),
+                                    frameBuffer,
+                                    row * rowBytes,
+                                    rowBytes);
+                            }
                         }
                     }
+                    finally
+                    {
+                        sourceBitmap.UnlockBits(bitmapData);
+                    }
                 }
-                finally
+
+                // Codifica em JPEG apenas quando o quadro mudou ou a cada 2s (keyframe para novos espectadores)
+                if (jpegEncoder is not null && ShouldEncodeNetworkFrame?.Invoke() == true)
                 {
-                    sourceBitmap.UnlockBits(bitmapData);
+                    var nowTicks = Stopwatch.GetTimestamp();
+                    var currentHash = frameChanged ? ComputeFrameSampleHash(frameBuffer) : lastEncodedHash;
+                    var needsKeyframe = (nowTicks - lastEncodedTicks) >= keyframeIntervalTicks;
+
+                    if (currentHash != lastEncodedHash || needsKeyframe)
+                    {
+                        using var ms = new MemoryStream(64 * 1024);
+                        ms.WriteByte(1); // Byte 0 = 1 (Quadro de vídeo JPEG)
+                        sourceBitmap.Save(ms, jpegEncoder, jpegParams);
+                        EncodedJpegPacketReady?.Invoke(ms.ToArray());
+                        lastEncodedHash = currentHash;
+                        lastEncodedTicks = nowTicks;
+                    }
                 }
 
                 framesInWindow++;
@@ -346,24 +392,6 @@ public sealed class ScreenShareService : IDisposable
 
                     FrameCaptured?.Invoke(targetBitmap, metrics);
                 });
-
-                var elapsedTicks = Stopwatch.GetTimestamp() - frameStartTicks;
-                var remainingTicks = frameIntervalTicks - elapsedTicks;
-
-                if (remainingTicks > 0)
-                {
-                    var remainingMs = (remainingTicks * 1000.0) / Stopwatch.Frequency;
-                    if (remainingMs > 2.0)
-                    {
-                        await Task.Delay(TimeSpan.FromMilliseconds(remainingMs - 1.0), token);
-                    }
-
-                    while (Stopwatch.GetTimestamp() - frameStartTicks < frameIntervalTicks &&
-                           !token.IsCancellationRequested)
-                    {
-                        Thread.SpinWait(64);
-                    }
-                }
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -375,11 +403,6 @@ public sealed class ScreenShareService : IDisposable
         }
         finally
         {
-            if (highResTimerEnabled)
-            {
-                TimeEndPeriod(1);
-            }
-
             if (ReferenceEquals(_cts, captureCancellation))
             {
                 _cts = null;
@@ -389,6 +412,20 @@ public sealed class ScreenShareService : IDisposable
 
             captureCancellation.Dispose();
         }
+    }
+
+    private static ulong ComputeFrameSampleHash(byte[] buffer)
+    {
+        const ulong fnvOffset = 14695981039346656037UL;
+        const ulong fnvPrime = 1099511628211UL;
+        var hash = fnvOffset;
+        // Amostragem esparsa (~1 a cada 256 bytes) para detectar mudanças sem custo de CPU.
+        for (var i = 0; i < buffer.Length; i += 256)
+        {
+            hash ^= buffer[i];
+            hash *= fnvPrime;
+        }
+        return hash;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -408,10 +445,4 @@ public sealed class ScreenShareService : IDisposable
 
     [DllImport("user32.dll")]
     private static extern bool PrintWindow(IntPtr hWnd, IntPtr hdcBlt, uint nFlags);
-
-    [DllImport("winmm.dll", EntryPoint = "timeBeginPeriod")]
-    private static extern uint TimeBeginPeriod(uint uPeriod);
-
-    [DllImport("winmm.dll", EntryPoint = "timeEndPeriod")]
-    private static extern uint TimeEndPeriod(uint uPeriod);
 }

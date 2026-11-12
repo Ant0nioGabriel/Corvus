@@ -333,63 +333,72 @@
                             <!-- MODO 2: CANAIS DE TEXTO E VOZ -->
                             <StackPanel IsVisible="{Binding IsServerChannelContext}" Spacing="5">
 
-                                <!-- SEÇÃO: Canais de Texto -->
-                                <Grid ColumnDefinitions="*, Auto" Margin="6,2,4,2">
+                                <!-- SEÇÃO: Canais de Texto (Dinâmicos) -->
+                                <Grid ColumnDefinitions="*, Auto" Margin="6,2,4,2" VerticalAlignment="Center">
                                     <TextBlock Grid.Column="0" Text="CANAIS DE TEXTO"
-                                               Foreground="{StaticResource AccentBrush}" FontWeight="Bold" FontSize="10" LetterSpacing="1"/>
+                                               Foreground="{StaticResource AccentBrush}" FontWeight="Bold" FontSize="10" LetterSpacing="1"
+                                               VerticalAlignment="Center"/>
+                                    <Button Grid.Column="1" Command="{Binding ToggleCreateTextChannelBoxCommand}"
+                                            Background="Transparent" Padding="4,2" CornerRadius="4"
+                                            ToolTip.Tip="Criar novo Canal de Texto">
+                                        <Path Fill="{StaticResource AccentBrush}" Width="12" Height="12" Stretch="Uniform"
+                                              Data="M19,13 L13,13 L13,19 L11,19 L11,13 L5,13 L5,11 L11,11 L11,5 L13,5 L13,11 L19,11 L19,13 Z"/>
+                                    </Button>
                                 </Grid>
 
-                                <!-- # geral -->
-                                <Button Command="{Binding SelectGeralTextChannelCommand}"
-                                        Background="{Binding GeralTextChannelBackground}"
-                                        BorderThickness="0"
-                                        HorizontalAlignment="Stretch" Padding="10,7" CornerRadius="5">
-                                    <Grid ColumnDefinitions="Auto, *, Auto">
-                                        <TextBlock Grid.Column="0" Text="#" Foreground="#a1a1aa" FontSize="16" FontWeight="Bold"
-                                                   Margin="0,0,9,0" VerticalAlignment="Center"/>
-                                        <TextBlock Grid.Column="1" Text="geral" Foreground="{Binding GeralTextChannelForeground}"
-                                                   FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center"/>
-                                    </Grid>
-                                </Button>
+                                <!-- Caixa Rápida para Criar Novo Canal de Texto -->
+                                <Border IsVisible="{Binding IsCreateTextChannelBoxVisible}"
+                                        Background="#0f0f12" BorderBrush="#6e2433" BorderThickness="1"
+                                        CornerRadius="4" Padding="8" Margin="2,0,2,6">
+                                    <StackPanel Spacing="6">
+                                        <TextBox Text="{Binding NewTextChannelName, Mode=TwoWay}"
+                                                 PlaceholderText="Nome do canal de texto..." FontSize="12"/>
+                                        <Button Content="Criar Canal de Texto"
+                                                Command="{Binding CreateNewTextChannelCommand}"
+                                                Background="{StaticResource AccentDeepBrush}" BorderBrush="{StaticResource AccentBrush}" BorderThickness="1"
+                                                Foreground="#ffffff"
+                                                FontWeight="Bold" FontSize="11"
+                                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                                Padding="8,5" CornerRadius="4"/>
+                                    </StackPanel>
+                                </Border>
 
-                                <!-- # musga -->
-                                <Button Command="{Binding SelectMusgaTextChannelCommand}"
-                                        Background="{Binding MusgaTextChannelBackground}"
-                                        BorderThickness="0"
-                                        HorizontalAlignment="Stretch" Padding="10,7" CornerRadius="5">
-                                    <Grid ColumnDefinitions="Auto, *, Auto">
-                                        <TextBlock Grid.Column="0" Text="#" Foreground="#a1a1aa" FontSize="16" FontWeight="Bold"
-                                                   Margin="0,0,9,0" VerticalAlignment="Center"/>
-                                        <TextBlock Grid.Column="1" Text="musga" Foreground="{Binding MusgaTextChannelForeground}"
-                                                   FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center"/>
-                                    </Grid>
-                                </Button>
+                                <!-- Lista Dinâmica de Canais de Texto -->
+                                <ItemsControl ItemsSource="{Binding TextChannels}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <StackPanel Spacing="4"/>
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="models:TextChannelItem">
+                                            <Grid ColumnDefinitions="*, Auto">
+                                                <Button Grid.Column="0"
+                                                        Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).SelectTextChannelItemCommand}"
+                                                        CommandParameter="{Binding}"
+                                                        Background="{Binding Background}"
+                                                        BorderThickness="0"
+                                                        HorizontalAlignment="Stretch" Padding="10,7" CornerRadius="5">
+                                                    <Grid ColumnDefinitions="Auto, *">
+                                                        <TextBlock Grid.Column="0" Text="#" Foreground="#a1a1aa" FontSize="16" FontWeight="Bold"
+                                                                   Margin="0,0,9,0" VerticalAlignment="Center"/>
+                                                        <TextBlock Grid.Column="1" Text="{Binding Name}" Foreground="{Binding Foreground}"
+                                                                   FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center"
+                                                                   TextTrimming="CharacterEllipsis"/>
+                                                    </Grid>
+                                                </Button>
+                                                <Button Grid.Column="1"
+                                                        IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).IsCurrentUserAdmin}"
+                                                        Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).DeleteTextChannelCommand}"
+                                                        CommandParameter="{Binding}"
+                                                        Content="✕" Background="Transparent" Foreground="{StaticResource SecondaryTextBrush}"
+                                                        FontSize="10" Padding="5,4" ToolTip.Tip="Excluir canal de texto"/>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
 
-                                <Button Command="{Binding SelectGemiTextChannelCommand}"
-                                        Background="{Binding GemiTextChannelBackground}"
-                                        BorderThickness="0"
-                                        HorizontalAlignment="Stretch" Padding="10,7" CornerRadius="5">
-                                    <Grid ColumnDefinitions="Auto, *, Auto">
-                                        <TextBlock Grid.Column="0" Text="#" Foreground="#8a7f96" FontSize="16" FontWeight="SemiBold"
-                                                   Margin="0,0,9,0" VerticalAlignment="Center"/>
-                                        <TextBlock Grid.Column="1" Text="gemi" Foreground="{Binding GemiTextChannelForeground}"
-                                                   FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center"/>
-                                    </Grid>
-                                </Button>
-
-                                <Button Command="{Binding SelectMungaTextChannelCommand}"
-                                        Background="{Binding MungaTextChannelBackground}"
-                                        BorderThickness="0"
-                                        HorizontalAlignment="Stretch" Padding="10,7" CornerRadius="5">
-                                    <Grid ColumnDefinitions="Auto, *, Auto">
-                                        <TextBlock Grid.Column="0" Text="#" Foreground="#8a7f96" FontSize="16" FontWeight="SemiBold"
-                                                   Margin="0,0,9,0" VerticalAlignment="Center"/>
-                                        <TextBlock Grid.Column="1" Text="munga" Foreground="{Binding MungaTextChannelForeground}"
-                                                   FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center"/>
-                                    </Grid>
-                                </Button>
-
-                                <!-- SEÇÃO: Canais de Voz -->
+                                <!-- SEÇÃO: Canais de Voz (Dinâmicos) -->
                                 <Grid ColumnDefinitions="*, Auto" Margin="6,14,4,2" VerticalAlignment="Center">
                                     <TextBlock Grid.Column="0" Text="CANAIS DE VOZ"
                                                Foreground="{StaticResource AccentBrush}" FontWeight="Bold" FontSize="10" LetterSpacing="1"
@@ -409,7 +418,7 @@
                                     <StackPanel Spacing="6">
                                         <TextBox Text="{Binding NewChannelName, Mode=TwoWay}"
                                                  PlaceholderText="Nome do canal de voz..." FontSize="12"/>
-                                        <Button Content="Criar Canal"
+                                        <Button Content="Criar Canal de Voz"
                                                 Command="{Binding CreateNewChannelCommand}"
                                                 Background="{StaticResource AccentDeepBrush}" BorderBrush="{StaticResource AccentBrush}" BorderThickness="1"
                                                 Foreground="#ffffff"
@@ -419,190 +428,117 @@
                                     </StackPanel>
                                 </Border>
 
-                                <!-- Canal de Voz 1: Catacumba Geral -->
-                                <Button Command="{Binding JoinCatacumbaCommand}"
-                                    Background="Transparent" BorderThickness="0"
-                                        Padding="8,6" CornerRadius="4"
-                                        HorizontalAlignment="Stretch">
-                                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                        <Path Fill="{StaticResource AccentBrush}" Width="15" Height="15" Stretch="Uniform"
-                                              Data="M3,9 L3,15 L7,15 L12,20 L12,4 L7,9 L3,9 Z M16.5,12 C16.5,10.23 15.48,8.71 14,7.97 L14,16.02 C15.48,15.29 16.5,13.77 16.5,12 Z M14,3.23 L14,5.29 C16.89,6.15 19,8.83 19,12 C19,15.17 16.89,17.85 14,18.71 L14,20.77 C18.01,19.86 21,16.28 21,12 C21,7.72 18.01,4.14 14,3.23 Z"/>
-                                        <TextBlock Text="{Binding CatacumbaChannelTitle}"
-                                                   Foreground="{StaticResource PrimaryTextBrush}" FontWeight="SemiBold" FontSize="13"
-                                                   VerticalAlignment="Center"/>
+                                <!-- Painel Rápido de Volume Individual por Participante -->
+                                <Border IsVisible="{Binding IsMemberVolumePopupOpen}"
+                                        Background="{StaticResource RaisedSurfaceBrush}" BorderBrush="{StaticResource AccentBrush}" BorderThickness="1"
+                                        CornerRadius="6" Padding="8,6" Margin="2,0,2,6">
+                                    <StackPanel Spacing="4">
+                                        <Grid ColumnDefinitions="*, Auto">
+                                            <TextBlock Grid.Column="0" Text="{Binding SelectedVolumeMemberTitle}"
+                                                       Foreground="{StaticResource PrimaryTextBrush}" FontWeight="Bold" FontSize="11"
+                                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                            <Button Grid.Column="1" Content="✕" Command="{Binding CloseMemberVolumePopupCommand}"
+                                                    Background="Transparent" Foreground="{StaticResource SecondaryTextBrush}"
+                                                    FontSize="10" Padding="4,1"/>
+                                        </Grid>
+                                        <Grid ColumnDefinitions="*, Auto" VerticalAlignment="Center">
+                                            <Slider Grid.Column="0" Value="{Binding SelectedMemberVolumePercent, Mode=TwoWay}"
+                                                    Minimum="0" Maximum="200" Margin="0,0,8,0"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding SelectedMemberVolumePercent, StringFormat={}{0:0}%}"
+                                                       Foreground="{StaticResource AccentBrush}" FontWeight="Bold" FontSize="11" VerticalAlignment="Center"/>
+                                        </Grid>
                                     </StackPanel>
-                                </Button>
+                                </Border>
 
-                                <!-- Membros dentro de Catacumba Geral -->
-                                <ItemsControl ItemsSource="{Binding CatacumbaMembers}" Margin="18,0,0,4">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate x:DataType="models:RoomMember">
-                                            <Grid ColumnDefinitions="*, Auto, Auto" Margin="0,1">
-                                                <Button Grid.Column="0"
-                                                        Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).WatchMemberStreamCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        Background="Transparent" Padding="4,3"
-                                                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
-                                                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                                        <!-- Avatar com Borda Vermelho-Sangue quando fala -->
-                                                        <Border Width="24" Height="24" CornerRadius="12"
-                                                                BorderBrush="{Binding SpeakingBorderBrush}" BorderThickness="2"
-                                                                Background="{Binding AvatarBackground}" Padding="1">
-                                                            <Border CornerRadius="11" ClipToBounds="True">
-                                                                <Grid>
-                                                                    <Image Source="/Assets/CorvusIcon.png" IsVisible="{Binding !HasCustomAvatar}" Stretch="UniformToFill"/>
-                                                                    <Image Source="{Binding AvatarBitmap}" IsVisible="{Binding HasCustomAvatar}" Stretch="UniformToFill"/>
-                                                                </Grid>
-                                                            </Border>
-                                                        </Border>
-
-                                                        <TextBlock Text="{Binding Username}"
-                                                                   Foreground="{Binding UsernameForeground}"
-                                                                   FontWeight="SemiBold" FontSize="12"
-                                                                   VerticalAlignment="Center"/>
-
-                                                        <TextBlock Text="{Binding RoleBadge}"
-                                                                   FontSize="11" VerticalAlignment="Center"/>
-
-                                                        <Border IsVisible="{Binding IsStreaming}"
-                                                                Background="{StaticResource AccentBrush}" CornerRadius="3" Padding="5,1"
-                                                                VerticalAlignment="Center">
-                                                            <TextBlock Text="LIVE" Foreground="#ffffff"
-                                                                       FontWeight="ExtraBold" FontSize="9"/>
-                                                        </Border>
-                                                    </StackPanel>
-                                                </Button>
-
-                                                <Button Grid.Column="1"
-                                                        IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).IsCurrentUserAdmin}"
-                                                        Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).PromoteOrDemoteMemberCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        Content="👑" Background="Transparent" FontSize="10" Padding="4,2"
-                                                        ToolTip.Tip="Alternar cargo Mestre (Admin) / Acólito"/>
-                                                <Button Grid.Column="2"
-                                                        IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).IsCurrentUserAdmin}"
-                                                        Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).KickMemberCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        Content="✕" Background="Transparent" Foreground="{StaticResource AccentBrush}" FontSize="10" Padding="4,2"
-                                                        ToolTip.Tip="Desconectar membro da sala"/>
-                                            </Grid>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-
-                                <!-- Canal de Voz 2: Cripta dos Jogos -->
-                                <Button Command="{Binding JoinCriptaCommand}"
-                                    Background="Transparent" BorderThickness="0"
-                                        Padding="8,6" CornerRadius="4"
-                                        HorizontalAlignment="Stretch">
-                                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                        <Path Fill="{StaticResource AccentBrush}" Width="15" Height="15" Stretch="Uniform"
-                                              Data="M3,9 L3,15 L7,15 L12,20 L12,4 L7,9 L3,9 Z M16.5,12 C16.5,10.23 15.48,8.71 14,7.97 L14,16.02 C15.48,15.29 16.5,13.77 16.5,12 Z M14,3.23 L14,5.29 C16.89,6.15 19,8.83 19,12 C19,15.17 16.89,17.85 14,18.71 L14,20.77 C18.01,19.86 21,16.28 21,12 C21,7.72 18.01,4.14 14,3.23 Z"/>
-                                        <TextBlock Text="{Binding CriptaChannelTitle}"
-                                                   Foreground="{StaticResource PrimaryTextBrush}" FontWeight="SemiBold" FontSize="13"
-                                                   VerticalAlignment="Center"/>
-                                    </StackPanel>
-                                </Button>
-
-                                <!-- Membros dentro de Cripta dos Jogos -->
-                                <ItemsControl ItemsSource="{Binding CriptaMembers}" Margin="18,0,0,4">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate x:DataType="models:RoomMember">
-                                            <Grid ColumnDefinitions="*, Auto, Auto" Margin="0,1">
-                                                <Button Grid.Column="0"
-                                                        Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).WatchMemberStreamCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        Background="Transparent" Padding="4,3"
-                                                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
-                                                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                                        <Border Width="24" Height="24" CornerRadius="12"
-                                                                BorderBrush="{Binding SpeakingBorderBrush}" BorderThickness="2"
-                                                                Background="{Binding AvatarBackground}" Padding="1">
-                                                            <Border CornerRadius="11" ClipToBounds="True">
-                                                                <Grid>
-                                                                    <Image Source="/Assets/CorvusIcon.png" IsVisible="{Binding !HasCustomAvatar}" Stretch="UniformToFill"/>
-                                                                    <Image Source="{Binding AvatarBitmap}" IsVisible="{Binding HasCustomAvatar}" Stretch="UniformToFill"/>
-                                                                </Grid>
-                                                            </Border>
-                                                        </Border>
-
-                                                        <TextBlock Text="{Binding Username}"
-                                                                   Foreground="{Binding UsernameForeground}"
-                                                                   FontWeight="SemiBold" FontSize="12"
-                                                                   VerticalAlignment="Center"/>
-
-                                                        <TextBlock Text="{Binding RoleBadge}"
-                                                                   FontSize="11" VerticalAlignment="Center"/>
-
-                                                        <Border IsVisible="{Binding IsStreaming}"
-                                                                Background="{StaticResource AccentBrush}" CornerRadius="3" Padding="5,1"
-                                                                VerticalAlignment="Center">
-                                                            <TextBlock Text="LIVE" Foreground="#ffffff"
-                                                                       FontWeight="ExtraBold" FontSize="9"/>
-                                                        </Border>
-                                                    </StackPanel>
-                                                </Button>
-
-                                                <Button Grid.Column="1"
-                                                        IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).IsCurrentUserAdmin}"
-                                                        Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).PromoteOrDemoteMemberCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        Content="👑" Background="Transparent" FontSize="10" Padding="4,2"
-                                                        ToolTip.Tip="Alternar cargo Mestre (Admin) / Acólito"/>
-                                                <Button Grid.Column="2"
-                                                        IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).IsCurrentUserAdmin}"
-                                                        Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).KickMemberCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        Content="✕" Background="Transparent" Foreground="{StaticResource AccentBrush}" FontSize="10" Padding="4,2"
-                                                        ToolTip.Tip="Desconectar membro da sala"/>
-                                            </Grid>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-
-                                <!-- Canais de Voz Personalizados -->
-                                <ItemsControl ItemsSource="{Binding CustomChannels}">
+                                <!-- Lista Dinâmica de Canais de Voz -->
+                                <ItemsControl ItemsSource="{Binding VoiceChannels}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <StackPanel Spacing="4"/>
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate x:DataType="models:VoiceChannelGroup">
                                             <StackPanel Spacing="2">
-                                                <Button Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).JoinCustomChannelCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        Background="#352b39" BorderBrush="#4b3b4e" BorderThickness="1"
-                                                        Padding="8,6" CornerRadius="4"
-                                                        HorizontalAlignment="Stretch">
-                                                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                                        <Path Fill="{StaticResource AccentBrush}" Width="15" Height="15" Stretch="Uniform"
-                                                              Data="M3,9 L3,15 L7,15 L12,20 L12,4 L7,9 L3,9 Z M16.5,12 C16.5,10.23 15.48,8.71 14,7.97 L14,16.02 C15.48,15.29 16.5,13.77 16.5,12 Z M14,3.23 L14,5.29 C16.89,6.15 19,8.83 19,12 C19,15.17 16.89,17.85 14,18.71 L14,20.77 C18.01,19.86 21,16.28 21,12 C21,7.72 18.01,4.14 14,3.23 Z"/>
-                                                        <TextBlock Text="{Binding Name}"
-                                                                   Foreground="#e4e4e7" FontWeight="SemiBold" FontSize="13"
-                                                                   VerticalAlignment="Center"/>
-                                                    </StackPanel>
-                                                </Button>
+                                                <Grid ColumnDefinitions="*, Auto">
+                                                    <Button Grid.Column="0"
+                                                            Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).JoinCustomChannelCommand}"
+                                                            CommandParameter="{Binding}"
+                                                            Background="Transparent" BorderThickness="0"
+                                                            Padding="8,6" CornerRadius="4"
+                                                            HorizontalAlignment="Stretch">
+                                                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                                            <Path Fill="{StaticResource AccentBrush}" Width="15" Height="15" Stretch="Uniform"
+                                                                  Data="M3,9 L3,15 L7,15 L12,20 L12,4 L7,9 L3,9 Z M16.5,12 C16.5,10.23 15.48,8.71 14,7.97 L14,16.02 C15.48,15.29 16.5,13.77 16.5,12 Z M14,3.23 L14,5.29 C16.89,6.15 19,8.83 19,12 C19,15.17 16.89,17.85 14,18.71 L14,20.77 C18.01,19.86 21,16.28 21,12 C21,7.72 18.01,4.14 14,3.23 Z"/>
+                                                            <TextBlock Text="{Binding Title}"
+                                                                       Foreground="{StaticResource PrimaryTextBrush}" FontWeight="SemiBold" FontSize="13"
+                                                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                                        </StackPanel>
+                                                    </Button>
+                                                    <Button Grid.Column="1"
+                                                            IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).IsCurrentUserAdmin}"
+                                                            Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).DeleteVoiceChannelCommand}"
+                                                            CommandParameter="{Binding}"
+                                                            Content="✕" Background="Transparent" Foreground="{StaticResource SecondaryTextBrush}"
+                                                            FontSize="10" Padding="5,4" ToolTip.Tip="Excluir canal de voz"/>
+                                                </Grid>
 
                                                 <ItemsControl ItemsSource="{Binding Members}" Margin="18,0,0,4">
                                                     <ItemsControl.ItemTemplate>
                                                         <DataTemplate x:DataType="models:RoomMember">
-                                                            <Button Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).WatchMemberStreamCommand}"
-                                                                    CommandParameter="{Binding}"
-                                                                    Background="Transparent" Padding="4,3"
-                                                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
-                                                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                                                    <Border Width="24" Height="24" CornerRadius="4"
-                                                                            BorderBrush="{Binding SpeakingBorderBrush}" BorderThickness="2"
-                                                                            Background="{Binding AvatarBackground}" Padding="1">
-                                                                        <Border CornerRadius="3" ClipToBounds="True">
-                                                                            <Grid>
-                                                                                <Image Source="/Assets/CorvusIcon.png" IsVisible="{Binding !HasCustomAvatar}" Stretch="UniformToFill"/>
-                                                                                <Image Source="{Binding AvatarBitmap}" IsVisible="{Binding HasCustomAvatar}" Stretch="UniformToFill"/>
-                                                                            </Grid>
+                                                            <Grid ColumnDefinitions="*, Auto, Auto, Auto" Margin="0,1">
+                                                                <Button Grid.Column="0"
+                                                                        Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).WatchMemberStreamCommand}"
+                                                                        CommandParameter="{Binding}"
+                                                                        Background="Transparent" Padding="4,3"
+                                                                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
+                                                                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                                                        <Border Width="24" Height="24" CornerRadius="12"
+                                                                                BorderBrush="{Binding SpeakingBorderBrush}" BorderThickness="2"
+                                                                                Background="{Binding AvatarBackground}" Padding="1">
+                                                                            <Border CornerRadius="11" ClipToBounds="True">
+                                                                                <Grid>
+                                                                                    <Image Source="/Assets/CorvusIcon.png" IsVisible="{Binding !HasCustomAvatar}" Stretch="UniformToFill"/>
+                                                                                    <Image Source="{Binding AvatarBitmap}" IsVisible="{Binding HasCustomAvatar}" Stretch="UniformToFill"/>
+                                                                                </Grid>
+                                                                            </Border>
                                                                         </Border>
-                                                                    </Border>
-                                                                    <TextBlock Text="{Binding Username}"
-                                                                               Foreground="{Binding UsernameForeground}"
-                                                                               FontWeight="SemiBold" FontSize="12"
-                                                                               VerticalAlignment="Center"/>
-                                                                </StackPanel>
-                                                            </Button>
+
+                                                                        <TextBlock Text="{Binding Username}"
+                                                                                   Foreground="{Binding UsernameForeground}"
+                                                                                   FontWeight="SemiBold" FontSize="12"
+                                                                                   VerticalAlignment="Center"/>
+
+                                                                        <TextBlock Text="{Binding RoleBadge}"
+                                                                                   FontSize="11" VerticalAlignment="Center"/>
+
+                                                                        <Border IsVisible="{Binding IsStreaming}"
+                                                                                Background="{StaticResource AccentBrush}" CornerRadius="3" Padding="5,1"
+                                                                                VerticalAlignment="Center">
+                                                                            <TextBlock Text="LIVE" Foreground="#ffffff"
+                                                                                       FontWeight="ExtraBold" FontSize="9"/>
+                                                                        </Border>
+                                                                    </StackPanel>
+                                                                </Button>
+
+                                                                <Button Grid.Column="1"
+                                                                        Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).OpenMemberVolumeCommand}"
+                                                                        CommandParameter="{Binding}"
+                                                                        Content="🔊" Background="Transparent" FontSize="10" Padding="4,2"
+                                                                        ToolTip.Tip="Ajustar volume deste participante"/>
+                                                                <Button Grid.Column="2"
+                                                                        IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).IsCurrentUserAdmin}"
+                                                                        Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).PromoteOrDemoteMemberCommand}"
+                                                                        CommandParameter="{Binding}"
+                                                                        Content="👑" Background="Transparent" FontSize="10" Padding="4,2"
+                                                                        ToolTip.Tip="Alternar cargo Mestre (Admin) / Acólito"/>
+                                                                <Button Grid.Column="3"
+                                                                        IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).IsCurrentUserAdmin}"
+                                                                        Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).KickMemberCommand}"
+                                                                        CommandParameter="{Binding}"
+                                                                        Content="✕" Background="Transparent" Foreground="{StaticResource AccentBrush}" FontSize="10" Padding="4,2"
+                                                                        ToolTip.Tip="Desconectar membro da sala"/>
+                                                            </Grid>
                                                         </DataTemplate>
                                                     </ItemsControl.ItemTemplate>
                                                 </ItemsControl>
@@ -2863,7 +2799,7 @@
                         <TextBlock Text="SENHA *" Foreground="#d4d4d8" FontWeight="Bold" FontSize="11"/>
                         <TextBox Text="{Binding AuthPasswordInput, Mode=TwoWay}"
                                  PasswordChar="•"
-                                 PlaceholderText="Mínimo de 4 caracteres"
+                                 PlaceholderText="Mín. 8 caracteres, 1 maiúscula e 1 especial"
                                  Background="#211725" BorderBrush="#38253a" Foreground="#f4f4f5"
                                  CornerRadius="6" Padding="10,8"/>
                     </StackPanel>
