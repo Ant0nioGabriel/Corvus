@@ -474,6 +474,10 @@ public partial class MainViewModel
         OnPropertyChanged(nameof(DarkThemeBorderBrush));
         OnPropertyChanged(nameof(LightThemeBorderBrush));
         RefreshMediaButtonsForTheme();
+        if (!string.IsNullOrWhiteSpace(ActiveTextChannel))
+        {
+            SelectTextChannel(ActiveTextChannel);
+        }
     }
 
     private void ApplyAndSaveTheme(string mode)

@@ -27,6 +27,29 @@ public partial class MainViewModel
     [ObservableProperty]
     private bool _isServerInviteModalOpen;
 
+    [ObservableProperty]
+    private string _inviteSearchQuery = "";
+
+    public System.Collections.Generic.IEnumerable<FriendItem> FilteredInviteFriends
+    {
+        get
+        {
+            var query = (InviteSearchQuery ?? "").Trim();
+            var serverUsernames = AllServerMembers
+                .Select(m => m.Username)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            return FriendsList.Where(f =>
+                f.IsAccepted &&
+                !serverUsernames.Contains(f.Username) &&
+                (string.IsNullOrEmpty(query) ||
+                 f.Username.Contains(query, StringComparison.OrdinalIgnoreCase)));
+        }
+    }
+
+    partial void OnInviteSearchQueryChanged(string value) =>
+        OnPropertyChanged(nameof(FilteredInviteFriends));
+
     private async Task ShowFriendFeedbackAsync(string text)
     {
         FriendActionFeedbackText = text;
@@ -51,6 +74,8 @@ public partial class MainViewModel
     [RelayCommand]
     private void OpenServerInviteModal()
     {
+        InviteSearchQuery = "";
+        OnPropertyChanged(nameof(FilteredInviteFriends));
         IsServerInviteModalOpen = true;
     }
 

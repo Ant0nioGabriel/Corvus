@@ -21,7 +21,7 @@ public sealed record RoomMember(
 
     public string AvatarBackground => IsSpeaking ? "#450a0a" : "#141417";
 
-    public string UsernameForeground => IsSpeaking ? "#ffffff" : "#d4d4d8";
+    public string UsernameForeground => IsSpeaking ? "#23a55a" : "#18181b";
 
     public bool HasCustomAvatar => AvatarBitmap is not null;
 

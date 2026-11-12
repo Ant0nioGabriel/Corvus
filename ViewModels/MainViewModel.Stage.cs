@@ -44,6 +44,24 @@ public partial class MainViewModel
     private bool _isVoiceStageFullscreen;
 
     [ObservableProperty]
+    private bool _isVoiceStageChatOpen;
+
+    public string VoiceStageChatPlaceholder => $"Conversar em {StageChannelTitle}...";
+
+    [RelayCommand]
+    private void ToggleVoiceStageChat() => IsVoiceStageChatOpen = !IsVoiceStageChatOpen;
+
+    [RelayCommand]
+    private async Task OpenVoiceChannelChat(VoiceChannelGroup? channel)
+    {
+        if (channel is not null)
+        {
+            await JoinVoiceChannelAsync(channel.Name);
+        }
+        IsVoiceStageChatOpen = true;
+    }
+
+    [ObservableProperty]
     private string _stageMessagePreviewText = "";
 
     [ObservableProperty]
@@ -107,7 +125,7 @@ public partial class MainViewModel
 
     public string StageChannelTitle => _activeChannelName;
 
-    public int VoiceStageColumn => IsVoiceStageFullscreen ? 0 : 2;
+    public int VoiceStageColumn => IsVoiceStageFullscreen ? 0 : 3;
 
     public Avalonia.Thickness VoiceStageMargin => IsVoiceStageFullscreen
         ? new Avalonia.Thickness(0)
@@ -127,7 +145,7 @@ public partial class MainViewModel
 
     public int VoiceStageColumnSpan => !IsVoiceChannelStageVisible
         ? 1
-        : IsVoiceStageFullscreen ? 4 : 2;
+        : IsVoiceStageFullscreen ? 5 : 2;
 
     public bool IsScreenSharePickerVisible => IsScreenSharePanelVisible && !IsScreenSharing;
 

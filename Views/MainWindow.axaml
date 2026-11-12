@@ -89,6 +89,14 @@
     </Window.Resources>
 
     <Window.Styles>
+        <Style Selector="Grid.channel-row StackPanel.channel-actions">
+            <Setter Property="Opacity" Value="0"/>
+            <Setter Property="IsHitTestVisible" Value="False"/>
+        </Style>
+        <Style Selector="Grid.channel-row:pointerover StackPanel.channel-actions">
+            <Setter Property="Opacity" Value="1"/>
+            <Setter Property="IsHitTestVisible" Value="True"/>
+        </Style>
         <Style Selector="Button">
             <Setter Property="CornerRadius" Value="4"/>
             <Setter Property="Cursor" Value="Hand"/>
@@ -121,8 +129,15 @@
     <!-- Grid Raiz -->
     <Grid>
 
-        <!-- Layout principal em quatro colunas -->
-        <Grid ColumnDefinitions="56, 184, *, Auto">
+        <!-- Layout principal com divisor redimensionável (GridSplitter) estilo Discord -->
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="56"/>
+                <ColumnDefinition Width="220" MinWidth="160" MaxWidth="380"/>
+                <ColumnDefinition Width="4"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
 
             <!-- ========================================================================= -->
             <!-- COLUNA 0: BARRA DE SERVIDORES (Preto Obsidiana & Carmesim)                -->
@@ -228,21 +243,14 @@
                                        TextTrimming="CharacterEllipsis" MaxLines="1"/>
                         </StackPanel>
 
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6"
-                                    IsVisible="{Binding IsServerChannelContext}">
-                            <Button Content="Convidar"
-                                    Command="{Binding OpenServerInviteModalCommand}"
-                                    Background="{StaticResource AccentBrush}"
-                                    Foreground="White" BorderThickness="0" Padding="10,5"
-                                    FontWeight="SemiBold" FontSize="12" CornerRadius="4"
-                                    ToolTip.Tip="Convidar amigos para o servidor"/>
-                            <Button Command="{Binding OpenServerInviteModalCommand}"
-                                    Background="Transparent" Padding="6" CornerRadius="4"
-                                    ToolTip.Tip="Convidar amigos para o servidor">
-                                <Path Fill="{StaticResource AccentBrush}" Width="15" Height="15" Stretch="Uniform"
-                                      Data="M15,12 C17.21,12 19,10.21 19,8 C19,5.79 17.21,4 15,4 C12.79,4 11,5.79 11,8 C11,10.21 12.79,12 15,12 Z M6,10 L6,7 L4,7 L4,10 L1,10 L1,12 L4,12 L4,15 L6,15 L6,12 L9,12 L9,10 L6,10 Z M15,14 C12.33,14 7,15.34 7,18 L7,20 L23,20 L23,18 C23,15.34 17.67,14 15,14 Z"/>
-                            </Button>
-                        </StackPanel>
+                        <Button Grid.Column="1"
+                                Command="{Binding OpenServerInviteModalCommand}"
+                                IsVisible="{Binding IsServerChannelContext}"
+                                Background="Transparent" Padding="6" CornerRadius="4"
+                                ToolTip.Tip="Convidar pessoas para o servidor">
+                            <Path Fill="{StaticResource PrimaryTextBrush}" Width="16" Height="16" Stretch="Uniform"
+                                  Data="M15,12 C17.21,12 19,10.21 19,8 C19,5.79 17.21,4 15,4 C12.79,4 11,5.79 11,8 C11,10.21 12.79,12 15,12 Z M6,10 L6,7 L4,7 L4,10 L1,10 L1,12 L4,12 L4,15 L6,15 L6,12 L9,12 L9,10 L6,10 Z M15,14 C12.33,14 7,15.34 7,18 L7,20 L23,20 L23,18 C23,15.34 17.67,14 15,14 Z"/>
+                        </Button>
                     </Grid>
                 </Border>
 
@@ -372,7 +380,7 @@
                                     </ItemsControl.ItemsPanel>
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate x:DataType="models:TextChannelItem">
-                                            <Grid ColumnDefinitions="*, Auto">
+                                            <Grid Classes="channel-row" Background="Transparent" ColumnDefinitions="*, Auto">
                                                 <Button Grid.Column="0"
                                                         Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).SelectTextChannelItemCommand}"
                                                         CommandParameter="{Binding}"
@@ -387,12 +395,16 @@
                                                                    TextTrimming="CharacterEllipsis"/>
                                                     </Grid>
                                                 </Button>
-                                                <Button Grid.Column="1"
-                                                        IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).IsCurrentUserAdmin}"
-                                                        Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).DeleteTextChannelCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        Content="✕" Background="Transparent" Foreground="{StaticResource SecondaryTextBrush}"
-                                                        FontSize="10" Padding="5,4" ToolTip.Tip="Excluir canal de texto"/>
+                                                <StackPanel Grid.Column="1" Classes="channel-actions" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                                                    <Button IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).IsCurrentUserAdmin}"
+                                                            Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).OpenTextChannelSettingsCommand}"
+                                                            CommandParameter="{Binding}"
+                                                            Background="Transparent" Padding="5,4" CornerRadius="4"
+                                                            ToolTip.Tip="Editar canal">
+                                                        <Path Fill="{StaticResource SecondaryTextBrush}" Width="13" Height="13" Stretch="Uniform"
+                                                              Data="M19.14,12.94 C19.18,12.64 19.2,12.33 19.2,12 C19.2,11.68 19.18,11.36 19.13,11.06 L21.16,9.48 C21.34,9.34 21.39,9.07 21.28,8.87 L19.36,5.55 C19.24,5.33 18.99,5.26 18.77,5.33 L16.38,6.29 C15.88,5.91 15.35,5.59 14.76,5.35 L14.4,2.81 C14.36,2.57 14.16,2.4 13.92,2.4 L10.08,2.4 C9.84,2.4 9.65,2.57 9.61,2.81 L9.25,5.35 C8.66,5.59 8.12,5.92 7.63,6.29 L5.24,5.33 C5.02,5.25 4.77,5.33 4.65,5.55 L2.74,8.87 C2.62,9.08 2.66,9.34 2.86,9.48 L4.89,11.06 C4.84,11.36 4.8,11.69 4.8,12 C4.8,12.31 4.82,12.64 4.87,12.94 L2.84,14.52 C2.66,14.66 2.61,14.93 2.72,15.13 L4.64,18.45 C4.76,18.67 5.01,18.74 5.23,18.67 L7.62,17.71 C8.12,18.09 8.65,18.41 9.24,18.65 L9.6,21.19 C9.65,21.43 9.84,21.6 10.08,21.6 L13.92,21.6 C14.16,21.6 14.36,21.43 14.39,21.19 L14.75,18.65 C15.34,18.41 15.88,18.09 16.37,17.71 L18.76,18.67 C18.98,18.75 19.23,18.67 19.35,18.45 L21.27,15.13 C21.39,14.91 21.34,14.66 21.15,14.52 L19.14,12.94 Z M12,15.6 C10.02,15.6 8.4,13.98 8.4,12 C8.4,10.02 10.02,8.4 12,8.4 C13.98,8.4 15.6,10.02 15.6,12 C15.6,13.98 13.98,15.6 12,15.6 Z"/>
+                                                    </Button>
+                                                </StackPanel>
                                             </Grid>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
@@ -460,7 +472,7 @@
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate x:DataType="models:VoiceChannelGroup">
                                             <StackPanel Spacing="2">
-                                                <Grid ColumnDefinitions="*, Auto">
+                                                <Grid Classes="channel-row" Background="Transparent" ColumnDefinitions="*, Auto">
                                                     <Button Grid.Column="0"
                                                             Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).JoinCustomChannelCommand}"
                                                             CommandParameter="{Binding}"
@@ -475,12 +487,29 @@
                                                                        VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                                                         </StackPanel>
                                                     </Button>
-                                                    <Button Grid.Column="1"
-                                                            IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).IsCurrentUserAdmin}"
-                                                            Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).DeleteVoiceChannelCommand}"
-                                                            CommandParameter="{Binding}"
-                                                            Content="✕" Background="Transparent" Foreground="{StaticResource SecondaryTextBrush}"
-                                                            FontSize="10" Padding="5,4" ToolTip.Tip="Excluir canal de voz"/>
+                                                    <StackPanel Grid.Column="1" Classes="channel-actions" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                                                        <Button Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).OpenVoiceChannelChatCommand}"
+                                                                CommandParameter="{Binding}"
+                                                                Background="Transparent" Padding="4,4" CornerRadius="4"
+                                                                ToolTip.Tip="Abrir conversa do canal de voz">
+                                                            <Path Fill="{StaticResource SecondaryTextBrush}" Width="13" Height="13" Stretch="Uniform"
+                                                                  Data="M20,2 L4,2 C2.9,2 2,2.9 2,4 L2,22 L6,18 L20,18 C21.1,18 22,17.1 22,16 L22,4 C22,2.9 21.1,2 20,2 Z"/>
+                                                        </Button>
+                                                        <Button Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).OpenServerInviteModalCommand}"
+                                                                Background="Transparent" Padding="4,4" CornerRadius="4"
+                                                                ToolTip.Tip="Convidar amigos">
+                                                            <Path Fill="{StaticResource SecondaryTextBrush}" Width="13" Height="13" Stretch="Uniform"
+                                                                  Data="M15,12 C17.21,12 19,10.21 19,8 C19,5.79 17.21,4 15,4 C12.79,4 11,5.79 11,8 C11,10.21 12.79,12 15,12 Z M6,10 L6,7 L4,7 L4,10 L1,10 L1,12 L4,12 L4,15 L6,15 L6,12 L9,12 L9,10 L6,10 Z M15,14 C12.33,14 7,15.34 7,18 L7,20 L23,20 L23,18 C23,15.34 17.67,14 15,14 Z"/>
+                                                        </Button>
+                                                        <Button IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).IsCurrentUserAdmin}"
+                                                                Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).OpenVoiceChannelSettingsCommand}"
+                                                                CommandParameter="{Binding}"
+                                                                Background="Transparent" Padding="4,4" CornerRadius="4"
+                                                                ToolTip.Tip="Editar canal">
+                                                            <Path Fill="{StaticResource SecondaryTextBrush}" Width="13" Height="13" Stretch="Uniform"
+                                                                  Data="M19.14,12.94 C19.18,12.64 19.2,12.33 19.2,12 C19.2,11.68 19.18,11.36 19.13,11.06 L21.16,9.48 C21.34,9.34 21.39,9.07 21.28,8.87 L19.36,5.55 C19.24,5.33 18.99,5.26 18.77,5.33 L16.38,6.29 C15.88,5.91 15.35,5.59 14.76,5.35 L14.4,2.81 C14.36,2.57 14.16,2.4 13.92,2.4 L10.08,2.4 C9.84,2.4 9.65,2.57 9.61,2.81 L9.25,5.35 C8.66,5.59 8.12,5.92 7.63,6.29 L5.24,5.33 C5.02,5.25 4.77,5.33 4.65,5.55 L2.74,8.87 C2.62,9.08 2.66,9.34 2.86,9.48 L4.89,11.06 C4.84,11.36 4.8,11.69 4.8,12 C4.8,12.31 4.82,12.64 4.87,12.94 L2.84,14.52 C2.66,14.66 2.61,14.93 2.72,15.13 L4.64,18.45 C4.76,18.67 5.01,18.74 5.23,18.67 L7.62,17.71 C8.12,18.09 8.65,18.41 9.24,18.65 L9.6,21.19 C9.65,21.43 9.84,21.6 10.08,21.6 L13.92,21.6 C14.16,21.6 14.36,21.43 14.39,21.19 L14.75,18.65 C15.34,18.41 15.88,18.09 16.37,17.71 L18.76,18.67 C18.98,18.75 19.23,18.67 19.35,18.45 L21.27,15.13 C21.39,14.91 21.34,14.66 21.15,14.52 L19.14,12.94 Z M12,15.6 C10.02,15.6 8.4,13.98 8.4,12 C8.4,10.02 10.02,8.4 12,8.4 C13.98,8.4 15.6,10.02 15.6,12 C15.6,13.98 13.98,15.6 12,15.6 Z"/>
+                                                        </Button>
+                                                    </StackPanel>
                                                 </Grid>
 
                                                 <ItemsControl ItemsSource="{Binding Members}" Margin="18,0,0,4">
@@ -505,7 +534,7 @@
                                                                         </Border>
 
                                                                         <TextBlock Text="{Binding Username}"
-                                                                                   Foreground="{Binding UsernameForeground}"
+                                                                                   Foreground="{StaticResource PrimaryTextBrush}"
                                                                                    FontWeight="SemiBold" FontSize="12"
                                                                                    VerticalAlignment="Center"/>
 
@@ -782,8 +811,16 @@
                 </Border>
             </Grid>
 
+            <!-- Divisor redimensionável entre Canais e Palco Central -->
+            <GridSplitter Grid.Column="2"
+                          IsVisible="{Binding !IsVoiceStageFullscreen}"
+                          ResizeDirection="Columns"
+                          ResizeBehavior="PreviousAndNext"
+                          Background="Transparent"
+                          Width="4"/>
+
             <!-- ========================================================================= -->
-            <!-- COLUNA 2: PALCO CENTRAL -->
+            <!-- COLUNA 3: PALCO CENTRAL -->
             <!-- ========================================================================= -->
             <Grid Grid.Column="{Binding VoiceStageColumn}"
                 Grid.ColumnSpan="{Binding VoiceStageColumnSpan}"
@@ -990,18 +1027,18 @@
                                                 <Button Command="{Binding ToggleMicrophoneCommand}"
                                                         Background="Transparent" Padding="8,4" CornerRadius="6"
                                                         ToolTip.Tip="{Binding MicStatusText}">
-                                                    <Path Fill="{Binding MicForeground}" Width="16" Height="16" Stretch="Uniform"
+                                                    <Path Fill="#ffffff" Width="16" Height="16" Stretch="Uniform"
                                                           Data="M12,14 C13.66,14 15,12.66 15,11 L15,5 C15,3.34 13.66,2 12,2 C10.34,2 9,3.34 9,5 L9,11 C9,12.66 10.34,14 12,14 Z M17,11 C17,13.76 14.76,16 12,16 C9.24,16 7,13.76 7,11 L5,11 C5,14.53 7.61,17.43 11,17.92 L11,21 L13,21 L13,17.92 C16.39,17.43 19,14.53 19,11 L17,11 Z"/>
                                                 </Button>
                                                 <Button Command="{Binding ToggleAudioSettingsCommand}"
                                                         Background="Transparent" Padding="4,4" CornerRadius="4"
                                                         ToolTip.Tip="Opções de entrada de áudio">
-                                                    <TextBlock Text="⌄" Foreground="#b5bac1" FontSize="12" FontWeight="Bold" Margin="0,-3,0,0"/>
+                                                    <TextBlock Text="⌄" Foreground="#ffffff" FontSize="12" FontWeight="Bold" Margin="0,-3,0,0"/>
                                                 </Button>
                                                 <Button Command="{Binding ToggleCameraCommand}"
                                                         Background="Transparent" Padding="8,4" CornerRadius="6"
                                                         ToolTip.Tip="Ligar/Desligar Câmera">
-                                                    <Path Fill="#e4e4e7" Width="16" Height="16" Stretch="Uniform"
+                                                    <Path Fill="#ffffff" Width="16" Height="16" Stretch="Uniform"
                                                           Data="M17,10.5 L17,7 C17,6.45 16.55,6 16,6 L4,6 C3.45,6 3,6.45 3,7 L3,17 C3,17.55 3.45,18 4,18 L16,18 C16.55,18 17,17.55 17,17 L17,13.5 L21,17.5 L21,6.5 L17,10.5 Z"/>
                                                 </Button>
                                             </StackPanel>
@@ -1014,19 +1051,19 @@
                                                 <Button Command="{Binding OpenOrStopScreenShareCommand}"
                                                         Background="Transparent" Padding="8,4" CornerRadius="6"
                                                         ToolTip.Tip="Compartilhar sua tela">
-                                                    <Path Fill="#e4e4e7" Width="16" Height="16" Stretch="Uniform"
+                                                    <Path Fill="#ffffff" Width="16" Height="16" Stretch="Uniform"
                                                           Data="M20,18 C21.1,18 22,17.1 22,16 L22,6 C22,4.89 21.1,4 20,4 L4,4 C2.89,4 2,4.89 2,6 L2,16 C2,17.1 2.89,18 4,18 L0,18 L0,20 L24,20 L24,18 L20,18 Z M4,6 L20,6 L20,16 L4,16 L4,6 Z"/>
                                                 </Button>
                                                 <Button Command="{Binding ToggleDeafenCommand}"
                                                         Background="Transparent" Padding="8,4" CornerRadius="6"
                                                         ToolTip.Tip="Silenciar áudio / Supressão">
-                                                    <Path Fill="{Binding DeafenForeground}" Width="16" Height="16" Stretch="Uniform"
+                                                    <Path Fill="#ffffff" Width="16" Height="16" Stretch="Uniform"
                                                           Data="M12,1 C7.03,1 3,5.03 3,10 L3,17 C3,18.66 4.34,20 6,20 L9,20 L9,12 L5,12 L5,10 C5,6.13 8.13,3 12,3 C15.87,3 19,6.13 19,10 L19,12 L15,12 L15,20 L18,20 C19.66,20 21,18.66 21,17 L21,10 C21,5.03 16.97,1 12,1 Z"/>
                                                 </Button>
                                                 <Button Command="{Binding ToggleAudioSettingsCommand}"
                                                         Background="Transparent" Padding="8,4" CornerRadius="6"
                                                         ToolTip.Tip="Mais configurações">
-                                                    <TextBlock Text="⋯" Foreground="#e4e4e7" FontSize="15" FontWeight="Bold" VerticalAlignment="Center"/>
+                                                    <TextBlock Text="⋯" Foreground="#ffffff" FontSize="15" FontWeight="Bold" VerticalAlignment="Center"/>
                                                 </Button>
                                             </StackPanel>
                                         </Border>
@@ -1478,15 +1515,25 @@
                 </Grid>
 
                 <Grid Grid.Row="1" IsVisible="{Binding IsVoiceChannelStageVisible}"
-                      Background="{StaticResource CanvasBrush}">
-                    <Grid Margin="{Binding VoiceStageMargin}" RowDefinitions="Auto,*,Auto" RowSpacing="10">
-                        <Grid Grid.Row="0" ColumnDefinitions="*" IsVisible="{Binding !IsVoiceStageFullscreen}">
-                            <StackPanel Grid.Row="0" Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                      Background="{StaticResource CanvasBrush}" ColumnDefinitions="*, Auto">
+                    <Grid Grid.Column="0" Margin="{Binding VoiceStageMargin}" RowDefinitions="Auto,*,Auto" RowSpacing="10">
+                        <Grid Grid.Row="0" ColumnDefinitions="*, Auto" IsVisible="{Binding !IsVoiceStageFullscreen}">
+                            <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
                                 <TextBlock Text="{Binding StageChannelTitle}" Foreground="{StaticResource PrimaryTextBrush}"
                                            FontSize="16" FontWeight="Bold"/>
                                 <TextBlock Text="Clique em um participante para colocá-lo em destaque"
                                            Foreground="{StaticResource SecondaryTextBrush}" FontSize="11"/>
                             </StackPanel>
+                            <Button Grid.Column="1" Command="{Binding ToggleVoiceStageChatCommand}"
+                                    Background="{StaticResource RaisedSurfaceBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
+                                    Padding="9,6" CornerRadius="6" VerticalAlignment="Center"
+                                    ToolTip.Tip="Abrir / Fechar chat do canal de voz">
+                                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                    <Path Fill="{StaticResource PrimaryTextBrush}" Width="14" Height="14" Stretch="Uniform"
+                                          Data="M20,2 L4,2 C2.9,2 2,2.9 2,4 L2,22 L6,18 L20,18 C21.1,18 22,17.1 22,16 L22,4 C22,2.9 21.1,2 20,2 Z"/>
+                                    <TextBlock Text="Abrir Chat" Foreground="{StaticResource PrimaryTextBrush}" FontSize="11" FontWeight="SemiBold"/>
+                                </StackPanel>
+                            </Button>
                         </Grid>
 
                         <Grid Grid.Row="1" Margin="{Binding VoiceStageMediaMargin}">
@@ -1646,17 +1693,17 @@
                                     <Button Command="{Binding ToggleMicrophoneCommand}" Background="Transparent"
                                             Foreground="{Binding MicForeground}" Padding="9,6"
                                             ToolTip.Tip="Silenciar/ativar microfone">
-                                        <Path Fill="{Binding MicForeground}" Width="17" Height="17" Stretch="Uniform"
+                                        <Path Fill="#ffffff" Width="17" Height="17" Stretch="Uniform"
                                               Data="M12,14 C13.66,14 15,12.66 15,11 L15,5 C15,3.34 13.66,2 12,2 C10.34,2 9,3.34 9,5 L9,11 C9,12.66 10.34,14 12,14 Z M17,11 C17,13.76 14.76,16 12,16 C9.24,16 7,13.76 7,11 L5,11 C5,14.53 7.61,17.43 11,17.92 L11,21 L13,21 L13,17.92 C16.39,17.43 19,14.53 19,11 L17,11 Z"/>
                                     </Button>
                                     <Button Command="{Binding ToggleAudioSettingsCommand}" Background="Transparent"
-                                            Foreground="{StaticResource SecondaryTextBrush}" Padding="4,6" ToolTip.Tip="Configurações de entrada">
+                                            Foreground="#ffffff" Padding="4,6" ToolTip.Tip="Configurações de entrada">
                                         <TextBlock Text="⌄" FontWeight="Bold"/>
                                     </Button>
                                     <Button Command="{Binding ToggleCameraCommand}" Background="Transparent"
                                             Foreground="{Binding CameraButtonForeground}" Padding="9,6"
                                             ToolTip.Tip="Ligar/desligar câmera">
-                                        <Path Fill="{Binding CameraButtonForeground}" Width="17" Height="17" Stretch="Uniform"
+                                        <Path Fill="#ffffff" Width="17" Height="17" Stretch="Uniform"
                                               Data="M17,10.5 L17,7 C17,6.45 16.55,6 16,6 L4,6 C3.45,6 3,6.45 3,7 L3,17 C3,17.55 3.45,18 4,18 L16,18 C16.55,18 17,17.55 17,17 L17,13.5 L21,17.5 L21,6.5 L17,10.5 Z"/>
                                     </Button>
                                 </StackPanel>
@@ -1666,27 +1713,27 @@
                                 <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
                                     <Button Command="{Binding OpenOrStopScreenShareCommand}"
                                             IsVisible="{Binding !IsScreenSharing}" Background="Transparent"
-                                            Foreground="{StaticResource PrimaryTextBrush}" Padding="9,6"
+                                            Foreground="#ffffff" Padding="9,6"
                                             ToolTip.Tip="Compartilhar tela">
-                                        <Path Fill="{StaticResource PrimaryTextBrush}" Width="18" Height="18" Stretch="Uniform"
+                                        <Path Fill="#ffffff" Width="18" Height="18" Stretch="Uniform"
                                               Data="M20,3 L4,3 C2.89,3 2,3.89 2,5 L2,15 C2,16.1 2.89,17 4,17 L10,17 L10,19 L8,19 L8,21 L16,21 L16,19 L14,19 L14,17 L20,17 C21.1,17 22,16.1 22,15 L22,5 C22,3.89 21.1,3 20,3 Z M4,5 L20,5 L20,15 L4,15 Z"/>
                                     </Button>
                                     <Button Command="{Binding ChangeCaptureSourceCommand}"
                                             IsVisible="{Binding IsScreenSharing}" Background="Transparent"
-                                            Foreground="{StaticResource PrimaryTextBrush}" Padding="9,6"
+                                            Foreground="#ffffff" Padding="9,6"
                                             ToolTip.Tip="Trocar janela/tela">
-                                        <TextBlock Text="↻" FontSize="18"/>
+                                        <TextBlock Text="↻" FontSize="18" Foreground="#ffffff"/>
                                     </Button>
                                     <Button Command="{Binding ToggleDeafenCommand}" Background="Transparent"
                                             Foreground="{Binding DeafenForeground}" Padding="9,6"
                                             ToolTip.Tip="Desativar/ativar áudio">
-                                        <Path Fill="{Binding DeafenForeground}" Width="18" Height="18" Stretch="Uniform"
+                                        <Path Fill="#ffffff" Width="18" Height="18" Stretch="Uniform"
                                               Data="M12,3 C7.03,3 3,7.03 3,12 L3,19 C3,20.1 3.9,21 5,21 L8,21 L8,13 L5,13 L5,12 C5,8.13 8.13,5 12,5 C15.87,5 19,8.13 19,12 L19,13 L16,13 L16,21 L19,21 C20.1,21 21,20.1 21,19 L21,12 C21,7.03 16.97,3 12,3 Z"/>
                                     </Button>
                                         <Button x:Name="StageMenuButton" Command="{Binding ToggleVoiceStageMenuCommand}" Background="Transparent"
-                                            Foreground="{StaticResource PrimaryTextBrush}" Padding="9,6"
+                                            Foreground="#ffffff" Padding="9,6"
                                             ToolTip.Tip="Mais opções">
-                                        <TextBlock Text="⋯" FontSize="20" FontWeight="Bold"/>
+                                        <TextBlock Text="⋯" FontSize="20" FontWeight="Bold" Foreground="#ffffff"/>
                                     </Button>
                                 </StackPanel>
                             </Border>
@@ -1760,6 +1807,77 @@
                                 </Border>
                             </Popup>
                     </Grid>
+
+                    <!-- Chat Lateral do Canal de Voz (Estilo Discord) -->
+                    <Border Grid.Column="1" Width="320"
+                            IsVisible="{Binding IsVoiceStageChatOpen}"
+                            Background="{StaticResource SidebarBrush}"
+                            BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1,0,0,0">
+                        <Grid RowDefinitions="44, *, Auto">
+                            <Border Grid.Row="0" Background="{StaticResource HeaderBrush}"
+                                    BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="0,0,0,1" Padding="12,0">
+                                <Grid ColumnDefinitions="Auto, *, Auto" VerticalAlignment="Center">
+                                    <Path Grid.Column="0" Fill="{StaticResource SecondaryTextBrush}" Width="15" Height="15" Stretch="Uniform"
+                                          Margin="0,0,8,0"
+                                          Data="M20,2 L4,2 C2.9,2 2,2.9 2,4 L2,22 L6,18 L20,18 C21.1,18 22,17.1 22,16 L22,4 C22,2.9 21.1,2 20,2 Z"/>
+                                    <TextBlock Grid.Column="1" Text="{Binding StageChannelTitle}"
+                                               Foreground="{StaticResource PrimaryTextBrush}" FontWeight="Bold" FontSize="13"
+                                               TextTrimming="CharacterEllipsis"/>
+                                    <Button Grid.Column="2" Content="✕" Command="{Binding ToggleVoiceStageChatCommand}"
+                                            Background="Transparent" Foreground="{StaticResource SecondaryTextBrush}"
+                                            FontSize="13" Padding="6,2"/>
+                                </Grid>
+                            </Border>
+
+                            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="12,10">
+                                <ItemsControl ItemsSource="{Binding ChatMessages}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <StackPanel Spacing="10"/>
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="models:ChatMessage">
+                                            <Grid ColumnDefinitions="Auto, *">
+                                                <Border Grid.Column="0" Width="30" Height="30" CornerRadius="15"
+                                                        ClipToBounds="True" Background="{StaticResource RaisedSurfaceBrush}"
+                                                        VerticalAlignment="Top" Margin="0,2,10,0">
+                                                    <Grid>
+                                                        <Image Source="/Assets/CorvusIcon.png" IsVisible="{Binding !HasSenderAvatar}" Stretch="UniformToFill"/>
+                                                        <Image Source="{Binding SenderAvatar}" IsVisible="{Binding HasSenderAvatar}" Stretch="UniformToFill"/>
+                                                    </Grid>
+                                                </Border>
+                                                <StackPanel Grid.Column="1" Spacing="2">
+                                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                                        <TextBlock Text="{Binding Sender}" Foreground="{StaticResource AccentBrush}" FontWeight="Bold" FontSize="12"/>
+                                                        <TextBlock Text="{Binding Timestamp}" Foreground="{StaticResource SecondaryTextBrush}" FontSize="10" VerticalAlignment="Bottom"/>
+                                                    </StackPanel>
+                                                    <TextBlock Text="{Binding Content}" IsVisible="{Binding HasText}"
+                                                               Foreground="{StaticResource PrimaryTextBrush}" FontSize="13" TextWrapping="Wrap"/>
+                                                </StackPanel>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+
+                            <Border Grid.Row="2" Background="{StaticResource RaisedSurfaceBrush}"
+                                    BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
+                                    CornerRadius="8" Margin="10" Padding="10,6">
+                                <Grid ColumnDefinitions="*, Auto">
+                                    <TextBox Grid.Column="0" Classes="seamless-input"
+                                             Text="{Binding ChatInputText, Mode=TwoWay}"
+                                             PlaceholderText="{Binding VoiceStageChatPlaceholder}"
+                                             KeyDown="ChatInputTextBox_KeyDown"
+                                             Background="Transparent" BorderThickness="0"
+                                             Foreground="{StaticResource PrimaryTextBrush}" FontSize="13"/>
+                                    <Button Grid.Column="1" Content="➤" Command="{Binding SendChatMessageCommand}"
+                                            Background="Transparent" Foreground="{StaticResource AccentBrush}"
+                                            FontSize="14" Padding="6,2"/>
+                                </Grid>
+                            </Border>
+                        </Grid>
+                    </Border>
                 </Grid>
 
                 <!-- 3. BARRA INFERIOR DE MENSAGEM (Adaptável ao Tema) -->
@@ -1832,9 +1950,9 @@
             </Grid>
 
             <!-- ========================================================================= -->
-            <!-- COLUNA 3: LISTA DE MEMBROS ONLINE À DIREITA (Exibida apenas no Servidor)  -->
+            <!-- COLUNA 4: LISTA DE MEMBROS ONLINE À DIREITA (Exibida apenas no Servidor)  -->
             <!-- ========================================================================= -->
-                <Border Grid.Column="3" Width="180"
+                <Border Grid.Column="4" Width="180"
                     IsVisible="{Binding ShowServerMembersSidebar}"
                     Background="{StaticResource SidebarBrush}"
                     BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1,0,0,0" Padding="10,14">
@@ -2303,23 +2421,16 @@
                     <ScrollViewer MaxHeight="470" VerticalScrollBarVisibility="Auto">
                     <StackPanel Spacing="12">
 
-                    <!-- SEÇÃO 1: PERFIL E SERVIDOR (NUVEM OU SELF-HOSTED) -->
+                    <!-- SEÇÃO 1: PERFIL DO USUÁRIO -->
                     <Border Background="#29222f" CornerRadius="6" Padding="14,12" BorderBrush="#453847" BorderThickness="1">
                         <StackPanel Spacing="10">
-                            <TextBlock Text="PERFIL E SERVIDOR PADRÃO (NUVEM / SELF-HOSTED)"
+                            <TextBlock Text="PERFIL DO USUÁRIO"
                                        Foreground="{StaticResource AccentBrush}" FontWeight="ExtraBold" FontSize="11"/>
 
-                            <Grid ColumnDefinitions="*, 12, *">
-                                <StackPanel Grid.Column="0" Spacing="4">
-                                    <TextBlock Text="Seu Nome de Usuário" Foreground="#f4f4f5" FontWeight="SemiBold" FontSize="12"/>
-                                    <TextBox Text="{Binding Username, Mode=TwoWay}" PlaceholderText="Ex: Mestre"/>
-                                </StackPanel>
-
-                                <StackPanel Grid.Column="2" Spacing="4">
-                                    <TextBlock Text="Endereço do Servidor (Cloud ou Local)" Foreground="#f4f4f5" FontWeight="SemiBold" FontSize="12"/>
-                                    <TextBox Text="{Binding ServerAddress, Mode=TwoWay}" PlaceholderText="corvus-v51b.onrender.com"/>
-                                </StackPanel>
-                            </Grid>
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="Seu Nome de Usuário" Foreground="#f4f4f5" FontWeight="SemiBold" FontSize="12"/>
+                                <TextBox Text="{Binding Username, Mode=TwoWay}" PlaceholderText="Ex: Mestre"/>
+                            </StackPanel>
 
                             <Grid ColumnDefinitions="*, 12, Auto" VerticalAlignment="Bottom">
                                 <StackPanel Grid.Column="0" Spacing="4">
@@ -2835,10 +2946,10 @@
                 <StackPanel Spacing="14">
                     <Grid ColumnDefinitions="*, Auto">
                         <StackPanel Grid.Column="0" Spacing="2">
-                            <TextBlock Text="Convidar amigos para o Servidor"
+                            <TextBlock Text="{Binding CurrentServerName, StringFormat={}Convidar amigos para {0}}"
                                        Foreground="{StaticResource PrimaryTextBrush}" FontSize="16" FontWeight="ExtraBold"/>
-                            <TextBlock Text="{Binding CurrentServerName}"
-                                       Foreground="{StaticResource AccentBrush}" FontSize="12" FontWeight="Bold"/>
+                            <TextBlock Text="{Binding ActiveTextChannel, StringFormat={}Os destinatários chegarão em # {0}}"
+                                       Foreground="{StaticResource SecondaryTextBrush}" FontSize="12"/>
                         </StackPanel>
                         <Button Grid.Column="1" Content="✕"
                                 Command="{Binding CloseServerInviteModalCommand}"
@@ -2846,12 +2957,27 @@
                                 FontSize="16" Padding="6,2" VerticalAlignment="Top"/>
                     </Grid>
 
+                    <!-- Barra de Busca de Amigos -->
+                    <Border Background="{StaticResource RaisedSurfaceBrush}"
+                            BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
+                            CornerRadius="6" Padding="10,6">
+                        <Grid ColumnDefinitions="Auto, *">
+                            <TextBlock Grid.Column="0" Text="🔍" Foreground="{StaticResource SecondaryTextBrush}"
+                                       FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <TextBox Grid.Column="1" Classes="seamless-input"
+                                     Text="{Binding InviteSearchQuery, Mode=TwoWay}"
+                                     PlaceholderText="Buscar amigos"
+                                     Background="Transparent" BorderThickness="0"
+                                     Foreground="{StaticResource PrimaryTextBrush}" FontSize="13"/>
+                        </Grid>
+                    </Border>
+
                     <TextBlock Text="{Binding FriendActionFeedbackText}"
                                IsVisible="{Binding HasFriendActionFeedback}"
                                Foreground="#4ade80" FontWeight="SemiBold" FontSize="12"/>
 
                     <ScrollViewer MaxHeight="260" VerticalScrollBarVisibility="Auto">
-                        <ItemsControl ItemsSource="{Binding FriendsList}">
+                        <ItemsControl ItemsSource="{Binding FilteredInviteFriends}">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
                                     <StackPanel Spacing="6"/>
@@ -2909,6 +3035,175 @@
                         </Border>
                     </StackPanel>
                 </StackPanel>
+            </Border>
+        </Border>
+
+        <!-- ========================================================================= -->
+        <!-- MODAL DE CONFIGURAÇÕES DO CANAL (Estilo Discord)                          -->
+        <!-- ========================================================================= -->
+        <Border IsVisible="{Binding IsChannelSettingsModalOpen}" Background="#E6000000" ZIndex="65">
+            <Border Width="760" Height="520"
+                    Background="{StaticResource CanvasBrush}"
+                    BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1.5"
+                    CornerRadius="10" ClipToBounds="True"
+                    HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Grid ColumnDefinitions="210, *">
+                    <!-- Menu Lateral Esquerdo -->
+                    <Border Grid.Column="0" Background="{StaticResource SidebarBrush}"
+                            BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="0,0,1,0"
+                            Padding="16,20">
+                        <Grid RowDefinitions="Auto, *, Auto">
+                            <StackPanel Grid.Row="0" Spacing="4" Margin="0,0,0,14">
+                                <TextBlock Text="{Binding EditingChannelHeader}"
+                                           Foreground="{StaticResource PrimaryTextBrush}" FontWeight="ExtraBold" FontSize="13"
+                                           TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Text="{Binding EditingChannelSectionLabel}"
+                                           Foreground="{StaticResource SecondaryTextBrush}" FontSize="11"/>
+                            </StackPanel>
+
+                            <StackPanel Grid.Row="1" Spacing="4">
+                                <Border Background="{StaticResource RaisedSurfaceBrush}" CornerRadius="5" Padding="10,7">
+                                    <TextBlock Text="Visão geral" Foreground="{StaticResource PrimaryTextBrush}"
+                                               FontWeight="SemiBold" FontSize="13"/>
+                                </Border>
+                            </StackPanel>
+
+                            <StackPanel Grid.Row="2" Spacing="8">
+                                <Separator Background="{StaticResource PanelBorderBrush}" Height="1"/>
+                                <Button Command="{Binding DeleteEditingChannelCommand}"
+                                        IsVisible="{Binding IsCurrentUserAdmin}"
+                                        Background="Transparent" BorderThickness="0"
+                                        Padding="10,7" CornerRadius="5" HorizontalAlignment="Stretch"
+                                        HorizontalContentAlignment="Left">
+                                    <Grid ColumnDefinitions="*, Auto">
+                                        <TextBlock Grid.Column="0" Text="Excluir canal" Foreground="#ef4444"
+                                                   FontWeight="SemiBold" FontSize="13"/>
+                                        <TextBlock Grid.Column="1" Text="🗑" Foreground="#ef4444" FontSize="13"/>
+                                    </Grid>
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- Conteúdo Direito: Visão Geral do Canal -->
+                    <Grid Grid.Column="1" RowDefinitions="Auto, *, Auto" Margin="26,20">
+                        <Grid Grid.Row="0" ColumnDefinitions="*, Auto" Margin="0,0,0,16">
+                            <TextBlock Grid.Column="0" Text="Visão geral"
+                                       Foreground="{StaticResource PrimaryTextBrush}" FontSize="18" FontWeight="ExtraBold"
+                                       VerticalAlignment="Center"/>
+                            <Button Grid.Column="1" Command="{Binding CloseChannelSettingsModalCommand}"
+                                    Background="Transparent" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1.5"
+                                    Width="32" Height="32" CornerRadius="16" Padding="0"
+                                    ToolTip.Tip="Fechar (ESC)">
+                                <TextBlock Text="✕" Foreground="{StaticResource SecondaryTextBrush}" FontSize="13"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Button>
+                        </Grid>
+
+                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                            <StackPanel Spacing="16" Margin="0,0,6,0">
+                                <StackPanel Spacing="6">
+                                    <TextBlock Text="Nome do canal" Foreground="{StaticResource PrimaryTextBrush}"
+                                               FontWeight="SemiBold" FontSize="13"/>
+                                    <TextBox Text="{Binding EditingChannelName, Mode=TwoWay}"
+                                             Background="{StaticResource RaisedSurfaceBrush}"
+                                             BorderBrush="{StaticResource PanelBorderBrush}"
+                                             Foreground="{StaticResource PrimaryTextBrush}"
+                                             CornerRadius="6" Padding="10,8"/>
+                                </StackPanel>
+
+                                <StackPanel Spacing="6" IsVisible="{Binding !IsEditingVoiceChannel}">
+                                    <TextBlock Text="Assunto do canal" Foreground="{StaticResource PrimaryTextBrush}"
+                                               FontWeight="SemiBold" FontSize="13"/>
+                                    <TextBox Text="{Binding EditingChannelTopic, Mode=TwoWay}"
+                                             AcceptsReturn="True" Height="88" TextWrapping="Wrap"
+                                             PlaceholderText="Conte aos membros sobre o que é este canal..."
+                                             Background="{StaticResource RaisedSurfaceBrush}"
+                                             BorderBrush="{StaticResource PanelBorderBrush}"
+                                             Foreground="{StaticResource PrimaryTextBrush}"
+                                             CornerRadius="6" Padding="10,8"/>
+                                </StackPanel>
+
+                                <!-- Opções exclusivas de Canal de Voz (Taxa de bits, Qualidade do vídeo, Limite de usuários) -->
+                                <StackPanel Spacing="14" IsVisible="{Binding IsEditingVoiceChannel}">
+                                    <StackPanel Spacing="6">
+                                        <Grid ColumnDefinitions="*, Auto">
+                                            <TextBlock Grid.Column="0" Text="Taxa de bits" Foreground="{StaticResource PrimaryTextBrush}"
+                                                       FontWeight="SemiBold" FontSize="13"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding EditingVoiceBitrateKbps, StringFormat={}{0} kbps}"
+                                                       Foreground="{StaticResource AccentBrush}" FontWeight="Bold" FontSize="12"/>
+                                        </Grid>
+                                        <Slider Value="{Binding EditingVoiceBitrateKbps, Mode=TwoWay}"
+                                                Minimum="8" Maximum="96"/>
+                                        <TextBlock Text="Usar mais de 64 kbps pode prejudicar pessoas com conexões ruins."
+                                                   Foreground="{StaticResource SecondaryTextBrush}" FontSize="11"/>
+                                    </StackPanel>
+
+                                    <StackPanel Spacing="6">
+                                        <TextBlock Text="Qualidade do vídeo" Foreground="{StaticResource PrimaryTextBrush}"
+                                                   FontWeight="SemiBold" FontSize="13"/>
+                                        <RadioButton Content="Auto" GroupName="VoiceVideoQuality"
+                                                     IsChecked="{Binding IsVoiceQualityAuto, Mode=TwoWay}"
+                                                     Foreground="{StaticResource PrimaryTextBrush}"/>
+                                        <RadioButton Content="720p" GroupName="VoiceVideoQuality"
+                                                     IsChecked="{Binding !IsVoiceQualityAuto, Mode=TwoWay}"
+                                                     Foreground="{StaticResource PrimaryTextBrush}"/>
+                                        <TextBlock Text="Define a qualidade da câmera de vídeo para todos os participantes."
+                                                   Foreground="{StaticResource SecondaryTextBrush}" FontSize="11"/>
+                                    </StackPanel>
+
+                                    <StackPanel Spacing="6">
+                                        <Grid ColumnDefinitions="*, Auto">
+                                            <TextBlock Grid.Column="0" Text="Limite de usuários" Foreground="{StaticResource PrimaryTextBrush}"
+                                                       FontWeight="SemiBold" FontSize="13"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding EditingVoiceUserLimitLabel}"
+                                                       Foreground="{StaticResource AccentBrush}" FontWeight="Bold" FontSize="12"/>
+                                        </Grid>
+                                        <Slider Value="{Binding EditingVoiceUserLimit, Mode=TwoWay}"
+                                                Minimum="0" Maximum="99"/>
+                                        <TextBlock Text="Limita o número de usuários que podem se conectar a este canal de voz (0 = ∞ sem limite)."
+                                                   Foreground="{StaticResource SecondaryTextBrush}" FontSize="11"/>
+                                    </StackPanel>
+                                </StackPanel>
+
+                                <StackPanel Spacing="6">
+                                    <TextBlock Text="Modo Lento" Foreground="{StaticResource PrimaryTextBrush}"
+                                               FontWeight="SemiBold" FontSize="13"/>
+                                    <ComboBox ItemsSource="{Binding SlowModeOptions}"
+                                              SelectedItem="{Binding EditingChannelSlowMode, Mode=TwoWay}"
+                                              HorizontalAlignment="Stretch"/>
+                                    <TextBlock Text="Membros só poderão enviar uma mensagem a cada intervalo definido."
+                                               Foreground="{StaticResource SecondaryTextBrush}" FontSize="11"/>
+                                </StackPanel>
+
+                                <StackPanel Spacing="8">
+                                    <TextBlock Text="Visibilidade do conteúdo" Foreground="{StaticResource PrimaryTextBrush}"
+                                               FontWeight="SemiBold" FontSize="13"/>
+                                    <RadioButton Content="Padrão — O conteúdo do canal fica sempre visível."
+                                                 GroupName="ChannelVis"
+                                                 IsChecked="True"
+                                                 Foreground="{StaticResource PrimaryTextBrush}"/>
+                                    <RadioButton Content="Canal de spoiler — Oculta prévias até que o usuário clique."
+                                                 GroupName="ChannelVis"
+                                                 Foreground="{StaticResource PrimaryTextBrush}"/>
+                                    <RadioButton Content="Canal com restrição de idade"
+                                                 GroupName="ChannelVis"
+                                                 Foreground="{StaticResource PrimaryTextBrush}"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </ScrollViewer>
+
+                        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10" Margin="0,14,0,0">
+                            <Button Content="Cancelar" Command="{Binding CloseChannelSettingsModalCommand}"
+                                    Background="Transparent" Foreground="{StaticResource SecondaryTextBrush}"
+                                    Padding="12,7"/>
+                            <Button Content="Salvar alterações" Command="{Binding SaveChannelSettingsCommand}"
+                                    Background="#23a55a" BorderBrush="#4ade80" BorderThickness="1"
+                                    Foreground="#ffffff" FontWeight="Bold" FontSize="13"
+                                    Padding="16,8" CornerRadius="6"/>
+                        </StackPanel>
+                    </Grid>
+                </Grid>
             </Border>
         </Border>
 

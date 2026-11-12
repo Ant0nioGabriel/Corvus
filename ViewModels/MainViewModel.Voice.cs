@@ -571,14 +571,27 @@ public partial class MainViewModel
 
     private async Task JoinVoiceChannelAsync(string channelName)
     {
+        if (string.IsNullOrWhiteSpace(channelName))
+        {
+            return;
+        }
+
         if (!_networkClient.IsConnected)
         {
             try
             {
+                ServerConnectionStatus = "Conectando ao servidor para entrar na voz...";
                 await ConnectToServerInternalAsync();
             }
-            catch
+            catch (SessionExpiredException)
             {
+                ServerConnectionStatus = "Sua sessão expirou. Faça login novamente.";
+                IsAuthScreenVisible = true;
+                return;
+            }
+            catch (Exception ex)
+            {
+                ServerConnectionStatus = $"Falha ao conectar: {ex.Message}";
                 return;
             }
         }
@@ -590,7 +603,13 @@ public partial class MainViewModel
         {
             var rejoiningCall = !IsInVoiceCall;
             await StopWatchingRemoteStream();
-            await _networkClient.JoinChannelAsync(channelName);
+            try
+            {
+                await _networkClient.JoinChannelAsync(channelName);
+            }
+            catch
+            {
+            }
             _activeChannelName = channelName;
             CurrentVoiceChannel = $"{channelName} / {CurrentServerName}";
             IsInVoiceCall = true;

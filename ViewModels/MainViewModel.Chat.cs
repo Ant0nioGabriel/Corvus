@@ -17,7 +17,7 @@ public partial class MainViewModel
 {
     public ObservableCollection<TextChannelItem> TextChannels { get; } = new()
     {
-        new TextChannelItem { Name = "geral", IsSelected = true, Background = ActiveChannelBrush, Foreground = "#ffffff" },
+        new TextChannelItem { Name = "geral", IsSelected = true, Background = DefaultActiveChannelBrush, Foreground = "#ffffff" },
         new TextChannelItem { Name = "musga" },
         new TextChannelItem { Name = "gemi" },
         new TextChannelItem { Name = "munga" }
@@ -36,7 +36,7 @@ public partial class MainViewModel
     private string _chatPlaceholderText = "Enviar mensagem em #geral...";
 
     [ObservableProperty]
-    private IBrush _geralTextChannelBackground = ActiveChannelBrush;
+    private IBrush _geralTextChannelBackground = DefaultActiveChannelBrush;
 
     [ObservableProperty]
     private string _geralTextChannelForeground = "#ffffff";
@@ -214,8 +214,8 @@ public partial class MainViewModel
             {
                 Name = ch,
                 IsSelected = selected,
-                Background = selected ? ActiveChannelBrush : InactiveChannelBrush,
-                Foreground = selected ? "#ffffff" : "#9e94a8"
+                Background = selected ? CurrentActiveChannelBrush : InactiveChannelBrush,
+                Foreground = selected ? (SelectedThemeMode == "Claro" ? "#1f1624" : "#ffffff") : "#9e94a8"
             });
         }
 
@@ -246,22 +246,25 @@ public partial class MainViewModel
         ChatHeaderTitle = channel;
         ChatPlaceholderText = $"Enviar mensagem em #{channel}...";
 
+        var activeBrush = CurrentActiveChannelBrush;
+        var activeFg = SelectedThemeMode == "Claro" ? "#1f1624" : "#ffffff";
+
         foreach (var item in TextChannels)
         {
             var isMatch = item.Name.Equals(channel, StringComparison.OrdinalIgnoreCase);
             item.IsSelected = isMatch;
-            item.Background = isMatch ? ActiveChannelBrush : InactiveChannelBrush;
-            item.Foreground = isMatch ? "#ffffff" : "#9e94a8";
+            item.Background = isMatch ? activeBrush : InactiveChannelBrush;
+            item.Foreground = isMatch ? activeFg : "#9e94a8";
         }
 
-        GeralTextChannelBackground = channel == "geral" ? ActiveChannelBrush : InactiveChannelBrush;
-        GeralTextChannelForeground = channel == "geral" ? "#ffffff" : "#9e94a8";
-        MusgaTextChannelBackground = channel == "musga" ? ActiveChannelBrush : InactiveChannelBrush;
-        MusgaTextChannelForeground = channel == "musga" ? "#ffffff" : "#9e94a8";
-        GemiTextChannelBackground = channel == "gemi" ? ActiveChannelBrush : InactiveChannelBrush;
-        GemiTextChannelForeground = channel == "gemi" ? "#ffffff" : "#9e94a8";
-        MungaTextChannelBackground = channel == "munga" ? ActiveChannelBrush : InactiveChannelBrush;
-        MungaTextChannelForeground = channel == "munga" ? "#ffffff" : "#9e94a8";
+        GeralTextChannelBackground = channel == "geral" ? activeBrush : InactiveChannelBrush;
+        GeralTextChannelForeground = channel == "geral" ? activeFg : "#9e94a8";
+        MusgaTextChannelBackground = channel == "musga" ? activeBrush : InactiveChannelBrush;
+        MusgaTextChannelForeground = channel == "musga" ? activeFg : "#9e94a8";
+        GemiTextChannelBackground = channel == "gemi" ? activeBrush : InactiveChannelBrush;
+        GemiTextChannelForeground = channel == "gemi" ? activeFg : "#9e94a8";
+        MungaTextChannelBackground = channel == "munga" ? activeBrush : InactiveChannelBrush;
+        MungaTextChannelForeground = channel == "munga" ? activeFg : "#9e94a8";
     }
 
     [RelayCommand]

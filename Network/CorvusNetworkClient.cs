@@ -106,7 +106,9 @@ public sealed class CorvusNetworkClient : IDisposable
         var uri = new Uri($"{scheme}://{cleanAddress}/ws?user={Uri.EscapeDataString(username.Trim())}{tokenPart}");
         try
         {
-            await _ws.ConnectAsync(uri, _cts.Token);
+            using var connectTimeoutCts = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
+            connectTimeoutCts.CancelAfter(TimeSpan.FromSeconds(15));
+            await _ws.ConnectAsync(uri, connectTimeoutCts.Token);
         }
         catch (WebSocketException ex) when (ex.Message.Contains("401", StringComparison.Ordinal))
         {
@@ -269,7 +271,8 @@ public sealed class CorvusNetworkClient : IDisposable
             {
                 if (ws.State == WebSocketState.Open)
                 {
-                    await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "Saindo", CancellationToken.None);
+                    using var closeCts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                    await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "Saindo", closeCts.Token);
                 }
             }
             catch
@@ -463,6 +466,18 @@ public sealed class CorvusNetworkClient : IDisposable
         await SendTextAsync(payload);
     }
 
+    public async Task RenameChannelAsync(string oldName, string newName, bool isVoice)
+    {
+        var payload = JsonSerializer.Serialize(new
+        {
+            type = "rename_channel",
+            oldName,
+            newName,
+            kind = isVoice ? "voice" : "text"
+        });
+        await SendTextAsync(payload);
+    }
+
     public async Task ToggleMemberRoleAsync(string targetId)
     {
         var payload = JsonSerializer.Serialize(new
@@ -589,10 +604,20 @@ public sealed class CorvusNetworkClient : IDisposable
         }
 
         var bytes = Encoding.UTF8.GetBytes(json);
-        await _sendLock.WaitAsync();
+        var ct = _cts?.Token ?? CancellationToken.None;
         try
         {
-            await ws.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, CancellationToken.None);
+            await _sendLock.WaitAsync(ct);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        try
+        {
+            using var sendTimeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            sendTimeoutCts.CancelAfter(TimeSpan.FromSeconds(5));
+            await ws.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, sendTimeoutCts.Token);
         }
         catch
         {

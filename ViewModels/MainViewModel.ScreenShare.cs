@@ -435,6 +435,13 @@ public partial class MainViewModel
             return;
         }
 
+        if (!IsInVoiceCall)
+        {
+            IsScreenSharePanelVisible = false;
+            ScreenShareStatusText = "Você precisa estar em um canal de voz para transmitir.";
+            return;
+        }
+
         _selectedCaptureSource = source;
         IsStreamSettingsPopupOpen = false;
         IsScreenSharePanelVisible = false;
@@ -469,6 +476,13 @@ public partial class MainViewModel
             return;
         }
 
+        if (!IsInVoiceCall)
+        {
+            ScreenShareStatusText = "Você precisa estar em um canal de voz para compartilhar sua tela.";
+            ServerConnectionStatus = "Entre em uma chamada ou canal de voz para transmitir a tela.";
+            return;
+        }
+
         IsScreenSharePanelVisible = !IsScreenSharePanelVisible;
         IsStreamSettingsPopupOpen = false;
         if (IsScreenSharePanelVisible)
@@ -483,6 +497,13 @@ public partial class MainViewModel
     {
         if (_isRestartingScreenShare)
         {
+            return;
+        }
+
+        if (!_screenShareService.IsSharing && !IsInVoiceCall)
+        {
+            ScreenShareStatusText = "Você precisa estar em um canal de voz para transmitir.";
+            ServerConnectionStatus = "Entre em uma chamada ou canal de voz para transmitir a tela.";
             return;
         }
 

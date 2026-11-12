@@ -25,7 +25,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 {
     private readonly SoundEffectsService _sfx = new();
 
-    private static readonly IBrush ActiveChannelBrush = new LinearGradientBrush
+    private static readonly IBrush DefaultActiveChannelBrush = new LinearGradientBrush
     {
         StartPoint = new RelativePoint(0, 0.5, RelativeUnit.Relative),
         EndPoint = new RelativePoint(1, 0.5, RelativeUnit.Relative),
@@ -37,6 +37,21 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         }
     };
 
+    private static readonly IBrush LightActiveChannelBrush = new LinearGradientBrush
+    {
+        StartPoint = new RelativePoint(0, 0.5, RelativeUnit.Relative),
+        EndPoint = new RelativePoint(1, 0.5, RelativeUnit.Relative),
+        GradientStops = new GradientStops
+        {
+            new GradientStop(Color.Parse("#ffffff"), 0.0),
+            new GradientStop(Color.Parse("#fad1d8"), 0.45),
+            new GradientStop(Color.Parse("#e86579"), 1.0)
+        }
+    };
+
+    private IBrush CurrentActiveChannelBrush =>
+        SelectedThemeMode == "Claro" ? LightActiveChannelBrush : DefaultActiveChannelBrush;
+
     private static readonly IBrush InactiveChannelBrush = Brushes.Transparent;
 
     private readonly AudioMonitorService _audioMonitorService = new();
@@ -46,6 +61,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private readonly CameraCaptureService _cameraService = new();
     private readonly ScreenShareService _screenShareService = new();
     private readonly CorvusNetworkClient _networkClient = new();
+    private readonly SemaphoreSlim _connectLock = new(1, 1);
     private bool _isRestartingScreenShare;
     private CancellationTokenSource? _directCallTimeout;
     private string? _directCallId;
@@ -63,11 +79,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     public ObservableCollection<VoiceChannelGroup> CustomChannels { get; } = new();
     public ObservableCollection<ServerNode> Servers { get; } = new();
     public ObservableCollection<ChatMessage> ChatMessages { get; } = new();
-    public ObservableCollection<FriendItem> FriendsList { get; } = new()
-    {
-        new FriendItem("Noctis", "Jogando Minecraft", true, "Amigo"),
-        new FriendItem("Vesper", "Disponível nas Sombras", true, "Amigo")
-    };
+    public ObservableCollection<FriendItem> FriendsList { get; } = new();
 
     [ObservableProperty]
     private bool _hasJoinedPrimaryServer;
@@ -140,7 +152,9 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     public string ChannelTopicText => IsVoiceChannelStageVisible
         ? $"Canal de voz ativo em {CurrentServerName}"
-        : $"Este é um bom lugar para conversar em #{ActiveTextChannel}";
+        : (_channelTopics.TryGetValue($"t:{ActiveTextChannel}", out var topic) && !string.IsNullOrWhiteSpace(topic)
+            ? topic
+            : $"Este é um bom lugar para conversar em #{ActiveTextChannel}");
 
     public string SearchPlaceholderText => IsDirectMessageActive
         ? $"Buscar {ActiveDmTargetUser}"
@@ -360,6 +374,12 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 await ConnectToServerInternalAsync();
                 return;
             }
+            catch (SessionExpiredException)
+            {
+                ServerConnectionStatus = "Sessão expirada. Faça login novamente.";
+                IsAuthScreenVisible = true;
+                return;
+            }
             catch
             {
                 if (ServerAddress.StartsWith("localhost", StringComparison.OrdinalIgnoreCase) ||
@@ -403,16 +423,29 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     private async Task ConnectToServerInternalAsync()
     {
-        ServerConnectionStatus = "Conectando...";
-        ChatMessages.Clear();
-        await _networkClient.ConnectAsync(ServerAddress, Username);
-        await _networkClient.LeaveVoiceCallAsync();
-        await _networkClient.UpdateProfileAsync(CustomStatusText, _userAvatarBase64);
-        IsConnectedToServer = true;
-        IsInVoiceCall = false;
-        UserStatusText = "Online";
-        CurrentVoiceChannel = "Sem chamada";
-        ConnectButtonText = "❌ Desconectar";
+        await _connectLock.WaitAsync();
+        try
+        {
+            if (_networkClient.IsConnected)
+            {
+                return;
+            }
+
+            ServerConnectionStatus = "Conectando...";
+            ChatMessages.Clear();
+            await _networkClient.ConnectAsync(ServerAddress, Username);
+            await _networkClient.LeaveVoiceCallAsync();
+            await _networkClient.UpdateProfileAsync(CustomStatusText, _userAvatarBase64);
+            IsConnectedToServer = true;
+            IsInVoiceCall = false;
+            UserStatusText = "Online";
+            CurrentVoiceChannel = "Sem chamada";
+            ConnectButtonText = "❌ Desconectar";
+        }
+        finally
+        {
+            _connectLock.Release();
+        }
     }
 
     [RelayCommand]
@@ -604,7 +637,15 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         ServerAddress = CorvusUserSettings.DefaultCloudServer;
         if (!_networkClient.IsConnected)
         {
-            await ConnectToServerInternalAsync();
+            try
+            {
+                await ConnectToServerInternalAsync();
+            }
+            catch (Exception ex)
+            {
+                IsConnectedToServer = false;
+                ServerConnectionStatus = $"Falha ao conectar: {ex.Message}";
+            }
         }
     }
 
@@ -621,12 +662,20 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         var targetAddr = string.IsNullOrWhiteSpace(server.Address) ? CorvusUserSettings.DefaultCloudServer : server.Address;
         if (!string.Equals(ServerAddress, targetAddr, StringComparison.OrdinalIgnoreCase) || !_networkClient.IsConnected)
         {
-            ServerAddress = targetAddr;
-            if (_networkClient.IsConnected)
+            try
             {
-                await _networkClient.DisconnectAsync();
+                ServerAddress = targetAddr;
+                if (_networkClient.IsConnected)
+                {
+                    await _networkClient.DisconnectAsync();
+                }
+                await ConnectToServerInternalAsync();
             }
-            await ConnectToServerInternalAsync();
+            catch (Exception ex)
+            {
+                IsConnectedToServer = false;
+                ServerConnectionStatus = $"Falha ao conectar: {ex.Message}";
+            }
         }
     }
 

@@ -1103,6 +1103,48 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
                 }
                 break;
 
+            case "rename_channel":
+                if (sender.Role == "Mestre (Admin)")
+                {
+                    var renIsText = !(root.TryGetProperty("kind", out var renKindProp) &&
+                                      string.Equals(renKindProp.GetString(), "voice", StringComparison.OrdinalIgnoreCase));
+                    var oldName = root.TryGetProperty("oldName", out var oldProp) ? oldProp.GetString()?.Trim() ?? "" : "";
+                    var newRaw = root.TryGetProperty("newName", out var newProp) ? newProp.GetString() : "";
+                    var newName = NormalizeChannelName(newRaw, renIsText);
+                    if (!string.IsNullOrEmpty(oldName) && !string.IsNullOrEmpty(newName))
+                    {
+                        var renamed = false;
+                        lock (channelsLock)
+                        {
+                            var targetList = renIsText ? textChannels : voiceChannels;
+                            var idx = targetList.FindIndex(c => c.Equals(oldName, StringComparison.OrdinalIgnoreCase));
+                            if (idx >= 0 && !targetList.Any(c => c.Equals(newName, StringComparison.OrdinalIgnoreCase)))
+                            {
+                                targetList[idx] = newName;
+                                renamed = true;
+                            }
+                        }
+
+                        if (renamed)
+                        {
+                            if (!renIsText)
+                            {
+                                foreach (var c in clients.Values)
+                                {
+                                    if (c.Channel.Equals(oldName, StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        c.Channel = newName;
+                                    }
+                                }
+                            }
+                            PersistChannels();
+                            Console.WriteLine($"[*] Canal '{oldName}' renomeado para '{newName}' por {sender.Username}");
+                            await BroadcastRoomStateAsync();
+                        }
+                    }
+                }
+                break;
+
             case "toggle_role":
                 if (sender.Role == "Mestre (Admin)")
                 {
