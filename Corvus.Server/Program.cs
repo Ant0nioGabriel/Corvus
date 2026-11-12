@@ -464,9 +464,33 @@ app.MapPost("/auth/login", async (HttpContext ctx) =>
 
         failedLogins.TryRemove(throttleKey, out _);
 
-        if (needsRehash)
+        if (needsRehash || string.IsNullOrWhiteSpace(matchedProfile.UserId) || string.IsNullOrWhiteSpace(matchedProfile.UserTag))
         {
-            matchedProfile.PasswordHash = HashPassword(password);
+            if (needsRehash)
+            {
+                matchedProfile.PasswordHash = HashPassword(password);
+            }
+            if (string.IsNullOrWhiteSpace(matchedProfile.UserId))
+            {
+                matchedProfile.UserId = Guid.NewGuid().ToString("N");
+            }
+            if (string.IsNullOrWhiteSpace(matchedProfile.UserTag))
+            {
+                lock (stateLock)
+                {
+                    var usedTags = userProfiles.Values
+                        .Where(p => !string.IsNullOrWhiteSpace(p.UserTag))
+                        .Select(p => p.UserTag)
+                        .ToHashSet(StringComparer.Ordinal);
+                    string tag;
+                    do
+                    {
+                        tag = Random.Shared.Next(1000, 10000).ToString("D4");
+                    }
+                    while (tag == "0143" || usedTags.Contains(tag));
+                    matchedProfile.UserTag = tag;
+                }
+            }
             PersistUser(matchedProfile);
         }
 
@@ -633,7 +657,9 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
                         Email = existingProfile?.Email ?? "",
                         PasswordHash = existingProfile?.PasswordHash ?? "",
                         CustomStatus = sender.CustomStatus,
-                        AvatarBase64 = sender.AvatarBase64
+                        AvatarBase64 = sender.AvatarBase64,
+                        UserId = existingProfile?.UserId ?? "",
+                        UserTag = existingProfile?.UserTag ?? ""
                     };
                 }
                 PersistProfile(sender.Username, sender.CustomStatus, sender.AvatarBase64);
