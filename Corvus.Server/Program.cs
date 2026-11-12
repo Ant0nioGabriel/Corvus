@@ -603,7 +603,7 @@ app.Map("/ws", async context =>
             else if (result.MessageType == WebSocketMessageType.Binary)
             {
                 // Byte 0: 1 = Quadro de Tela (JPEG), 2 = Áudio da Transmissão (PCM), 3 = Voz do Microfone (RNNoise), 4 = Câmera (JPEG)
-                await ForwardMediaToChannelAsync(client, messageBytes);
+                ForwardMediaToChannelAsync(client, messageBytes);
             }
         }
     }
@@ -1182,11 +1182,11 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
     }
 }
 
-Task ForwardMediaToChannelAsync(ConnectedClient sender, byte[] payload)
+void ForwardMediaToChannelAsync(ConnectedClient sender, byte[] payload)
 {
     if (string.IsNullOrEmpty(sender.Channel))
     {
-        return Task.CompletedTask;
+        return;
     }
 
     var packetType = payload[0];
@@ -1233,8 +1233,6 @@ Task ForwardMediaToChannelAsync(ConnectedClient sender, byte[] payload)
         // de um participante nunca atrase a entrega de voz para os demais da sala!
         _ = SendBinarySafeAsync(other, outgoingPayload);
     }
-
-    return Task.CompletedTask;
 }
 
 async Task SendDirectCallSignalAsync(
