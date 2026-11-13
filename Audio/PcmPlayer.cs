@@ -29,6 +29,7 @@ public sealed class PcmPlayer : IDisposable
     private float _lastSampleL;
     private float _lastSampleR;
     private int _emptyCallbacksCount;
+    private bool _wasSilence = true;
 
     private Stream? _stream;
     private Stream.Callback? _callback;
@@ -116,7 +117,7 @@ public sealed class PcmPlayer : IDisposable
             var maxEnd = _totalReadSamples + _ring.Length;
             if (cursor + samples > maxEnd)
             {
-                cursor = Math.Max(_totalReadSamples, maxEnd - samples);
+                return;
             }
 
             var startOffset = (int)(cursor - _totalReadSamples);
@@ -217,6 +218,7 @@ public sealed class PcmPlayer : IDisposable
             _lastSampleL = 0f;
             _lastSampleR = 0f;
             _emptyCallbacksCount = 0;
+            _wasSilence = true;
         }
     }
 
@@ -259,7 +261,7 @@ public sealed class PcmPlayer : IDisposable
                     channelCount = _channels,
                     sampleFormat = SampleFormat.Float32,
                     // Usa latência ligeiramente mais folgada para evitar underruns do driver do Windows
-                    suggestedLatency = Math.Max(0.025, info.defaultLowOutputLatency),
+                    suggestedLatency = Math.Max(0.035, info.defaultLowOutputLatency),
                     hostApiSpecificStreamInfo = IntPtr.Zero
                 };
 
@@ -328,11 +330,6 @@ public sealed class PcmPlayer : IDisposable
 
                 _count -= copied;
                 _totalReadSamples += copied;
-                if (copied >= _channels)
-                {
-                    _lastSampleL = scratch[copied - _channels];
-                    _lastSampleR = _channels > 1 ? scratch[copied - 1] : _lastSampleL;
-                }
                 _emptyCallbacksCount = 0;
             }
             else if (_primed)
@@ -347,10 +344,36 @@ public sealed class PcmPlayer : IDisposable
             }
         }
 
+        if (copied > 0)
+        {
+            if (_wasSilence)
+            {
+                var fadeFrames = Math.Min(copied / _channels, 240);
+                for (var f = 0; f < fadeFrames; f++)
+                {
+                    var t = (f + 1f) / fadeFrames;
+                    var idx = f * _channels;
+                    scratch[idx] = _lastSampleL + (scratch[idx] - _lastSampleL) * t;
+                    if (_channels > 1 && idx + 1 < copied)
+                    {
+                        scratch[idx + 1] = _lastSampleR + (scratch[idx + 1] - _lastSampleR) * t;
+                    }
+                }
+                _wasSilence = false;
+            }
+
+            if (copied >= _channels)
+            {
+                _lastSampleL = scratch[copied - _channels];
+                _lastSampleR = _channels > 1 ? scratch[copied - 1] : _lastSampleL;
+            }
+        }
+
         // Se faltarem amostras neste ciclo, aplica um decaimento exponencial suave (anti-pop/anti-pipoco)
         // em vez de cortar seco para 0.0f com Array.Clear!
         if (copied < wanted)
         {
+            _wasSilence = true;
             for (var i = copied; i < wanted; i += _channels)
             {
                 _lastSampleL *= 0.88f;

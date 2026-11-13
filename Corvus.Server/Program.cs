@@ -248,6 +248,22 @@ app.MapGet("/baixar/CorvusSetup.exe", () =>
 // Mantém links antigos funcionando.
 app.MapGet("/baixar/Corvus.exe", () => Results.Redirect("/baixar/CorvusSetup.exe"));
 
+// Feed de atualização automática (Velopack) servido direto pelo servidor.
+app.MapGet("/updates/{fileName}", (string fileName) =>
+{
+    var safeName = Path.GetFileName(fileName);
+    var filePath = Path.Combine(AppContext.BaseDirectory, "updates", safeName);
+    if (!File.Exists(filePath))
+    {
+        return Results.NotFound();
+    }
+
+    var contentType = safeName.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
+        ? "application/json"
+        : "application/octet-stream";
+    return Results.File(filePath, contentType, safeName);
+});
+
 const int PasswordIterations = 100_000;
 
 static string HashPassword(string password)

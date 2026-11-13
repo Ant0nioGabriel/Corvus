@@ -167,6 +167,15 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private bool _hasJoinedPrimaryServer;
 
     [ObservableProperty]
+    private bool _isUpdateAvailable;
+
+    [ObservableProperty]
+    private string _updateTooltipText = "Atualização disponível — Clique para atualizar e reiniciar";
+
+    private Velopack.UpdateManager? _pendingUpdateManager;
+    private Velopack.UpdateInfo? _pendingUpdate;
+
+    [ObservableProperty]
     private bool _isMembersSidebarOpen = true;
 
     [ObservableProperty]
@@ -419,29 +428,47 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     private async Task CheckForUpdatesAsync()
     {
-        try
+        var source = new Velopack.Sources.SimpleWebSource("https://corvus-v51b.onrender.com/updates");
+        var mgr = new Velopack.UpdateManager(source);
+        if (!mgr.IsInstalled)
         {
-            var source = new Velopack.Sources.GithubSource("https://github.com/Ant0nioGabriel/Corvus", null, prerelease: false);
-            var mgr = new Velopack.UpdateManager(source);
-            if (!mgr.IsInstalled)
-            {
-                return;
-            }
-
-            var newVersion = await mgr.CheckForUpdatesAsync();
-            if (newVersion is null)
-            {
-                return;
-            }
-
-            await mgr.DownloadUpdatesAsync(newVersion);
-            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                ServerConnectionStatus = $"Atualização {newVersion.TargetFullRelease.Version} baixada! Reinicie para aplicar.";
-            });
+            return;
         }
-        catch
+
+        while (!IsUpdateAvailable)
         {
+            try
+            {
+                var newVersion = await mgr.CheckForUpdatesAsync();
+                if (newVersion is not null)
+                {
+                    await mgr.DownloadUpdatesAsync(newVersion);
+                    _pendingUpdateManager = mgr;
+                    _pendingUpdate = newVersion;
+
+                    await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
+                    {
+                        UpdateTooltipText = $"Atualização v{newVersion.TargetFullRelease.Version} pronta — Clique para atualizar e reiniciar";
+                        IsUpdateAvailable = true;
+                        ServerConnectionStatus = $"Atualização v{newVersion.TargetFullRelease.Version} disponível no topo direito.";
+                    });
+                    return;
+                }
+            }
+            catch
+            {
+            }
+
+            await Task.Delay(TimeSpan.FromMinutes(15));
+        }
+    }
+
+    [RelayCommand]
+    private void ApplyUpdateAndRestart()
+    {
+        if (_pendingUpdateManager is not null && _pendingUpdate is not null)
+        {
+            _pendingUpdateManager.ApplyUpdatesAndRestart(_pendingUpdate);
         }
     }
 

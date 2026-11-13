@@ -13,15 +13,15 @@ public sealed class VoiceChatService : IDisposable
     private const uint FramesPerBuffer = 480; // 10ms exigidos pelo RNNoise
     private const int FramesPerNetworkPacket = 3; // Agrupa 3x 10ms = 30ms por pacote (~33 pacotes/s em vez de 100/s)
     private const int SamplesPerNetworkPacket = (int)FramesPerBuffer * FramesPerNetworkPacket; // 1440 amostras
-    private const float VoiceActivityThreshold = 0.018f;
-    private const long SpeakingHoldMs = 380;
+    private const float VoiceActivityThreshold = 0.012f;
+    private const long SpeakingHoldMs = 500;
 
     private Stream? _inputStream;
     private Denoiser? _denoiser;
     private bool _portAudioInitialized;
 
-    // Prebuffer de 90ms absorve variações de ping da nuvem sem cortar a fala
-    private readonly PcmPlayer _player = new(SampleRate, 1, prebufferMs: 90, maxBufferMs: 500);
+    // Prebuffer de 140ms absorve variações de ping da nuvem sem cortar a fala
+    private readonly PcmPlayer _player = new(SampleRate, 1, prebufferMs: 140, maxBufferMs: 600);
     private readonly ConcurrentDictionary<string, float> _participantVolumes = new(StringComparer.OrdinalIgnoreCase);
 
     public void SetParticipantVolume(string username, float volume)
@@ -40,6 +40,7 @@ public sealed class VoiceChatService : IDisposable
     private bool _noiseSuppressionEnabled = true;
     private float _gain = 1.0f;
     private bool _isCurrentlySpeaking;
+    private bool _applyFadeInOnNextPacket;
     private long _lastVoiceActivityTicks;
 
     // Buffer de acumulação de 30ms para envio estável na rede
@@ -139,7 +140,7 @@ public sealed class VoiceChatService : IDisposable
                 device = deviceIndex,
                 channelCount = 1,
                 sampleFormat = SampleFormat.Float32,
-                suggestedLatency = Math.Max(0.020, inputInfo.defaultLowInputLatency),
+                suggestedLatency = Math.Max(0.040, inputInfo.defaultLowInputLatency),
                 hostApiSpecificStreamInfo = IntPtr.Zero
             };
 
@@ -193,6 +194,7 @@ public sealed class VoiceChatService : IDisposable
                     if (!_isCurrentlySpeaking)
                     {
                         _isCurrentlySpeaking = true;
+                        _applyFadeInOnNextPacket = true;
                         SpeakingStateChanged?.Invoke(true);
                     }
                 }
@@ -222,9 +224,16 @@ public sealed class VoiceChatService : IDisposable
                     var packet = new byte[1 + totalSamples * 2];
                     packet[0] = 3; // Byte 0 = 3 (Voz do Microfone)
 
+                    var fadeIn = _applyFadeInOnNextPacket;
+                    _applyFadeInOnNextPacket = false;
+
                     for (var i = 0; i < totalSamples; i++)
                     {
                         var sample = _accumulatedSamples[i];
+                        if (fadeIn && i < 240)
+                        {
+                            sample *= (i + 1f) / 240f;
+                        }
                         // Se for o último pacote antes do silêncio, aplica fade-out suave nos últimos 5ms
                         if (justStoppedSpeaking && i > totalSamples - 240)
                         {

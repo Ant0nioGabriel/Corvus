@@ -17,5 +17,6 @@ ENV PORT=10000
 EXPOSE 10000
 
 COPY --from=build /app/publish .
+COPY ["releases/*.json", "releases/RELEASES", "releases/*.nupkg", "updates/"]
 ENTRYPOINT ["dotnet", "Corvus.Server.dll"]
 

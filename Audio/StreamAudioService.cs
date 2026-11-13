@@ -49,7 +49,7 @@ public sealed class StreamAudioService : IDisposable
         set => Volatile.Write(ref _viewerMuted, value);
     }
 
-    public void StartLoopbackCapture()
+    public void StartLoopbackCapture(IntPtr targetWindowHandle = default)
     {
         if (!OperatingSystem.IsWindows() || _captureCts is not null)
         {
@@ -62,7 +62,7 @@ public sealed class StreamAudioService : IDisposable
         {
             if (OperatingSystem.IsWindows())
             {
-                CaptureLoopbackThread(token);
+                CaptureLoopbackThread(targetWindowHandle, token);
             }
         }, token);
     }
@@ -81,7 +81,7 @@ public sealed class StreamAudioService : IDisposable
     }
 
     [SupportedOSPlatform("windows")]
-    private void CaptureLoopbackThread(CancellationToken token)
+    private void CaptureLoopbackThread(IntPtr targetWindowHandle, CancellationToken token)
     {
         IMMDeviceEnumerator? enumerator = null;
         IMMDevice? device = null;
@@ -90,31 +90,40 @@ public sealed class StreamAudioService : IDisposable
 
         try
         {
-            var clsidEnumerator = new Guid("BCDE0395-E52F-467C-8E3D-C4579291692E");
-            var type = Type.GetTypeFromCLSID(clsidEnumerator);
-            if (type is null)
-            {
-                return;
-            }
-
-            enumerator = (IMMDeviceEnumerator?)Activator.CreateInstance(type);
-            if (enumerator is null)
-            {
-                return;
-            }
-
-            // eRender = 0 (Saída de áudio padrão do Windows), eConsole = 0
-            if (enumerator.GetDefaultAudioEndpoint(0, 0, out device) != 0 || device is null)
-            {
-                return;
-            }
-
             var iidAudioClient = new Guid("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2");
-            if (device.Activate(ref iidAudioClient, 1, IntPtr.Zero, out var audioClientObj) != 0)
+
+            // Tenta primeiro Process Loopback (Windows 10 21H2+ / Windows 11):
+            // - Se uma janela específica está sendo transmitida, captura SOMENTE o áudio do processo dessa janela.
+            // - Se for Tela Inteira, captura o sistema EXCLUINDO o próprio Corvus (para não vazar as vozes da chamada).
+            audioClient = TryCreateProcessLoopbackAudioClient(targetWindowHandle, ref iidAudioClient);
+
+            if (audioClient is null)
             {
-                return;
+                var clsidEnumerator = new Guid("BCDE0395-E52F-467C-8E3D-C4579291692E");
+                var type = Type.GetTypeFromCLSID(clsidEnumerator);
+                if (type is null)
+                {
+                    return;
+                }
+
+                enumerator = (IMMDeviceEnumerator?)Activator.CreateInstance(type);
+                if (enumerator is null)
+                {
+                    return;
+                }
+
+                // eRender = 0 (Saída de áudio padrão do Windows), eConsole = 0
+                if (enumerator.GetDefaultAudioEndpoint(0, 0, out device) != 0 || device is null)
+                {
+                    return;
+                }
+
+                if (device.Activate(ref iidAudioClient, 1, IntPtr.Zero, out var audioClientObj) != 0)
+                {
+                    return;
+                }
+                audioClient = (IAudioClient)audioClientObj;
             }
-            audioClient = (IAudioClient)audioClientObj;
 
             var format = CreatePcmFormat();
             var flags = AudclntStreamFlagsLoopback |
@@ -249,6 +258,157 @@ public sealed class StreamAudioService : IDisposable
     {
         StopLoopbackCapture();
         _viewerPlayer.Dispose();
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static IAudioClient? TryCreateProcessLoopbackAudioClient(IntPtr targetWindowHandle, ref Guid iidAudioClient)
+    {
+        if (!Environment.Is64BitProcess)
+        {
+            return null;
+        }
+
+        uint targetPid = 0;
+        if (targetWindowHandle != IntPtr.Zero)
+        {
+            _ = GetWindowThreadProcessId(targetWindowHandle, out targetPid);
+        }
+
+        var selfPid = (uint)Environment.ProcessId;
+        var includeTargetTree = targetPid != 0 && targetPid != selfPid;
+
+        var activationParams = new AudioClientActivationParams
+        {
+            ActivationType = 1, // AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK
+            ProcessLoopbackParams = new AudioClientProcessLoopbackParams
+            {
+                TargetProcessId = includeTargetTree ? targetPid : selfPid,
+                ProcessLoopbackMode = includeTargetTree ? 0 : 1 // 0 = INCLUDE_TARGET_PROCESS_TREE, 1 = EXCLUDE_TARGET_PROCESS_TREE
+            }
+        };
+
+        var blobSize = Marshal.SizeOf<AudioClientActivationParams>();
+        var blobPtr = Marshal.AllocHGlobal(blobSize);
+        var propPtr = Marshal.AllocHGlobal(Marshal.SizeOf<PropVariantBlob>());
+        try
+        {
+            Marshal.StructureToPtr(activationParams, blobPtr, false);
+            var propVariant = new PropVariantBlob
+            {
+                vt = 65, // VT_BLOB
+                cbSize = (uint)blobSize,
+                pBlobData = blobPtr
+            };
+            Marshal.StructureToPtr(propVariant, propPtr, false);
+
+            var handler = new ActivateCompletionHandler();
+            var hr = ActivateAudioInterfaceAsync(
+                "VAD\\Process_Loopback",
+                ref iidAudioClient,
+                propPtr,
+                handler,
+                out var op);
+
+            if (hr != 0 || op is null)
+            {
+                return null;
+            }
+
+            if (!handler.Wait(2000))
+            {
+                return null;
+            }
+
+            return handler.AudioClient;
+        }
+        catch
+        {
+            return null;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(propPtr);
+            Marshal.FreeHGlobal(blobPtr);
+        }
+    }
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+    [DllImport("Mmdevapi.dll", ExactSpelling = true, PreserveSig = true)]
+    private static extern int ActivateAudioInterfaceAsync(
+        [MarshalAs(UnmanagedType.LPWStr)] string deviceInterfacePath,
+        ref Guid riid,
+        IntPtr activationParams,
+        IActivateAudioInterfaceCompletionHandler completionHandler,
+        out IActivateAudioInterfaceAsyncOperation activationOperation);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct AudioClientProcessLoopbackParams
+    {
+        public uint TargetProcessId;
+        public int ProcessLoopbackMode;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct AudioClientActivationParams
+    {
+        public int ActivationType;
+        public AudioClientProcessLoopbackParams ProcessLoopbackParams;
+    }
+
+    [StructLayout(LayoutKind.Explicit, Size = 24)]
+    private struct PropVariantBlob
+    {
+        [FieldOffset(0)] public ushort vt;
+        [FieldOffset(8)] public uint cbSize;
+        [FieldOffset(16)] public IntPtr pBlobData;
+    }
+
+    [ComImport]
+    [Guid("41D949AB-9862-444A-80F6-C261334DA5EB")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IActivateAudioInterfaceCompletionHandler
+    {
+        [PreserveSig]
+        int ActivateCompleted(IActivateAudioInterfaceAsyncOperation activateOperation);
+    }
+
+    [ComImport]
+    [Guid("72A22D78-CDE4-431D-B8CC-843A71199B6D")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IActivateAudioInterfaceAsyncOperation
+    {
+        [PreserveSig]
+        int GetActivateResult(out int activateResult, [MarshalAs(UnmanagedType.IUnknown)] out object activatedInterface);
+    }
+
+    [ComVisible(true)]
+    private sealed class ActivateCompletionHandler : IActivateAudioInterfaceCompletionHandler
+    {
+        private readonly ManualResetEventSlim _done = new(false);
+        public IAudioClient? AudioClient { get; private set; }
+
+        public int ActivateCompleted(IActivateAudioInterfaceAsyncOperation activateOperation)
+        {
+            try
+            {
+                if (activateOperation.GetActivateResult(out var hr, out var activated) == 0 && hr == 0)
+                {
+                    AudioClient = activated as IAudioClient;
+                }
+            }
+            catch
+            {
+            }
+            finally
+            {
+                _done.Set();
+            }
+            return 0;
+        }
+
+        public bool Wait(int timeoutMs) => _done.Wait(timeoutMs);
     }
 
     [StructLayout(LayoutKind.Sequential)]

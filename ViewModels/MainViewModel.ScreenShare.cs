@@ -578,8 +578,12 @@ public partial class MainViewModel
             captureHeight: SelectedResolution.Height,
             source: _selectedCaptureSource);
 
+        _streamAudioService.StopLoopbackCapture();
         _streamAudioService.MuteOutgoingStreamAudio = MuteStreamAudio;
-        _streamAudioService.StartLoopbackCapture();
+        var targetHwnd = _selectedCaptureSource?.Kind == Models.CaptureSourceKind.Window
+            ? _selectedCaptureSource.WindowHandle
+            : IntPtr.Zero;
+        _streamAudioService.StartLoopbackCapture(targetHwnd);
 
         IsScreenSharing = true;
         ShowWatchStreamInvite = false;
