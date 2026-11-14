@@ -21,9 +21,13 @@ public partial class MainViewModel
     };
 
     private readonly Dictionary<string, string> _userPersonalNotes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string> _userFriendNicknames = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _mutedSfxUsers = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _disabledVideoUsers = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _ignoredUsers = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _pinnedDmUsers = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _favoriteUsers = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _mutedNotificationUsers = new(StringComparer.OrdinalIgnoreCase);
 
     [ObservableProperty]
     private RoomMember? _selectedVolumeMember;
@@ -44,11 +48,41 @@ public partial class MainViewModel
     private string _contextUserNoteText = "";
 
     [ObservableProperty]
+    private bool _isContextUserNicknameBoxOpen;
+
+    [ObservableProperty]
+    private string _contextUserNicknameText = "";
+
+    [ObservableProperty]
     private bool _isContextUserProfileOpen;
 
     public bool IsContextUserNotSelf =>
         !string.IsNullOrWhiteSpace(ContextUserName) &&
         !ContextUserName.Equals(Username, StringComparison.OrdinalIgnoreCase);
+
+    public bool IsContextUserFriendOrPending =>
+        !string.IsNullOrWhiteSpace(ContextUserName) &&
+        FriendsList.Any(f => f.Username.Equals(ContextUserName, StringComparison.OrdinalIgnoreCase));
+
+    public string ContextUserFriendActionText =>
+        IsContextUserFriendOrPending ? "Desfazer amizade" : "Adicionar amigo";
+
+    public string ContextUserPinDmText =>
+        !string.IsNullOrWhiteSpace(ContextUserName) && _pinnedDmUsers.Contains(ContextUserName)
+            ? "Desafixar"
+            : "Fixar";
+
+    public string ContextUserFavoriteText =>
+        !string.IsNullOrWhiteSpace(ContextUserName) && _favoriteUsers.Contains(ContextUserName)
+            ? "Remover dos favoritos"
+            : "Adicionar aos favoritos";
+
+    public string ContextUserMuteNotificationsText =>
+        string.IsNullOrWhiteSpace(ContextUserName)
+            ? "Silenciar notificações"
+            : (_mutedNotificationUsers.Contains(ContextUserName)
+                ? $"Reativar notificações de @{ContextUserName}"
+                : $"Silenciar @{ContextUserName}");
 
     public double SelectedMemberVolumePercent
     {
@@ -128,6 +162,14 @@ public partial class MainViewModel
         }
     }
 
+    partial void OnContextUserNicknameTextChanged(string value)
+    {
+        if (!string.IsNullOrWhiteSpace(ContextUserName))
+        {
+            _userFriendNicknames[ContextUserName] = value ?? "";
+        }
+    }
+
     public void PrepareUserContextMenu(string username, RoomMember? member = null)
     {
         if (string.IsNullOrWhiteSpace(username))
@@ -142,14 +184,132 @@ public partial class MainViewModel
         ContextUserMember = resolvedMember;
         SelectedVolumeMember = resolvedMember;
         IsContextUserNoteBoxOpen = false;
+        IsContextUserNicknameBoxOpen = false;
         ContextUserNoteText = _userPersonalNotes.TryGetValue(ContextUserName, out var note) ? note : "";
+        ContextUserNicknameText = _userFriendNicknames.TryGetValue(ContextUserName, out var nick) ? nick : "";
 
         OnPropertyChanged(nameof(IsContextUserNotSelf));
+        OnPropertyChanged(nameof(IsContextUserFriendOrPending));
+        OnPropertyChanged(nameof(ContextUserFriendActionText));
+        OnPropertyChanged(nameof(ContextUserPinDmText));
+        OnPropertyChanged(nameof(ContextUserFavoriteText));
+        OnPropertyChanged(nameof(ContextUserMuteNotificationsText));
         OnPropertyChanged(nameof(SelectedMemberVolumePercent));
         OnPropertyChanged(nameof(ContextUserVolumeLabel));
         OnPropertyChanged(nameof(ContextUserIsMuted));
         OnPropertyChanged(nameof(ContextUserMuteSoundEffects));
         OnPropertyChanged(nameof(ContextUserDisableVideo));
+    }
+
+    [RelayCommand]
+    private void ContextUserMarkRead()
+    {
+        if (string.IsNullOrWhiteSpace(ContextUserName)) return;
+        _unreadDmCounts.Remove(ContextUserName);
+        for (var i = 0; i < FriendsList.Count; i++)
+        {
+            if (FriendsList[i].Username.Equals(ContextUserName, StringComparison.OrdinalIgnoreCase) &&
+                FriendsList[i].UnreadCount > 0)
+            {
+                FriendsList[i] = FriendsList[i] with { UnreadCount = 0 };
+                break;
+            }
+        }
+        ServerConnectionStatus = $"Mensagens de {ContextUserName} marcadas como lidas.";
+    }
+
+    [RelayCommand]
+    private void ContextUserTogglePinDm()
+    {
+        if (string.IsNullOrWhiteSpace(ContextUserName)) return;
+        if (!_pinnedDmUsers.Add(ContextUserName))
+        {
+            _pinnedDmUsers.Remove(ContextUserName);
+            ServerConnectionStatus = $"Conversa com {ContextUserName} desafixada.";
+        }
+        else
+        {
+            var idx = -1;
+            for (var i = 0; i < FriendsList.Count; i++)
+            {
+                if (FriendsList[i].Username.Equals(ContextUserName, StringComparison.OrdinalIgnoreCase))
+                {
+                    idx = i;
+                    break;
+                }
+            }
+            if (idx > 0)
+            {
+                var item = FriendsList[idx];
+                FriendsList.RemoveAt(idx);
+                FriendsList.Insert(0, item);
+            }
+            ServerConnectionStatus = $"📌 Conversa com {ContextUserName} fixada no topo.";
+        }
+        OnPropertyChanged(nameof(ContextUserPinDmText));
+    }
+
+    [RelayCommand]
+    private void ContextUserToggleFavorite()
+    {
+        if (string.IsNullOrWhiteSpace(ContextUserName)) return;
+        if (!_favoriteUsers.Add(ContextUserName))
+        {
+            _favoriteUsers.Remove(ContextUserName);
+            ServerConnectionStatus = $"{ContextUserName} removido dos favoritos.";
+        }
+        else
+        {
+            ServerConnectionStatus = $"⭐ {ContextUserName} adicionado aos favoritos.";
+        }
+        OnPropertyChanged(nameof(ContextUserFavoriteText));
+    }
+
+    [RelayCommand]
+    private void ContextUserToggleNickname()
+    {
+        IsContextUserNicknameBoxOpen = !IsContextUserNicknameBoxOpen;
+    }
+
+    [RelayCommand]
+    private void ContextUserCloseDm()
+    {
+        if (!string.IsNullOrWhiteSpace(ActiveDmTargetUser) &&
+            (string.IsNullOrWhiteSpace(ContextUserName) ||
+             ActiveDmTargetUser.Equals(ContextUserName, StringComparison.OrdinalIgnoreCase)))
+        {
+            OpenFriendsView();
+        }
+    }
+
+    [RelayCommand]
+    private void ContextUserShowVerificationCode()
+    {
+        var target = string.IsNullOrWhiteSpace(ContextUserName) ? Username : ContextUserName;
+        var code = $"{ComputeUniqueUserTag(target, Username)}-{ComputeUniqueUserTag(Username, target)}";
+        ServerConnectionStatus = $"🔒 Código de Verificação E2E com {target}: {code}";
+    }
+
+    [RelayCommand]
+    private void ContextUserMuteNotifications()
+    {
+        if (string.IsNullOrWhiteSpace(ContextUserName)) return;
+        if (!_mutedNotificationUsers.Add(ContextUserName))
+        {
+            _mutedNotificationUsers.Remove(ContextUserName);
+            ServerConnectionStatus = $"🔔 Notificações de @{ContextUserName} reativadas.";
+        }
+        else
+        {
+            ServerConnectionStatus = $"🔕 Notificações de @{ContextUserName} silenciadas.";
+        }
+        OnPropertyChanged(nameof(ContextUserMuteNotificationsText));
+    }
+
+    [RelayCommand]
+    private void ContextUserOpenPopout()
+    {
+        ContextUserViewProfile();
     }
 
     [RelayCommand]
@@ -205,8 +365,18 @@ public partial class MainViewModel
     private async Task ContextUserAddFriend()
     {
         if (string.IsNullOrWhiteSpace(ContextUserName) || !IsContextUserNotSelf) return;
-        NewFriendUsername = ContextUserName;
-        await AddFriend();
+        if (IsContextUserFriendOrPending)
+        {
+            await RemoveFriendByUsernameAsync(ContextUserName);
+            ServerConnectionStatus = $"Amizade com {ContextUserName} desfeita.";
+        }
+        else
+        {
+            NewFriendUsername = ContextUserName;
+            await AddFriend();
+        }
+        OnPropertyChanged(nameof(IsContextUserFriendOrPending));
+        OnPropertyChanged(nameof(ContextUserFriendActionText));
     }
 
     [RelayCommand]
@@ -229,16 +399,12 @@ public partial class MainViewModel
     }
 
     [RelayCommand]
-    private void ContextUserBlock()
+    private async Task ContextUserBlock()
     {
         if (string.IsNullOrWhiteSpace(ContextUserName) || !IsContextUserNotSelf) return;
         _ignoredUsers.Add(ContextUserName);
         _voiceChatService.SetParticipantMuted(ContextUserName, true);
-        var existingFriend = FriendsList.FirstOrDefault(f => f.Username.Equals(ContextUserName, StringComparison.OrdinalIgnoreCase));
-        if (existingFriend is not null)
-        {
-            FriendsList.Remove(existingFriend);
-        }
+        await RemoveFriendByUsernameAsync(ContextUserName);
         ServerConnectionStatus = $"🚫 {ContextUserName} foi bloqueado.";
         OnPropertyChanged(nameof(ContextUserIsMuted));
     }
@@ -265,6 +431,15 @@ public partial class MainViewModel
     {
         var target = string.IsNullOrWhiteSpace(ContextUserName) ? Username : ContextUserName;
         return $"{target.ToLowerInvariant().Replace(" ", "")}#{ComputeUniqueUserTag(target, target)}";
+    }
+
+    public string GetContextChannelUniqueId()
+    {
+        if (IsDirectMessageActive && !string.IsNullOrWhiteSpace(ActiveDmTargetUser))
+        {
+            return $"dm:{ActiveDmTargetUser.ToLowerInvariant()}#{ComputeUniqueUserTag(ActiveDmTargetUser, Username)}";
+        }
+        return $"{CurrentServerName.ToLowerInvariant()}:#{ActiveTextChannel.ToLowerInvariant()}";
     }
 
     public string SelectedVolumeMemberTitle =>
@@ -399,16 +574,35 @@ public partial class MainViewModel
     public bool IsDirectCallStageVisible => IsDirectCallOverlayVisible || IsInDirectCall;
     public string DirectCallPeerName => _directCallPeer ?? ActiveDmTargetUser ?? "Amigo";
 
+    public Bitmap? DirectCallPeerAvatarBitmap
+    {
+        get
+        {
+            var peer = DirectCallPeerName;
+            if (string.IsNullOrWhiteSpace(peer)) return null;
+            var friend = FriendsList.FirstOrDefault(f => f.Username.Equals(peer, StringComparison.OrdinalIgnoreCase));
+            if (friend?.AvatarBitmap is not null) return friend.AvatarBitmap;
+            var member = AllServerMembers.FirstOrDefault(m => m.Username.Equals(peer, StringComparison.OrdinalIgnoreCase));
+            return member?.AvatarBitmap;
+        }
+    }
+
+    public bool HasDirectCallPeerAvatar => DirectCallPeerAvatarBitmap is not null;
+
     partial void OnIsDirectCallOverlayVisibleChanged(bool value)
     {
         OnPropertyChanged(nameof(IsDirectCallStageVisible));
         OnPropertyChanged(nameof(DirectCallPeerName));
+        OnPropertyChanged(nameof(DirectCallPeerAvatarBitmap));
+        OnPropertyChanged(nameof(HasDirectCallPeerAvatar));
     }
 
     partial void OnIsInDirectCallChanged(bool value)
     {
         OnPropertyChanged(nameof(IsDirectCallStageVisible));
         OnPropertyChanged(nameof(DirectCallPeerName));
+        OnPropertyChanged(nameof(DirectCallPeerAvatarBitmap));
+        OnPropertyChanged(nameof(HasDirectCallPeerAvatar));
     }
 
     [RelayCommand]

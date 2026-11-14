@@ -88,19 +88,19 @@
         <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="#55263a"/>
 
         <!-- ========================================================================= -->
-        <!-- MENU DE CONTEXTO DE MENSAGEM (ESTILO DISCORD — SEM APPS)                  -->
+        <!-- MENU DE CONTEXTO DE MENSAGEM (ESTILO DISCORD — SEM APPS, ADAPTÁVEL TEMA)  -->
         <!-- ========================================================================= -->
         <Flyout x:Key="MessageContextFlyout" Placement="Pointer">
-            <Border Background="#111214" BorderBrush="#27272a" BorderThickness="1"
-                    CornerRadius="8" Padding="6" Width="232">
+            <Border Background="{StaticResource SidebarBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
+                    CornerRadius="8" Padding="6" Width="236">
                 <StackPanel Spacing="2">
                     <!-- Barra superior de 4 reações rápidas -->
                     <Grid ColumnDefinitions="*,*,*,*" Margin="2,2,2,4">
                         <Button Grid.Column="0" Content="❤️" Click="ReactMessageQuick_Click" Tag="❤️"
-                                Background="#1e1f22" CornerRadius="6" Height="34" Margin="2,0"
+                                Background="{StaticResource RaisedSurfaceBrush}" CornerRadius="6" Height="34" Margin="2,0"
                                 HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" FontSize="16"/>
                         <Button Grid.Column="1" Click="ReactMessageQuick_Click" Tag="🇧🇷"
-                                Background="#1e1f22" CornerRadius="6" Height="34" Margin="2,0"
+                                Background="{StaticResource RaisedSurfaceBrush}" CornerRadius="6" Height="34" Margin="2,0"
                                 HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" VerticalContentAlignment="Center">
                             <Border Width="20" Height="14" CornerRadius="2" Background="#009c3b" ClipToBounds="True"
                                     HorizontalAlignment="Center" VerticalAlignment="Center">
@@ -112,18 +112,18 @@
                             </Border>
                         </Button>
                         <Button Grid.Column="2" Content="🔥" Click="ReactMessageQuick_Click" Tag="🔥"
-                                Background="#1e1f22" CornerRadius="6" Height="34" Margin="2,0"
+                                Background="{StaticResource RaisedSurfaceBrush}" CornerRadius="6" Height="34" Margin="2,0"
                                 HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" FontSize="16"/>
                         <Button Grid.Column="3" Content="😆" Click="ReactMessageQuick_Click" Tag="😆"
-                                Background="#1e1f22" CornerRadius="6" Height="34" Margin="2,0"
+                                Background="{StaticResource RaisedSurfaceBrush}" CornerRadius="6" Height="34" Margin="2,0"
                                 HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" FontSize="16"/>
                     </Grid>
 
                     <Button Classes="ctx-item" Click="ToggleContextReactionPicker_Click">
                         <Grid ColumnDefinitions="22, *, Auto">
-                            <TextBlock Grid.Column="0" Text="☺" FontSize="14" Foreground="#b5bac1" VerticalAlignment="Center"/>
-                            <TextBlock Grid.Column="1" Text="Adicionar reação" FontSize="13" FontWeight="SemiBold" Foreground="#dbdee1" VerticalAlignment="Center"/>
-                            <TextBlock Grid.Column="2" Text="›" FontSize="15" Foreground="#b5bac1" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="0" Text="☺" FontSize="14" Foreground="{StaticResource SecondaryTextBrush}" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="1" Text="Adicionar reação" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="2" Text="›" FontSize="15" Foreground="{StaticResource SecondaryTextBrush}" VerticalAlignment="Center"/>
                         </Grid>
                     </Button>
 
@@ -138,90 +138,90 @@
                         <Button Content="💯" Click="ReactMessageQuick_Click" Tag="💯" Background="Transparent" Padding="5,3" FontSize="15"/>
                     </WrapPanel>
 
-                    <Separator Background="#27272a" Height="1" Margin="4,3"/>
+                    <Separator Background="{StaticResource PanelBorderBrush}" Height="1" Margin="4,3"/>
 
                     <Button Classes="ctx-item" IsVisible="{Binding IsContextMessageOwn}"
                             Click="EditContextMessage_Click">
                         <Grid ColumnDefinitions="22, *">
-                            <TextBlock Grid.Column="0" Text="✎" FontSize="13" Foreground="#b5bac1" VerticalAlignment="Center"/>
-                            <TextBlock Grid.Column="1" Text="Editar mensagem" FontSize="13" FontWeight="SemiBold" Foreground="#dbdee1" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="0" Text="✎" FontSize="13" Foreground="{StaticResource SecondaryTextBrush}" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="1" Text="Editar mensagem" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" VerticalAlignment="Center"/>
                         </Grid>
                     </Button>
 
                     <Button Classes="ctx-item" Click="ReplyContextMessage_Click">
                         <Grid ColumnDefinitions="22, *">
-                            <TextBlock Grid.Column="0" Text="↩" FontSize="14" Foreground="#b5bac1" VerticalAlignment="Center"/>
-                            <TextBlock Grid.Column="1" Text="Responder" FontSize="13" FontWeight="SemiBold" Foreground="#dbdee1" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="0" Text="↩" FontSize="14" Foreground="{StaticResource SecondaryTextBrush}" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="1" Text="Responder" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" VerticalAlignment="Center"/>
                         </Grid>
                     </Button>
 
                     <Button Classes="ctx-item" Click="ForwardContextMessage_Click">
                         <Grid ColumnDefinitions="22, *">
-                            <TextBlock Grid.Column="0" Text="↪" FontSize="14" Foreground="#b5bac1" VerticalAlignment="Center"/>
-                            <TextBlock Grid.Column="1" Text="Encaminhar" FontSize="13" FontWeight="SemiBold" Foreground="#dbdee1" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="0" Text="↪" FontSize="14" Foreground="{StaticResource SecondaryTextBrush}" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="1" Text="Encaminhar" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" VerticalAlignment="Center"/>
                         </Grid>
                     </Button>
 
                     <Button Classes="ctx-item" Click="CreateTopicContextMessage_Click">
                         <Grid ColumnDefinitions="22, *">
-                            <TextBlock Grid.Column="0" Text="🧵" FontSize="12" Foreground="#b5bac1" VerticalAlignment="Center"/>
-                            <TextBlock Grid.Column="1" Text="Criar tópico" FontSize="13" FontWeight="SemiBold" Foreground="#dbdee1" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="0" Text="🧵" FontSize="12" Foreground="{StaticResource SecondaryTextBrush}" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="1" Text="Criar tópico" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" VerticalAlignment="Center"/>
                         </Grid>
                     </Button>
 
-                    <Separator Background="#27272a" Height="1" Margin="4,3"/>
+                    <Separator Background="{StaticResource PanelBorderBrush}" Height="1" Margin="4,3"/>
 
                     <Button Classes="ctx-item" Click="CopyContextMessageText_Click">
                         <Grid ColumnDefinitions="22, *">
-                            <TextBlock Grid.Column="0" Text="📋" FontSize="12" Foreground="#b5bac1" VerticalAlignment="Center"/>
-                            <TextBlock Grid.Column="1" Text="Copiar texto" FontSize="13" FontWeight="SemiBold" Foreground="#dbdee1" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="0" Text="📋" FontSize="12" Foreground="{StaticResource SecondaryTextBrush}" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="1" Text="Copiar texto" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" VerticalAlignment="Center"/>
                         </Grid>
                     </Button>
 
                     <Button Classes="ctx-item" Click="TogglePinContextMessage_Click">
                         <Grid ColumnDefinitions="22, *">
-                            <TextBlock Grid.Column="0" Text="📌" FontSize="12" Foreground="#b5bac1" VerticalAlignment="Center"/>
-                            <TextBlock Grid.Column="1" Text="{Binding ContextMessagePinText, FallbackValue='Fixar mensagem'}" FontSize="13" FontWeight="SemiBold" Foreground="#dbdee1" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="0" Text="📌" FontSize="12" Foreground="{StaticResource SecondaryTextBrush}" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="1" Text="{Binding ContextMessagePinText, FallbackValue='Fixar mensagem'}" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" VerticalAlignment="Center"/>
                         </Grid>
                     </Button>
 
                     <Button Classes="ctx-item" Click="ToggleBookmarkContextMessage_Click">
                         <Grid ColumnDefinitions="22, *">
-                            <TextBlock Grid.Column="0" Text="🔖" FontSize="12" Foreground="#b5bac1" VerticalAlignment="Center"/>
-                            <TextBlock Grid.Column="1" Text="{Binding ContextMessageBookmarkText, FallbackValue='Favoritar mensagem'}" FontSize="13" FontWeight="SemiBold" Foreground="#dbdee1" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="0" Text="🔖" FontSize="12" Foreground="{StaticResource SecondaryTextBrush}" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="1" Text="{Binding ContextMessageBookmarkText, FallbackValue='Favoritar mensagem'}" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" VerticalAlignment="Center"/>
                         </Grid>
                     </Button>
 
                     <Button Classes="ctx-item" Click="CreateReminderContextMessage_Click">
                         <Grid ColumnDefinitions="22, *, Auto">
-                            <TextBlock Grid.Column="0" Text="🕒" FontSize="12" Foreground="#b5bac1" VerticalAlignment="Center"/>
-                            <TextBlock Grid.Column="1" Text="Criar lembrete" FontSize="13" FontWeight="SemiBold" Foreground="#dbdee1" VerticalAlignment="Center"/>
-                            <TextBlock Grid.Column="2" Text="›" FontSize="15" Foreground="#b5bac1" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="0" Text="🕒" FontSize="12" Foreground="{StaticResource SecondaryTextBrush}" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="1" Text="Criar lembrete" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="2" Text="›" FontSize="15" Foreground="{StaticResource SecondaryTextBrush}" VerticalAlignment="Center"/>
                         </Grid>
                     </Button>
 
                     <Button Classes="ctx-item" Click="MarkUnreadContextMessage_Click">
                         <Grid ColumnDefinitions="22, *">
-                            <TextBlock Grid.Column="0" Text="🔔" FontSize="12" Foreground="#b5bac1" VerticalAlignment="Center"/>
-                            <TextBlock Grid.Column="1" Text="Marcar como não lido" FontSize="13" FontWeight="SemiBold" Foreground="#dbdee1" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="0" Text="🔔" FontSize="12" Foreground="{StaticResource SecondaryTextBrush}" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="1" Text="Marcar como não lido" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" VerticalAlignment="Center"/>
                         </Grid>
                     </Button>
 
                     <Button Classes="ctx-item" Click="CopyContextMessageLink_Click">
                         <Grid ColumnDefinitions="22, *">
-                            <TextBlock Grid.Column="0" Text="🔗" FontSize="12" Foreground="#b5bac1" VerticalAlignment="Center"/>
-                            <TextBlock Grid.Column="1" Text="Copiar link da mensagem" FontSize="13" FontWeight="SemiBold" Foreground="#dbdee1" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="0" Text="🔗" FontSize="12" Foreground="{StaticResource SecondaryTextBrush}" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="1" Text="Copiar link da mensagem" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" VerticalAlignment="Center"/>
                         </Grid>
                     </Button>
 
                     <Button Classes="ctx-item" Click="SpeakContextMessage_Click">
                         <Grid ColumnDefinitions="22, *">
-                            <TextBlock Grid.Column="0" Text="🗣" FontSize="12" Foreground="#b5bac1" VerticalAlignment="Center"/>
-                            <TextBlock Grid.Column="1" Text="Falar mensagem" FontSize="13" FontWeight="SemiBold" Foreground="#dbdee1" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="0" Text="🗣" FontSize="12" Foreground="{StaticResource SecondaryTextBrush}" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="1" Text="Falar mensagem" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" VerticalAlignment="Center"/>
                         </Grid>
                     </Button>
 
-                    <Separator Background="#27272a" Height="1" Margin="4,3" IsVisible="{Binding IsContextMessageDeletable}"/>
+                    <Separator Background="{StaticResource PanelBorderBrush}" Height="1" Margin="4,3" IsVisible="{Binding IsContextMessageDeletable}"/>
 
                     <Button Classes="ctx-item-danger" IsVisible="{Binding IsContextMessageDeletable}"
                             Click="DeleteContextMessage_Click">
@@ -231,14 +231,14 @@
                         </Grid>
                     </Button>
 
-                    <Separator Background="#27272a" Height="1" Margin="4,3"/>
+                    <Separator Background="{StaticResource PanelBorderBrush}" Height="1" Margin="4,3"/>
 
                     <Button Classes="ctx-item" Click="CopyContextMessageId_Click">
                         <Grid ColumnDefinitions="22, *">
-                            <Border Grid.Column="0" Background="#b5bac1" CornerRadius="2" Padding="2,0" HorizontalAlignment="Left" VerticalAlignment="Center">
-                                <TextBlock Text="ID" FontSize="9" FontWeight="ExtraBold" Foreground="#111214"/>
+                            <Border Grid.Column="0" Background="{StaticResource SecondaryTextBrush}" CornerRadius="2" Padding="2,0" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                <TextBlock Text="ID" FontSize="9" FontWeight="ExtraBold" Foreground="{StaticResource SidebarBrush}"/>
                             </Border>
-                            <TextBlock Grid.Column="1" Text="Copiar ID da mensagem" FontSize="13" FontWeight="SemiBold" Foreground="#dbdee1" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="1" Text="Copiar ID da mensagem" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" VerticalAlignment="Center"/>
                         </Grid>
                     </Button>
                 </StackPanel>
@@ -246,119 +246,198 @@
         </Flyout>
 
         <!-- ========================================================================= -->
-        <!-- MENU DE CONTEXTO DE PARTICIPANTE NA CHAMADA (VOLUME 0-200% ESTILO DISCORD)-->
+        <!-- MENU DE CONTEXTO DE USUÁRIO / AMIGO / CHAMADA (SEM APPS, ADAPTÁVEL TEMA)  -->
         <!-- ========================================================================= -->
         <Flyout x:Key="UserContextFlyout" Placement="Pointer">
-            <Border Background="#111214" BorderBrush="#27272a" BorderThickness="1"
-                    CornerRadius="8" Padding="8" Width="246">
-                <StackPanel Spacing="2">
-                    <Button Classes="ctx-item" Click="ContextUserViewProfile_Click">
-                        <TextBlock Text="Perfil" FontSize="13" FontWeight="SemiBold" Foreground="#dbdee1"/>
-                    </Button>
+            <Border Background="{StaticResource SidebarBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
+                    CornerRadius="8" Padding="6" Width="262">
+                <ScrollViewer MaxHeight="520" VerticalScrollBarVisibility="Auto">
+                    <StackPanel Spacing="2">
+                        <Button Classes="ctx-item" Click="ContextUserMarkRead_Click"
+                                IsVisible="{Binding IsContextUserNotSelf}">
+                            <TextBlock Text="Marcar como lida" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}"/>
+                        </Button>
 
-                    <Button Classes="ctx-item" Click="ContextUserMention_Click">
-                        <TextBlock Text="Mencionar" FontSize="13" FontWeight="SemiBold" Foreground="#dbdee1"/>
-                    </Button>
+                        <Button Classes="ctx-item" Click="ContextUserTogglePinDm_Click"
+                                IsVisible="{Binding IsContextUserNotSelf}">
+                            <Grid ColumnDefinitions="22, *">
+                                <TextBlock Grid.Column="0" Text="📌" FontSize="12" Foreground="{StaticResource SecondaryTextBrush}" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="1" Text="{Binding ContextUserPinDmText, FallbackValue='Fixar'}" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Button>
 
-                    <Button Classes="ctx-item" Click="ContextUserMessage_Click"
-                            IsVisible="{Binding IsContextUserNotSelf}">
-                        <TextBlock Text="Mensagem" FontSize="13" FontWeight="SemiBold" Foreground="#dbdee1"/>
-                    </Button>
+                        <Button Classes="ctx-item" Click="ContextUserToggleFavorite_Click"
+                                IsVisible="{Binding IsContextUserNotSelf}">
+                            <Grid ColumnDefinitions="22, *">
+                                <TextBlock Grid.Column="0" Text="⭐" FontSize="12" Foreground="{StaticResource SecondaryTextBrush}" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="1" Text="{Binding ContextUserFavoriteText, FallbackValue='Adicionar aos favoritos'}" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Button>
 
-                    <Button Classes="ctx-item" Click="ContextUserStartCall_Click"
-                            IsVisible="{Binding IsContextUserNotSelf}">
-                        <TextBlock Text="Iniciar chamada" FontSize="13" FontWeight="SemiBold" Foreground="#dbdee1"/>
-                    </Button>
+                        <Separator Background="{StaticResource PanelBorderBrush}" Height="1" Margin="4,3" IsVisible="{Binding IsContextUserNotSelf}"/>
 
-                    <Button Classes="ctx-item" Click="ContextUserToggleNote_Click">
-                        <StackPanel Spacing="1">
-                            <TextBlock Text="Adicionar nota" FontSize="13" FontWeight="SemiBold" Foreground="#dbdee1"/>
-                            <TextBlock Text="Visível apenas para você" FontSize="10" Foreground="#949ba4"/>
+                        <Button Classes="ctx-item" Click="ContextUserViewProfile_Click">
+                            <TextBlock Text="Perfil" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}"/>
+                        </Button>
+
+                        <Button Classes="ctx-item" Click="ContextUserMention_Click">
+                            <TextBlock Text="Mencionar" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}"/>
+                        </Button>
+
+                        <Button Classes="ctx-item" Click="ContextUserMessage_Click"
+                                IsVisible="{Binding IsContextUserNotSelf}">
+                            <TextBlock Text="Mensagem" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}"/>
+                        </Button>
+
+                        <Button Classes="ctx-item" Click="ContextUserStartCall_Click"
+                                IsVisible="{Binding IsContextUserNotSelf}">
+                            <TextBlock Text="Iniciar chamada" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}"/>
+                        </Button>
+
+                        <Button Classes="ctx-item" Click="ContextUserToggleNote_Click">
+                            <StackPanel Spacing="1">
+                                <TextBlock Text="Adicionar nota" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}"/>
+                                <TextBlock Text="Visível apenas para você" FontSize="10" Foreground="{StaticResource SecondaryTextBrush}"/>
+                            </StackPanel>
+                        </Button>
+
+                        <Border IsVisible="{Binding IsContextUserNoteBoxOpen}" Background="{StaticResource RaisedSurfaceBrush}"
+                                BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1" CornerRadius="4" Padding="6,4" Margin="4,2">
+                            <TextBox Text="{Binding ContextUserNoteText, Mode=TwoWay}"
+                                     PlaceholderText="Escreva uma nota privada..."
+                                     Classes="seamless-input" Foreground="{StaticResource PrimaryTextBrush}" FontSize="12"/>
+                        </Border>
+
+                        <Button Classes="ctx-item" Click="ContextUserToggleNickname_Click"
+                                IsVisible="{Binding IsContextUserNotSelf}">
+                            <TextBlock Text="Adicionar apelido de amigo" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}"/>
+                        </Button>
+
+                        <Border IsVisible="{Binding IsContextUserNicknameBoxOpen}" Background="{StaticResource RaisedSurfaceBrush}"
+                                BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1" CornerRadius="4" Padding="6,4" Margin="4,2">
+                            <TextBox Text="{Binding ContextUserNicknameText, Mode=TwoWay}"
+                                     PlaceholderText="Apelido para este amigo..."
+                                     Classes="seamless-input" Foreground="{StaticResource PrimaryTextBrush}" FontSize="12"/>
+                        </Border>
+
+                        <Button Classes="ctx-item" Click="ContextUserCloseDm_Click"
+                                IsVisible="{Binding IsDirectMessageActive}">
+                            <TextBlock Text="Fechar mensagem direta" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}"/>
+                        </Button>
+
+                        <Separator Background="{StaticResource PanelBorderBrush}" Height="1" Margin="4,3" IsVisible="{Binding IsContextUserNotSelf}"/>
+
+                        <!-- Volume do usuário (0% a 200%) -->
+                        <StackPanel Spacing="2" Margin="8,4,8,2" IsVisible="{Binding IsContextUserNotSelf}">
+                            <Grid ColumnDefinitions="*, Auto">
+                                <TextBlock Grid.Column="0" Text="Volume do usuário" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}"/>
+                                <TextBlock Grid.Column="1" Text="{Binding SelectedMemberVolumePercent, StringFormat={}{0:0}%}"
+                                           FontSize="12" FontWeight="Bold" Foreground="{StaticResource AccentBrush}"/>
+                            </Grid>
+                            <Slider Value="{Binding SelectedMemberVolumePercent, Mode=TwoWay}"
+                                    Minimum="0" Maximum="200" Margin="0,2,0,0"/>
                         </StackPanel>
-                    </Button>
 
-                    <Border IsVisible="{Binding IsContextUserNoteBoxOpen}" Background="#1e1f22" CornerRadius="4" Padding="6,4" Margin="4,2">
-                        <TextBox Text="{Binding ContextUserNoteText, Mode=TwoWay}"
-                                 PlaceholderText="Escreva uma nota privada..."
-                                 Classes="seamless-input" Foreground="#f2f3f5" FontSize="12"/>
-                    </Border>
+                        <Separator Background="{StaticResource PanelBorderBrush}" Height="1" Margin="4,3" IsVisible="{Binding IsContextUserNotSelf}"/>
 
-                    <Separator Background="#27272a" Height="1" Margin="4,4"/>
+                        <CheckBox Content="Silenciar" IsChecked="{Binding ContextUserIsMuted, Mode=TwoWay}"
+                                  IsVisible="{Binding IsContextUserNotSelf}"
+                                  Foreground="{StaticResource PrimaryTextBrush}" FontSize="13" Margin="8,2"/>
 
-                    <!-- Volume do usuário (0% a 200%) -->
-                    <StackPanel Spacing="2" Margin="8,4,8,2" IsVisible="{Binding IsContextUserNotSelf}">
-                        <Grid ColumnDefinitions="*, Auto">
-                            <TextBlock Grid.Column="0" Text="Volume do usuário" FontSize="12" FontWeight="SemiBold" Foreground="#dbdee1"/>
-                            <TextBlock Grid.Column="1" Text="{Binding SelectedMemberVolumePercent, StringFormat={}{0:0}%}"
-                                       FontSize="12" FontWeight="Bold" Foreground="{StaticResource AccentBrush}"/>
-                        </Grid>
-                        <Slider Value="{Binding SelectedMemberVolumePercent, Mode=TwoWay}"
-                                Minimum="0" Maximum="200" Margin="0,2,0,0"/>
+                        <CheckBox Content="Silenciar efeitos sonoros" IsChecked="{Binding ContextUserMuteSoundEffects, Mode=TwoWay}"
+                                  IsVisible="{Binding IsContextUserNotSelf}"
+                                  Foreground="{StaticResource PrimaryTextBrush}" FontSize="13" Margin="8,2"/>
+
+                        <CheckBox Content="Desativar vídeo" IsChecked="{Binding ContextUserDisableVideo, Mode=TwoWay}"
+                                  IsVisible="{Binding IsContextUserNotSelf}"
+                                  Foreground="{StaticResource PrimaryTextBrush}" FontSize="13" Margin="8,2"/>
+
+                        <Button Classes="ctx-item" Click="ContextUserShowVerificationCode_Click"
+                                IsVisible="{Binding IsContextUserNotSelf}">
+                            <TextBlock Text="Ver Código de Verificação" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}"/>
+                        </Button>
+
+                        <Button Classes="ctx-item" Click="ContextUserInviteToServer_Click"
+                                IsVisible="{Binding IsContextUserNotSelf}">
+                            <Grid ColumnDefinitions="*, Auto">
+                                <TextBlock Grid.Column="0" Text="Convidar para o servidor" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}"/>
+                                <TextBlock Grid.Column="1" Text="›" FontSize="15" Foreground="{StaticResource SecondaryTextBrush}"/>
+                            </Grid>
+                        </Button>
+
+                        <Button Classes="ctx-item" Click="ContextUserAddFriend_Click"
+                                IsVisible="{Binding IsContextUserNotSelf}">
+                            <TextBlock Text="{Binding ContextUserFriendActionText, FallbackValue='Desfazer amizade'}" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}"/>
+                        </Button>
+
+                        <Button Classes="ctx-item" Click="ContextUserIgnore_Click"
+                                IsVisible="{Binding IsContextUserNotSelf}">
+                            <TextBlock Text="Ignorar" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}"/>
+                        </Button>
+
+                        <Button Classes="ctx-item-danger" Click="ContextUserBlock_Click"
+                                IsVisible="{Binding IsContextUserNotSelf}">
+                            <TextBlock Text="Bloquear" FontSize="13" FontWeight="SemiBold" Foreground="#f23f43"/>
+                        </Button>
+
+                        <Separator Background="{StaticResource PanelBorderBrush}" Height="1" Margin="4,3" IsVisible="{Binding IsContextUserNotSelf}"/>
+
+                        <Button Classes="ctx-item" Click="ContextUserMuteNotifications_Click"
+                                IsVisible="{Binding IsContextUserNotSelf}">
+                            <Grid ColumnDefinitions="*, Auto">
+                                <TextBlock Grid.Column="0" Text="{Binding ContextUserMuteNotificationsText, FallbackValue='Silenciar notificações'}" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}"/>
+                                <TextBlock Grid.Column="1" Text="›" FontSize="15" Foreground="{StaticResource SecondaryTextBrush}"/>
+                            </Grid>
+                        </Button>
+
+                        <Separator Background="{StaticResource PanelBorderBrush}" Height="1" Margin="4,3"/>
+
+                        <Button Classes="ctx-item" Click="ContextUserOpenPopout_Click">
+                            <Grid ColumnDefinitions="22, *">
+                                <TextBlock Grid.Column="0" Text="↗" FontSize="13" Foreground="{StaticResource SecondaryTextBrush}" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="1" Text="Usuário em Nova Janela" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Button>
+
+                        <CheckBox Content="Mostrar participantes sem vídeo" IsChecked="{Binding ShowParticipantsWithoutVideo, Mode=TwoWay}"
+                                  Foreground="{StaticResource PrimaryTextBrush}" FontSize="13" Margin="8,2"/>
+
+                        <Separator Background="{StaticResource PanelBorderBrush}" Height="1" Margin="4,3" IsVisible="{Binding IsCurrentUserAdmin}"/>
+
+                        <Button Classes="ctx-item" Click="ContextUserToggleRole_Click"
+                                IsVisible="{Binding IsCurrentUserAdmin}">
+                            <Grid ColumnDefinitions="*, Auto">
+                                <TextBlock Grid.Column="0" Text="Cargos" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}"/>
+                                <TextBlock Grid.Column="1" Text="›" FontSize="15" Foreground="{StaticResource SecondaryTextBrush}"/>
+                            </Grid>
+                        </Button>
+
+                        <Button Classes="ctx-item-danger" Click="ContextUserKick_Click"
+                                IsVisible="{Binding IsCurrentUserAdmin}">
+                            <TextBlock Text="Desconectar da sala" FontSize="13" FontWeight="SemiBold" Foreground="#f23f43"/>
+                        </Button>
+
+                        <Separator Background="{StaticResource PanelBorderBrush}" Height="1" Margin="4,3"/>
+
+                        <Button Classes="ctx-item" Click="CopyContextUserId_Click">
+                            <Grid ColumnDefinitions="22, *">
+                                <Border Grid.Column="0" Background="{StaticResource SecondaryTextBrush}" CornerRadius="2" Padding="2,0" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                    <TextBlock Text="ID" FontSize="9" FontWeight="ExtraBold" Foreground="{StaticResource SidebarBrush}"/>
+                                </Border>
+                                <TextBlock Grid.Column="1" Text="Copiar ID do usuário" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Button>
+
+                        <Button Classes="ctx-item" Click="CopyContextChannelId_Click">
+                            <Grid ColumnDefinitions="22, *">
+                                <Border Grid.Column="0" Background="{StaticResource SecondaryTextBrush}" CornerRadius="2" Padding="2,0" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                    <TextBlock Text="ID" FontSize="9" FontWeight="ExtraBold" Foreground="{StaticResource SidebarBrush}"/>
+                                </Border>
+                                <TextBlock Grid.Column="1" Text="Copiar ID do canal" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Button>
                     </StackPanel>
-
-                    <CheckBox Content="Silenciar" IsChecked="{Binding ContextUserIsMuted, Mode=TwoWay}"
-                              IsVisible="{Binding IsContextUserNotSelf}"
-                              Foreground="#dbdee1" FontSize="13" Margin="8,2"/>
-
-                    <CheckBox Content="Silenciar efeitos sonoros" IsChecked="{Binding ContextUserMuteSoundEffects, Mode=TwoWay}"
-                              IsVisible="{Binding IsContextUserNotSelf}"
-                              Foreground="#dbdee1" FontSize="13" Margin="8,2"/>
-
-                    <CheckBox Content="Desativar vídeo" IsChecked="{Binding ContextUserDisableVideo, Mode=TwoWay}"
-                              IsVisible="{Binding IsContextUserNotSelf}"
-                              Foreground="#dbdee1" FontSize="13" Margin="8,2"/>
-
-                    <Separator Background="#27272a" Height="1" Margin="4,4" IsVisible="{Binding IsContextUserNotSelf}"/>
-
-                    <Button Classes="ctx-item" Click="ContextUserInviteToServer_Click"
-                            IsVisible="{Binding IsContextUserNotSelf}">
-                        <Grid ColumnDefinitions="*, Auto">
-                            <TextBlock Grid.Column="0" Text="Convidar para o servidor" FontSize="13" FontWeight="SemiBold" Foreground="#dbdee1"/>
-                            <TextBlock Grid.Column="1" Text="›" FontSize="15" Foreground="#b5bac1"/>
-                        </Grid>
-                    </Button>
-
-                    <Button Classes="ctx-item" Click="ContextUserAddFriend_Click"
-                            IsVisible="{Binding IsContextUserNotSelf}">
-                        <TextBlock Text="Adicionar amigo" FontSize="13" FontWeight="SemiBold" Foreground="#dbdee1"/>
-                    </Button>
-
-                    <Button Classes="ctx-item" Click="ContextUserIgnore_Click"
-                            IsVisible="{Binding IsContextUserNotSelf}">
-                        <TextBlock Text="Ignorar" FontSize="13" FontWeight="SemiBold" Foreground="#dbdee1"/>
-                    </Button>
-
-                    <Button Classes="ctx-item-danger" Click="ContextUserBlock_Click"
-                            IsVisible="{Binding IsContextUserNotSelf}">
-                        <TextBlock Text="Bloquear" FontSize="13" FontWeight="SemiBold" Foreground="#f23f43"/>
-                    </Button>
-
-                    <Separator Background="#27272a" Height="1" Margin="4,4" IsVisible="{Binding IsCurrentUserAdmin}"/>
-
-                    <Button Classes="ctx-item" Click="ContextUserToggleRole_Click"
-                            IsVisible="{Binding IsCurrentUserAdmin}">
-                        <Grid ColumnDefinitions="*, Auto">
-                            <TextBlock Grid.Column="0" Text="Cargos" FontSize="13" FontWeight="SemiBold" Foreground="#dbdee1"/>
-                            <TextBlock Grid.Column="1" Text="›" FontSize="15" Foreground="#b5bac1"/>
-                        </Grid>
-                    </Button>
-
-                    <Button Classes="ctx-item-danger" Click="ContextUserKick_Click"
-                            IsVisible="{Binding IsCurrentUserAdmin}">
-                        <TextBlock Text="Desconectar da sala" FontSize="13" FontWeight="SemiBold" Foreground="#f23f43"/>
-                    </Button>
-
-                    <Separator Background="#27272a" Height="1" Margin="4,4"/>
-
-                    <Button Classes="ctx-item" Click="CopyContextUserId_Click">
-                        <Grid ColumnDefinitions="22, *">
-                            <Border Grid.Column="0" Background="#b5bac1" CornerRadius="2" Padding="2,0" HorizontalAlignment="Left" VerticalAlignment="Center">
-                                <TextBlock Text="ID" FontSize="9" FontWeight="ExtraBold" Foreground="#111214"/>
-                            </Border>
-                            <TextBlock Grid.Column="1" Text="Copiar ID do usuário" FontSize="13" FontWeight="SemiBold" Foreground="#dbdee1" VerticalAlignment="Center"/>
-                        </Grid>
-                    </Button>
-                </StackPanel>
+                </ScrollViewer>
             </Border>
         </Flyout>
 
@@ -393,7 +472,7 @@
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
         </Style>
         <Style Selector="Button.ctx-item:pointerover /template/ ContentPresenter">
-            <Setter Property="Background" Value="#9e293d"/>
+            <Setter Property="Background" Value="{StaticResource AccentDeepBrush}"/>
         </Style>
         <Style Selector="Button.ctx-item-danger">
             <Setter Property="Background" Value="Transparent"/>
@@ -606,6 +685,11 @@
                                     </Grid>
                                 </Border>
 
+                                <TextBlock Text="{Binding FriendActionFeedbackText}"
+                                           IsVisible="{Binding HasFriendActionFeedback}"
+                                           Foreground="{Binding FriendActionFeedbackBrush}"
+                                           FontWeight="SemiBold" FontSize="11" TextWrapping="Wrap" Margin="4,0,4,2"/>
+
                                 <TextBlock Text="MENSAGENS DIRETAS"
                                            Foreground="{StaticResource AccentBrush}" FontWeight="Bold" FontSize="11"
                                            LetterSpacing="0.8" Margin="6,2,4,4"/>
@@ -620,6 +704,7 @@
                                         <DataTemplate x:DataType="models:FriendItem">
                                             <Button Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).StartDirectMessageCommand}"
                                                     CommandParameter="{Binding}"
+                                                    ContextRequested="UserItem_ContextRequested"
                                                     Background="{StaticResource RaisedSurfaceBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
                                                     Padding="8,6" CornerRadius="4"
                                                     HorizontalAlignment="Stretch">
@@ -1151,6 +1236,9 @@
 
                             <!-- B) MODO CONVERSA DIRETA (AMIGO): Avatar + Nome + Em voz -->
                             <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center"
+                                        Background="Transparent"
+                                        Tag="{Binding ActiveDmTargetUser}"
+                                        ContextRequested="UserItem_ContextRequested"
                                         IsVisible="{Binding IsDirectMessageActive}">
                                 <Grid Width="26" Height="26" VerticalAlignment="Center">
                                     <Border Width="24" Height="24" CornerRadius="12" ClipToBounds="True" Background="#18181b">
@@ -1302,22 +1390,29 @@
 
                             <!-- PALCO DE LIGAÇÃO DIRETA (Estilo Imagem de Referência: 2 Avatares Redondos + Barra de Controle em Pílulas) -->
                             <Border IsVisible="{Binding IsDirectCallStageVisible}"
-                                    Background="#050507" BorderBrush="#1f1924" BorderThickness="0,0,0,1"
+                                    Background="{StaticResource ServerRailBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="0,0,0,1"
                                     Padding="0,28,0,22" HorizontalAlignment="Stretch">
                                 <StackPanel Spacing="22" HorizontalAlignment="Center">
                                     <!-- Dois Avatares Circulares Lado a Lado -->
                                     <StackPanel Orientation="Horizontal" Spacing="16" HorizontalAlignment="Center">
-                                        <!-- Avatar do Amigo (Esquerda) -->
+                                        <!-- Avatar do Amigo (Esquerda — Clique direito abre o menu de contexto com Volume 0-200%, etc.) -->
                                         <Border Width="84" Height="84" CornerRadius="42" ClipToBounds="True"
-                                                Background="#18181b" BorderBrush="#2b2d31" BorderThickness="2"
+                                                Background="{StaticResource SidebarBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="2"
+                                                Tag="{Binding DirectCallPeerName}"
+                                                ContextRequested="UserItem_ContextRequested"
                                                 ToolTip.Tip="{Binding DirectCallPeerName}">
-                                            <Image Source="/Assets/CorvusIcon.png" Stretch="UniformToFill"/>
+                                            <Grid>
+                                                <Image Source="/Assets/CorvusIcon.png" IsVisible="{Binding !HasDirectCallPeerAvatar}" Stretch="UniformToFill"/>
+                                                <Image Source="{Binding DirectCallPeerAvatarBitmap}" IsVisible="{Binding HasDirectCallPeerAvatar}" Width="84" Height="84" Stretch="UniformToFill"/>
+                                            </Grid>
                                         </Border>
 
                                         <!-- Avatar do Usuário Local (Direita) -->
                                         <Border Width="84" Height="84" CornerRadius="42" ClipToBounds="True"
                                             Background="{StaticResource SidebarBrush}"
                                             BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1.5"
+                                                Tag="{Binding Username}"
+                                                ContextRequested="UserItem_ContextRequested"
                                                 ToolTip.Tip="{Binding Username}">
                                             <Grid>
                                                 <Image Source="/Assets/CorvusIcon.png" IsVisible="{Binding !HasUserAvatar}" Stretch="UniformToFill"/>
@@ -1329,50 +1424,50 @@
                                     <!-- Aviso sutil quando está recebendo chamada -->
                                     <TextBlock Text="{Binding DirectCallStatusText}"
                                                IsVisible="{Binding IsIncomingDirectCall}"
-                                               Foreground="#a1a1aa" FontSize="12" FontWeight="SemiBold"
+                                               Foreground="{StaticResource SecondaryTextBrush}" FontSize="12" FontWeight="SemiBold"
                                                HorizontalAlignment="Center"/>
 
                                     <!-- Barra de Controles em 3 Pílulas (Microfone/Câmera | Tela/Som/Mais | Desligar/Atender) -->
                                     <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center">
 
                                         <!-- Pílula 1: Microfone + Seta + Câmera -->
-                                        <Border Background="#1e1f22" BorderBrush="#2b2d31" BorderThickness="1"
+                                        <Border Background="{StaticResource RaisedSurfaceBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
                                                 CornerRadius="10" Padding="4" Height="42">
                                             <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
                                                 <Button Command="{Binding ToggleMicrophoneCommand}"
                                                         Background="Transparent" Padding="8,4" CornerRadius="6"
                                                         ToolTip.Tip="{Binding MicStatusText}">
-                                                    <Path Fill="#ffffff" Width="16" Height="16" Stretch="Uniform"
+                                                    <Path Fill="{StaticResource PrimaryTextBrush}" Width="16" Height="16" Stretch="Uniform"
                                                           Data="M12,14 C13.66,14 15,12.66 15,11 L15,5 C15,3.34 13.66,2 12,2 C10.34,2 9,3.34 9,5 L9,11 C9,12.66 10.34,14 12,14 Z M17,11 C17,13.76 14.76,16 12,16 C9.24,16 7,13.76 7,11 L5,11 C5,14.53 7.61,17.43 11,17.92 L11,21 L13,21 L13,17.92 C16.39,17.43 19,14.53 19,11 L17,11 Z"/>
                                                 </Button>
                                                 <Button Command="{Binding ToggleAudioSettingsCommand}"
                                                         Background="Transparent" Padding="4,4" CornerRadius="4"
                                                         ToolTip.Tip="Opções de entrada de áudio">
-                                                    <TextBlock Text="⌄" Foreground="#ffffff" FontSize="12" FontWeight="Bold" Margin="0,-3,0,0"/>
+                                                    <TextBlock Text="⌄" Foreground="{StaticResource PrimaryTextBrush}" FontSize="12" FontWeight="Bold" Margin="0,-3,0,0"/>
                                                 </Button>
                                                 <Button Command="{Binding ToggleCameraCommand}"
                                                         Background="Transparent" Padding="8,4" CornerRadius="6"
                                                         ToolTip.Tip="Ligar/Desligar Câmera">
-                                                    <Path Fill="#ffffff" Width="16" Height="16" Stretch="Uniform"
+                                                    <Path Fill="{StaticResource PrimaryTextBrush}" Width="16" Height="16" Stretch="Uniform"
                                                           Data="M17,10.5 L17,7 C17,6.45 16.55,6 16,6 L4,6 C3.45,6 3,6.45 3,7 L3,17 C3,17.55 3.45,18 4,18 L16,18 C16.55,18 17,17.55 17,17 L17,13.5 L21,17.5 L21,6.5 L17,10.5 Z"/>
                                                 </Button>
                                             </StackPanel>
                                         </Border>
 
                                         <!-- Pílula 2: Compartilhar Tela + Supressão/Áudio + Mais Opções -->
-                                        <Border Background="#1e1f22" BorderBrush="#2b2d31" BorderThickness="1"
+                                        <Border Background="{StaticResource RaisedSurfaceBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
                                                 CornerRadius="10" Padding="4" Height="42">
                                             <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                                                 <Button Command="{Binding OpenOrStopScreenShareCommand}"
                                                         Background="Transparent" Padding="8,4" CornerRadius="6"
                                                         ToolTip.Tip="Compartilhar sua tela">
-                                                    <Path Fill="#ffffff" Width="16" Height="16" Stretch="Uniform"
+                                                    <Path Fill="{StaticResource PrimaryTextBrush}" Width="16" Height="16" Stretch="Uniform"
                                                           Data="M20,18 C21.1,18 22,17.1 22,16 L22,6 C22,4.89 21.1,4 20,4 L4,4 C2.89,4 2,4.89 2,6 L2,16 C2,17.1 2.89,18 4,18 L0,18 L0,20 L24,20 L24,18 L20,18 Z M4,6 L20,6 L20,16 L4,16 L4,6 Z"/>
                                                 </Button>
                                                 <Button Command="{Binding ToggleDeafenCommand}"
                                                         Background="Transparent" Padding="8,4" CornerRadius="6"
                                                         ToolTip.Tip="Silenciar áudio / Supressão">
-                                                    <Path Fill="#ffffff" Width="16" Height="16" Stretch="Uniform"
+                                                    <Path Fill="{StaticResource PrimaryTextBrush}" Width="16" Height="16" Stretch="Uniform"
                                                           Data="M12,1 C7.03,1 3,5.03 3,10 L3,17 C3,18.66 4.34,20 6,20 L9,20 L9,12 L5,12 L5,10 C5,6.13 8.13,3 12,3 C15.87,3 19,6.13 19,10 L19,12 L15,12 L15,20 L18,20 C19.66,20 21,18.66 21,17 L21,10 C21,5.03 16.97,1 12,1 Z"/>
                                                 </Button>
                                                 <Button Command="{Binding ToggleAudioSettingsCommand}"
@@ -1439,7 +1534,7 @@
                                         </Border>
                                         <TextBlock Text="{Binding FriendActionFeedbackText}"
                                                    IsVisible="{Binding HasFriendActionFeedback}"
-                                                   Foreground="#4ade80" FontWeight="SemiBold" FontSize="12"/>
+                                                   Foreground="{Binding FriendActionFeedbackBrush}" FontWeight="SemiBold" FontSize="12"/>
                                     </StackPanel>
 
                                     <!-- Bloco 2: Convidar para o Servidor -->
@@ -1479,7 +1574,9 @@
                                         </ItemsControl.ItemsPanel>
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate x:DataType="models:FriendItem">
-                                                <Border Background="{StaticResource RaisedSurfaceBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="12,8">
+                                                <Border Background="{StaticResource RaisedSurfaceBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
+                                                        CornerRadius="6" Padding="12,8"
+                                                        ContextRequested="UserItem_ContextRequested">
                                                     <Grid ColumnDefinitions="Auto, *, Auto">
                                                         <Border Grid.Column="0" Width="36" Height="36" CornerRadius="18"
                                                                 ClipToBounds="True" Background="#18181b" Margin="0,0,12,0">
@@ -1523,6 +1620,13 @@
                                                                     Background="{StaticResource SidebarBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
                                                                     Foreground="{StaticResource PrimaryTextBrush}"
                                                                     FontWeight="SemiBold" FontSize="12" Padding="12,6" CornerRadius="4"/>
+                                                            <Button Content="✕"
+                                                                    Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).RemoveFriendCommand}"
+                                                                    CommandParameter="{Binding}"
+                                                                    Background="{StaticResource SidebarBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
+                                                                    Foreground="#f23f43"
+                                                                    FontWeight="Bold" FontSize="12" Padding="9,6" CornerRadius="4"
+                                                                    ToolTip.Tip="Desfazer amizade / Cancelar pedido"/>
                                                         </StackPanel>
                                                     </Grid>
                                                 </Border>
@@ -1727,19 +1831,19 @@
                                                 <StackPanel Grid.Column="1" Spacing="4">
                                                     <!-- Cabeçalho de Resposta (Reply) -->
                                                     <Border IsVisible="{Binding HasReply}"
-                                                            Background="#1e1f22" BorderBrush="#2b2d31" BorderThickness="2,0,0,0"
+                                                            Background="{StaticResource RaisedSurfaceBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="2,0,0,0"
                                                             CornerRadius="3" Padding="8,3" Margin="0,0,0,2" HorizontalAlignment="Left">
                                                         <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                                            <TextBlock Text="↱" Foreground="#949ba4" FontWeight="Bold" FontSize="12"/>
+                                                            <TextBlock Text="↱" Foreground="{StaticResource SecondaryTextBrush}" FontWeight="Bold" FontSize="12"/>
                                                             <TextBlock Text="{Binding ReplyHeaderSender}" Foreground="{StaticResource AccentBrush}" FontWeight="Bold" FontSize="11"/>
-                                                            <TextBlock Text="{Binding ReplyHeaderPreview}" Foreground="#b5bac1" FontSize="11"
+                                                            <TextBlock Text="{Binding ReplyHeaderPreview}" Foreground="{StaticResource SecondaryTextBrush}" FontSize="11"
                                                                        MaxWidth="420" TextTrimming="CharacterEllipsis" MaxLines="1"/>
                                                         </StackPanel>
                                                     </Border>
 
                                                     <!-- Cabeçalho de Mensagem Encaminhada -->
                                                     <StackPanel Orientation="Horizontal" Spacing="5" IsVisible="{Binding IsForwarded}">
-                                                        <TextBlock Text="↪️ Mensagem encaminhada" Foreground="#949ba4" FontStyle="Italic" FontSize="11"/>
+                                                        <TextBlock Text="↪️ Mensagem encaminhada" Foreground="{StaticResource SecondaryTextBrush}" FontStyle="Italic" FontSize="11"/>
                                                     </StackPanel>
 
                                                     <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
@@ -1749,9 +1853,9 @@
                                                                    Foreground="{StaticResource SecondaryTextBrush}" FontSize="11" VerticalAlignment="Bottom" Margin="0,0,0,1"/>
                                                         <TextBlock Text="(editado)"
                                                                    IsVisible="{Binding IsEdited}"
-                                                                   Foreground="#949ba4" FontSize="10" VerticalAlignment="Bottom" Margin="0,0,0,1"/>
+                                                                   Foreground="{StaticResource SecondaryTextBrush}" FontSize="10" VerticalAlignment="Bottom" Margin="0,0,0,1"/>
                                                         <Border IsVisible="{Binding IsPinned}"
-                                                                Background="#2b2d31" CornerRadius="4" Padding="5,1" VerticalAlignment="Center">
+                                                                Background="{StaticResource RaisedSurfaceBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1" CornerRadius="4" Padding="5,1" VerticalAlignment="Center">
                                                             <TextBlock Text="📌 Fixada" Foreground="#f59e0b" FontSize="10" FontWeight="SemiBold"/>
                                                         </Border>
                                                         <TextBlock Text="🔖" IsVisible="{Binding IsBookmarked}" FontSize="11" VerticalAlignment="Center"/>
@@ -1856,7 +1960,7 @@
                                                         <ItemsControl.ItemTemplate>
                                                             <DataTemplate x:DataType="models:MessageReactionItem">
                                                                 <Button Click="ReactionBadge_Click"
-                                                                        Background="#2b2d31" BorderBrush="#3f4147" BorderThickness="1"
+                                                                        Background="{StaticResource RaisedSurfaceBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
                                                                         CornerRadius="6" Padding="7,3" Margin="0,0,6,4"
                                                                         ToolTip.Tip="{Binding UsersTooltip}">
                                                                     <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
@@ -1867,7 +1971,7 @@
                                                                                 <Border Width="5" Height="5" CornerRadius="2.5" Background="#002776" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                                                             </Grid>
                                                                         </Border>
-                                                                        <TextBlock Text="{Binding Count}" Foreground="#dbdee1" FontWeight="Bold" FontSize="12" VerticalAlignment="Center"/>
+                                                                        <TextBlock Text="{Binding Count}" Foreground="{StaticResource PrimaryTextBrush}" FontWeight="Bold" FontSize="12" VerticalAlignment="Center"/>
                                                                     </StackPanel>
                                                                 </Button>
                                                             </DataTemplate>
@@ -1877,7 +1981,7 @@
 
                                                 <!-- Barra de Ações Rápidas ao Passar o Mouse (Hover estilo Discord) -->
                                                 <Border Grid.Column="1" Classes="message-actions"
-                                                        Background="#111214" BorderBrush="#2b2d31" BorderThickness="1"
+                                                        Background="{StaticResource SidebarBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
                                                         CornerRadius="6" Padding="3,2"
                                                         HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-10,8,0">
                                                     <StackPanel Orientation="Horizontal" Spacing="2">
@@ -1888,13 +1992,13 @@
                                                                 Background="Transparent" Padding="5,3" CornerRadius="4" FontSize="13"
                                                                 ToolTip.Tip="Reagir com 🔥"/>
                                                         <Button Content="↩️" Click="HoverReplyMessage_Click"
-                                                                Background="Transparent" Foreground="#b5bac1" Padding="6,3" CornerRadius="4" FontSize="13"
+                                                                Background="Transparent" Foreground="{StaticResource SecondaryTextBrush}" Padding="6,3" CornerRadius="4" FontSize="13"
                                                                 ToolTip.Tip="Responder"/>
                                                         <Button Content="✏️" Click="HoverEditMessage_Click"
-                                                                Background="Transparent" Foreground="#b5bac1" Padding="6,3" CornerRadius="4" FontSize="12"
+                                                                Background="Transparent" Foreground="{StaticResource SecondaryTextBrush}" Padding="6,3" CornerRadius="4" FontSize="12"
                                                                 ToolTip.Tip="Editar mensagem"/>
                                                         <Button Content="⋯" Click="OpenMessageMenuButton_Click"
-                                                                Background="Transparent" Foreground="#dbdee1" FontWeight="Bold" Padding="7,3" CornerRadius="4" FontSize="14"
+                                                                Background="Transparent" Foreground="{StaticResource PrimaryTextBrush}" FontWeight="Bold" Padding="7,3" CornerRadius="4" FontSize="14"
                                                                 ToolTip.Tip="Mais ações"/>
                                                     </StackPanel>
                                                 </Border>
@@ -2310,18 +2414,18 @@
                     <Grid RowDefinitions="Auto,Auto,Auto" RowSpacing="4">
                     <!-- Banner de Resposta / Edição (Estilo Discord) -->
                     <Border Grid.Row="0" IsVisible="{Binding HasReplyOrEditBanner}"
-                        Background="#111214" BorderBrush="#2b2d31" BorderThickness="0,0,0,1"
+                        Background="{StaticResource SidebarBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="0,0,0,1"
                         CornerRadius="6" Padding="10,6" Margin="0,0,0,2">
                         <Grid ColumnDefinitions="Auto, *, Auto" VerticalAlignment="Center">
                             <TextBlock Grid.Column="0" Text="{Binding ReplyOrEditBannerTitle}"
-                                       Foreground="#f2f3f5" FontWeight="Bold" FontSize="12"
+                                       Foreground="{StaticResource PrimaryTextBrush}" FontWeight="Bold" FontSize="12"
                                        VerticalAlignment="Center" Margin="0,0,10,0"/>
                             <TextBlock Grid.Column="1" Text="{Binding ReplyOrEditBannerPreview}"
-                                       Foreground="#949ba4" FontSize="12"
+                                       Foreground="{StaticResource SecondaryTextBrush}" FontSize="12"
                                        VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxLines="1"/>
                             <Button Grid.Column="2" Content="✕"
                                     Command="{Binding CancelReplyOrEditCommand}"
-                                    Background="#2b2d31" Foreground="#dbdee1"
+                                    Background="{StaticResource RaisedSurfaceBrush}" Foreground="{StaticResource PrimaryTextBrush}"
                                     CornerRadius="10" Width="20" Height="20" Padding="0"
                                     HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                                     FontSize="10" Margin="8,0,0,0"
@@ -3653,32 +3757,32 @@
         </Border>
 
         <!-- ========================================================================= -->
-        <!-- MODAL OVERLAY: MENSAGENS FIXADAS (ESTILO DISCORD)                         -->
+        <!-- MODAL OVERLAY: MENSAGENS FIXADAS (ESTILO DISCORD, ADAPTÁVEL TEMA)         -->
         <!-- ========================================================================= -->
         <Border IsVisible="{Binding IsPinnedMessagesPopupOpen}" Background="#B4000000">
             <Border Width="440" MaxHeight="520"
-                    Background="#111214" BorderBrush="#2b2d31" BorderThickness="1"
+                    Background="{StaticResource SidebarBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
                     CornerRadius="10" Padding="18,16"
                     HorizontalAlignment="Center" VerticalAlignment="Center">
                 <Grid RowDefinitions="Auto, *, Auto">
                     <Grid Grid.Row="0" ColumnDefinitions="Auto, *, Auto" Margin="0,0,0,12">
                         <TextBlock Grid.Column="0" Text="📌" FontSize="18" VerticalAlignment="Center" Margin="0,0,8,0"/>
                         <TextBlock Grid.Column="1" Text="Mensagens Fixadas"
-                                   Foreground="#f2f3f5" FontWeight="ExtraBold" FontSize="16" VerticalAlignment="Center"/>
+                                   Foreground="{StaticResource PrimaryTextBrush}" FontWeight="ExtraBold" FontSize="16" VerticalAlignment="Center"/>
                         <Button Grid.Column="2" Content="✕"
                                 Command="{Binding TogglePinnedMessagesPopupCommand}"
-                                Background="Transparent" Foreground="#b5bac1"
+                                Background="Transparent" Foreground="{StaticResource SecondaryTextBrush}"
                                 Padding="6,2" FontSize="14"/>
                     </Grid>
 
                     <ScrollViewer Grid.Row="1" MaxHeight="400" VerticalScrollBarVisibility="Auto">
                         <StackPanel Spacing="10">
                             <Border IsVisible="{Binding !HasPinnedMessages}"
-                                    Background="#1e1f22" CornerRadius="8" Padding="24">
+                                    Background="{StaticResource RaisedSurfaceBrush}" CornerRadius="8" Padding="24">
                                 <StackPanel Spacing="6" HorizontalAlignment="Center">
                                     <TextBlock Text="📌" FontSize="28" HorizontalAlignment="Center"/>
                                     <TextBlock Text="Este canal ainda não tem nenhuma mensagem fixada."
-                                               Foreground="#949ba4" FontSize="13" TextAlignment="Center" TextWrapping="Wrap"/>
+                                               Foreground="{StaticResource SecondaryTextBrush}" FontSize="13" TextAlignment="Center" TextWrapping="Wrap"/>
                                 </StackPanel>
                             </Border>
 
@@ -3690,19 +3794,19 @@
                                 </ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="models:ChatMessage">
-                                        <Border Background="#1e1f22" BorderBrush="#2b2d31" BorderThickness="1"
+                                        <Border Background="{StaticResource RaisedSurfaceBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
                                                 CornerRadius="8" Padding="12,10">
                                             <Grid ColumnDefinitions="*, Auto">
                                                 <StackPanel Grid.Column="0" Spacing="4">
                                                     <StackPanel Orientation="Horizontal" Spacing="6">
                                                         <TextBlock Text="{Binding Sender}" Foreground="{StaticResource AccentBrush}" FontWeight="Bold" FontSize="13"/>
-                                                        <TextBlock Text="{Binding Timestamp}" Foreground="#949ba4" FontSize="11" VerticalAlignment="Center"/>
+                                                        <TextBlock Text="{Binding Timestamp}" Foreground="{StaticResource SecondaryTextBrush}" FontSize="11" VerticalAlignment="Center"/>
                                                     </StackPanel>
-                                                    <TextBlock Text="{Binding Content}" Foreground="#f2f3f5" FontSize="13" TextWrapping="Wrap"/>
+                                                    <TextBlock Text="{Binding Content}" Foreground="{StaticResource PrimaryTextBrush}" FontSize="13" TextWrapping="Wrap"/>
                                                 </StackPanel>
                                                 <Button Grid.Column="1" Content="✕"
                                                         Click="UnpinMessageButton_Click"
-                                                        Background="Transparent" Foreground="#949ba4"
+                                                        Background="Transparent" Foreground="{StaticResource SecondaryTextBrush}"
                                                         VerticalAlignment="Top" Padding="6,2"
                                                         ToolTip.Tip="Desafixar mensagem"/>
                                             </Grid>
@@ -3717,32 +3821,32 @@
         </Border>
 
         <!-- ========================================================================= -->
-        <!-- MODAL OVERLAY: ENCAMINHAR MENSAGEM (ESTILO DISCORD)                       -->
+        <!-- MODAL OVERLAY: ENCAMINHAR MENSAGEM (ESTILO DISCORD, ADAPTÁVEL TEMA)       -->
         <!-- ========================================================================= -->
         <Border IsVisible="{Binding IsForwardModalOpen}" Background="#B4000000">
             <Border Width="420" MaxHeight="520"
-                    Background="#111214" BorderBrush="#2b2d31" BorderThickness="1"
+                    Background="{StaticResource SidebarBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
                     CornerRadius="10" Padding="18,16"
                     HorizontalAlignment="Center" VerticalAlignment="Center">
                 <Grid RowDefinitions="Auto, Auto, *">
                     <Grid Grid.Row="0" ColumnDefinitions="*, Auto" Margin="0,0,0,10">
                         <TextBlock Grid.Column="0" Text="Encaminhar mensagem"
-                                   Foreground="#f2f3f5" FontWeight="ExtraBold" FontSize="16" VerticalAlignment="Center"/>
+                                   Foreground="{StaticResource PrimaryTextBrush}" FontWeight="ExtraBold" FontSize="16" VerticalAlignment="Center"/>
                         <Button Grid.Column="1" Content="✕"
                                 Command="{Binding CloseForwardModalCommand}"
-                                Background="Transparent" Foreground="#b5bac1"
+                                Background="Transparent" Foreground="{StaticResource SecondaryTextBrush}"
                                 Padding="6,2" FontSize="14"/>
                     </Grid>
 
-                    <Border Grid.Row="1" Background="#1e1f22" BorderBrush="#2b2d31" BorderThickness="1"
+                    <Border Grid.Row="1" Background="{StaticResource RaisedSurfaceBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
                             CornerRadius="6" Padding="10,8" Margin="0,0,0,12">
                         <TextBlock Text="{Binding ForwardingMessage.ReplyHeaderPreview}"
-                                   Foreground="#dbdee1" FontSize="12" TextTrimming="CharacterEllipsis" MaxLines="2"/>
+                                   Foreground="{StaticResource PrimaryTextBrush}" FontSize="12" TextTrimming="CharacterEllipsis" MaxLines="2"/>
                     </Border>
 
                     <ScrollViewer Grid.Row="2" MaxHeight="360" VerticalScrollBarVisibility="Auto">
                         <StackPanel Spacing="10">
-                            <TextBlock Text="CANAIS DE TEXTO" Foreground="#949ba4" FontWeight="Bold" FontSize="11"/>
+                            <TextBlock Text="CANAIS DE TEXTO" Foreground="{StaticResource SecondaryTextBrush}" FontWeight="Bold" FontSize="11"/>
                             <ItemsControl ItemsSource="{Binding TextChannels}">
                                 <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate>
@@ -3752,11 +3856,11 @@
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="models:TextChannelItem">
                                         <Button Click="ForwardToChannelButton_Click"
-                                                Background="#1e1f22" BorderBrush="#2b2d31" BorderThickness="1"
+                                                Background="{StaticResource RaisedSurfaceBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
                                                 CornerRadius="6" Padding="10,8" HorizontalAlignment="Stretch">
                                             <Grid ColumnDefinitions="Auto, *, Auto" VerticalAlignment="Center">
-                                                <TextBlock Grid.Column="0" Text="#" Foreground="#949ba4" FontWeight="Bold" FontSize="15" Margin="0,0,8,0"/>
-                                                <TextBlock Grid.Column="1" Text="{Binding Name}" Foreground="#f2f3f5" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center"/>
+                                                <TextBlock Grid.Column="0" Text="#" Foreground="{StaticResource SecondaryTextBrush}" FontWeight="Bold" FontSize="15" Margin="0,0,8,0"/>
+                                                <TextBlock Grid.Column="1" Text="{Binding Name}" Foreground="{StaticResource PrimaryTextBrush}" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center"/>
                                                 <TextBlock Grid.Column="2" Text="Enviar ↪️" Foreground="{StaticResource AccentBrush}" FontWeight="Bold" FontSize="12" VerticalAlignment="Center"/>
                                             </Grid>
                                         </Button>
@@ -3764,7 +3868,7 @@
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
 
-                            <TextBlock Text="AMIGOS (MENSAGEM DIRETA)" Foreground="#949ba4" FontWeight="Bold" FontSize="11" Margin="0,6,0,0"/>
+                            <TextBlock Text="AMIGOS (MENSAGEM DIRETA)" Foreground="{StaticResource SecondaryTextBrush}" FontWeight="Bold" FontSize="11" Margin="0,6,0,0"/>
                             <ItemsControl ItemsSource="{Binding FriendsList}">
                                 <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate>
@@ -3774,11 +3878,11 @@
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="models:FriendItem">
                                         <Button Click="ForwardToFriendButton_Click"
-                                                Background="#1e1f22" BorderBrush="#2b2d31" BorderThickness="1"
+                                                Background="{StaticResource RaisedSurfaceBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
                                                 CornerRadius="6" Padding="10,8" HorizontalAlignment="Stretch">
                                             <Grid ColumnDefinitions="Auto, *, Auto" VerticalAlignment="Center">
-                                                <TextBlock Grid.Column="0" Text="@" Foreground="#949ba4" FontWeight="Bold" FontSize="14" Margin="0,0,8,0"/>
-                                                <TextBlock Grid.Column="1" Text="{Binding Username}" Foreground="#f2f3f5" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center"/>
+                                                <TextBlock Grid.Column="0" Text="@" Foreground="{StaticResource SecondaryTextBrush}" FontWeight="Bold" FontSize="14" Margin="0,0,8,0"/>
+                                                <TextBlock Grid.Column="1" Text="{Binding Username}" Foreground="{StaticResource PrimaryTextBrush}" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center"/>
                                                 <TextBlock Grid.Column="2" Text="Enviar ↪️" Foreground="{StaticResource AccentBrush}" FontWeight="Bold" FontSize="12" VerticalAlignment="Center"/>
                                             </Grid>
                                         </Button>
@@ -3796,7 +3900,7 @@
         <!-- ========================================================================= -->
         <Border IsVisible="{Binding IsContextUserProfileOpen}" Background="#B4000000">
             <Border Width="360"
-                    Background="#111214" BorderBrush="#2b2d31" BorderThickness="1"
+                    Background="{StaticResource SidebarBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
                     CornerRadius="12" ClipToBounds="True"
                     HorizontalAlignment="Center" VerticalAlignment="Center">
                 <StackPanel>
@@ -3810,16 +3914,16 @@
                     </Border>
                     <StackPanel Spacing="10" Margin="18,14,18,18">
                         <StackPanel Spacing="2">
-                            <TextBlock Text="{Binding ContextUserName}" Foreground="#f2f3f5" FontWeight="ExtraBold" FontSize="18"/>
-                            <TextBlock Text="Membro do Servidor Corvus" Foreground="#949ba4" FontSize="12"/>
+                            <TextBlock Text="{Binding ContextUserName}" Foreground="{StaticResource PrimaryTextBrush}" FontWeight="ExtraBold" FontSize="18"/>
+                            <TextBlock Text="Membro do Servidor Corvus" Foreground="{StaticResource SecondaryTextBrush}" FontSize="12"/>
                         </StackPanel>
-                        <Separator Background="#2b2d31" Height="1"/>
+                        <Separator Background="{StaticResource PanelBorderBrush}" Height="1"/>
                         <StackPanel Spacing="4">
-                            <TextBlock Text="NOTA PESSOAL (VISÍVEL APENAS PARA VOCÊ)" Foreground="#b5bac1" FontWeight="Bold" FontSize="10"/>
+                            <TextBlock Text="NOTA PESSOAL (VISÍVEL APENAS PARA VOCÊ)" Foreground="{StaticResource SecondaryTextBrush}" FontWeight="Bold" FontSize="10"/>
                             <TextBox Text="{Binding ContextUserNoteText, Mode=TwoWay}"
                                      PlaceholderText="Clique para adicionar uma nota..."
-                                     Background="#1e1f22" BorderBrush="#2b2d31" BorderThickness="1"
-                                     Foreground="#f2f3f5" FontSize="12" CornerRadius="6" Padding="8,6"/>
+                                     Background="{StaticResource RaisedSurfaceBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
+                                     Foreground="{StaticResource PrimaryTextBrush}" FontSize="12" CornerRadius="6" Padding="8,6"/>
                         </StackPanel>
                     </StackPanel>
                 </StackPanel>

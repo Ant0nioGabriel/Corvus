@@ -468,6 +468,14 @@ public partial class MainWindow : Window
             username = rm.Username;
             member = rm;
         }
+        else if (control.DataContext is FriendItem friendItem)
+        {
+            username = friendItem.Username;
+        }
+        else if (control is Button { CommandParameter: FriendItem paramFriend })
+        {
+            username = paramFriend.Username;
+        }
         else if (control.DataContext is StageTile tile)
         {
             username = tile.Username;
@@ -475,6 +483,10 @@ public partial class MainWindow : Window
         else if (control is Button { CommandParameter: StageTile paramTile })
         {
             username = paramTile.Username;
+        }
+        else if (control.Tag is string tagUser && !string.IsNullOrWhiteSpace(tagUser))
+        {
+            username = tagUser;
         }
 
         if (!string.IsNullOrWhiteSpace(username) &&
@@ -626,6 +638,77 @@ public partial class MainWindow : Window
         }
     }
 
+    private void ContextUserMarkRead_Click(object? sender, RoutedEventArgs e)
+    {
+        HideAllContextFlyouts();
+        if (DataContext is MainViewModel vm)
+        {
+            vm.ContextUserMarkReadCommand.Execute(null);
+        }
+    }
+
+    private void ContextUserTogglePinDm_Click(object? sender, RoutedEventArgs e)
+    {
+        HideAllContextFlyouts();
+        if (DataContext is MainViewModel vm)
+        {
+            vm.ContextUserTogglePinDmCommand.Execute(null);
+        }
+    }
+
+    private void ContextUserToggleFavorite_Click(object? sender, RoutedEventArgs e)
+    {
+        HideAllContextFlyouts();
+        if (DataContext is MainViewModel vm)
+        {
+            vm.ContextUserToggleFavoriteCommand.Execute(null);
+        }
+    }
+
+    private void ContextUserToggleNickname_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainViewModel vm)
+        {
+            vm.ContextUserToggleNicknameCommand.Execute(null);
+        }
+    }
+
+    private void ContextUserCloseDm_Click(object? sender, RoutedEventArgs e)
+    {
+        HideAllContextFlyouts();
+        if (DataContext is MainViewModel vm)
+        {
+            vm.ContextUserCloseDmCommand.Execute(null);
+        }
+    }
+
+    private void ContextUserShowVerificationCode_Click(object? sender, RoutedEventArgs e)
+    {
+        HideAllContextFlyouts();
+        if (DataContext is MainViewModel vm)
+        {
+            vm.ContextUserShowVerificationCodeCommand.Execute(null);
+        }
+    }
+
+    private void ContextUserMuteNotifications_Click(object? sender, RoutedEventArgs e)
+    {
+        HideAllContextFlyouts();
+        if (DataContext is MainViewModel vm)
+        {
+            vm.ContextUserMuteNotificationsCommand.Execute(null);
+        }
+    }
+
+    private void ContextUserOpenPopout_Click(object? sender, RoutedEventArgs e)
+    {
+        HideAllContextFlyouts();
+        if (DataContext is MainViewModel vm)
+        {
+            vm.ContextUserOpenPopoutCommand.Execute(null);
+        }
+    }
+
     private void ContextUserViewProfile_Click(object? sender, RoutedEventArgs e)
     {
         HideAllContextFlyouts();
@@ -672,12 +755,12 @@ public partial class MainWindow : Window
         }
     }
 
-    private void ContextUserInviteToServer_Click(object? sender, RoutedEventArgs e)
+    private async void ContextUserInviteToServer_Click(object? sender, RoutedEventArgs e)
     {
         HideAllContextFlyouts();
         if (DataContext is MainViewModel vm)
         {
-            vm.ContextUserInviteToServerCommand.Execute(null);
+            await vm.ContextUserInviteToServerCommand.ExecuteAsync(null);
         }
     }
 
@@ -699,12 +782,12 @@ public partial class MainWindow : Window
         }
     }
 
-    private void ContextUserBlock_Click(object? sender, RoutedEventArgs e)
+    private async void ContextUserBlock_Click(object? sender, RoutedEventArgs e)
     {
         HideAllContextFlyouts();
         if (DataContext is MainViewModel vm)
         {
-            vm.ContextUserBlockCommand.Execute(null);
+            await vm.ContextUserBlockCommand.ExecuteAsync(null);
         }
     }
 
@@ -759,6 +842,15 @@ public partial class MainWindow : Window
         if (DataContext is MainViewModel vm && Clipboard is not null)
         {
             await Clipboard.SetTextAsync(vm.GetContextUserUniqueId());
+        }
+        HideAllContextFlyouts();
+    }
+
+    private async void CopyContextChannelId_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainViewModel vm && Clipboard is not null)
+        {
+            await Clipboard.SetTextAsync(vm.GetContextChannelUniqueId());
         }
         HideAllContextFlyouts();
     }

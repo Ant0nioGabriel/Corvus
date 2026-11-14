@@ -373,7 +373,10 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 var unread = _unreadDmCounts.TryGetValue(f.Username, out var cnt) ? cnt : 0;
                 FriendsList.Add(unread > 0 ? f with { UnreadCount = unread } : f);
             }
+            OnPropertyChanged(nameof(DirectCallPeerAvatarBitmap));
+            OnPropertyChanged(nameof(HasDirectCallPeerAvatar));
         };
+        _networkClient.FriendRequestResultReceived += HandleFriendRequestResult;
         _networkClient.RemoteStreamAudioReceived += OnRemoteAudioReceived;
         _networkClient.RemoteTaggedVoiceReceived += OnRemoteTaggedVoiceReceived;
         _networkClient.RemoteTaggedOpusVoiceReceived += OnRemoteTaggedOpusVoiceReceived;

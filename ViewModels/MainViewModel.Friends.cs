@@ -22,6 +22,9 @@ public partial class MainViewModel
     private string _friendActionFeedbackText = "";
 
     [ObservableProperty]
+    private string _friendActionFeedbackBrush = "#4ade80";
+
+    [ObservableProperty]
     private bool _hasFriendActionFeedback;
 
     [ObservableProperty]
@@ -50,11 +53,17 @@ public partial class MainViewModel
     partial void OnInviteSearchQueryChanged(string value) =>
         OnPropertyChanged(nameof(FilteredInviteFriends));
 
-    private async Task ShowFriendFeedbackAsync(string text)
+    private void HandleFriendRequestResult(bool ok, string message)
     {
+        _ = ShowFriendFeedbackAsync(message, isError: !ok);
+    }
+
+    private async Task ShowFriendFeedbackAsync(string text, bool isError = false)
+    {
+        FriendActionFeedbackBrush = isError ? "#f23f43" : "#4ade80";
         FriendActionFeedbackText = text;
         HasFriendActionFeedback = !string.IsNullOrWhiteSpace(text);
-        await Task.Delay(3500);
+        await Task.Delay(4000);
         if (FriendActionFeedbackText == text)
         {
             HasFriendActionFeedback = false;
@@ -102,6 +111,12 @@ public partial class MainViewModel
             return;
         }
 
+        if (name.Equals(Username, StringComparison.OrdinalIgnoreCase))
+        {
+            _ = ShowFriendFeedbackAsync("Você não pode adicionar a si mesmo.", isError: true);
+            return;
+        }
+
         NewFriendUsername = "";
 
         if (!_networkClient.IsConnected)
@@ -115,17 +130,45 @@ public partial class MainViewModel
             }
         }
 
+        if (!_networkClient.IsConnected)
+        {
+            _ = ShowFriendFeedbackAsync("Não foi possível conectar ao servidor para verificar o usuário.", isError: true);
+            return;
+        }
+
+        await _networkClient.SendFriendRequestAsync(name);
+    }
+
+    [RelayCommand]
+    private async Task RemoveFriend(FriendItem? friend)
+    {
+        if (friend is null || string.IsNullOrWhiteSpace(friend.Username))
+        {
+            return;
+        }
+
+        await RemoveFriendByUsernameAsync(friend.Username);
+    }
+
+    public async Task RemoveFriendByUsernameAsync(string targetUsername)
+    {
+        if (string.IsNullOrWhiteSpace(targetUsername))
+        {
+            return;
+        }
+
+        for (var i = FriendsList.Count - 1; i >= 0; i--)
+        {
+            if (FriendsList[i].Username.Equals(targetUsername, StringComparison.OrdinalIgnoreCase))
+            {
+                FriendsList.RemoveAt(i);
+            }
+        }
+
         if (_networkClient.IsConnected)
         {
-            await _networkClient.SendFriendRequestAsync(name);
+            await _networkClient.RemoveFriendAsync(targetUsername);
         }
-
-        if (!FriendsList.Any(f => f.Username.Equals(name, StringComparison.OrdinalIgnoreCase)))
-        {
-            FriendsList.Add(new FriendItem(name, "Pedido de amizade enviado (Pendente)", false, "Amigo", "outgoing_pending"));
-        }
-
-        _ = ShowFriendFeedbackAsync($"✓ Pedido de amizade enviado para {name}!");
     }
 
     [RelayCommand]

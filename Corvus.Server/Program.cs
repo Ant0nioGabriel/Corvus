@@ -704,39 +704,92 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
                     ? targetProp.GetString()?.Trim()
                     : null;
 
-                if (string.IsNullOrWhiteSpace(targetUsername) ||
-                    targetUsername.Equals(sender.Username, StringComparison.OrdinalIgnoreCase))
+                if (string.IsNullOrWhiteSpace(targetUsername))
                 {
                     break;
                 }
 
+                if (targetUsername.Equals(sender.Username, StringComparison.OrdinalIgnoreCase))
+                {
+                    await SendJsonAsync(sender, new
+                    {
+                        type = "friend_request_result",
+                        ok = false,
+                        targetUser = targetUsername,
+                        message = "Você não pode adicionar a si mesmo."
+                    });
+                    break;
+                }
+
+                string? canonicalTarget = null;
+                string feedbackMsg = string.Empty;
+                bool requestOk = true;
+                bool stateChanged = false;
+
                 lock (stateLock)
                 {
-                    var existing = friendships.FirstOrDefault(f =>
-                        (f.Requester.Equals(sender.Username, StringComparison.OrdinalIgnoreCase) &&
-                         f.Addressee.Equals(targetUsername, StringComparison.OrdinalIgnoreCase)) ||
-                        (f.Requester.Equals(targetUsername, StringComparison.OrdinalIgnoreCase) &&
-                         f.Addressee.Equals(sender.Username, StringComparison.OrdinalIgnoreCase)));
+                    var matchedProfile = userProfiles.Values.FirstOrDefault(p =>
+                        p.Username.Equals(targetUsername, StringComparison.OrdinalIgnoreCase));
+                    var matchedClient = clients.Values.FirstOrDefault(c =>
+                        c.Username.Equals(targetUsername, StringComparison.OrdinalIgnoreCase));
 
-                    if (existing is null)
+                    if (matchedProfile is null && matchedClient is null)
                     {
-                        friendships.Add(new StoredFriendship
-                        {
-                            Requester = sender.Username,
-                            Addressee = targetUsername,
-                            Status = "pending"
-                        });
+                        requestOk = false;
+                        feedbackMsg = "Este usuário não existe.";
                     }
-                    else if (existing.Status == "pending" &&
-                             existing.Requester.Equals(targetUsername, StringComparison.OrdinalIgnoreCase))
+                    else
                     {
-                        // Se a outra pessoa já tinha enviado pedido para mim, aceita automaticamente!
-                        existing.Status = "accepted";
+                        canonicalTarget = matchedProfile?.Username ?? matchedClient!.Username;
+                        var existing = friendships.FirstOrDefault(f =>
+                            (f.Requester.Equals(sender.Username, StringComparison.OrdinalIgnoreCase) &&
+                             f.Addressee.Equals(canonicalTarget, StringComparison.OrdinalIgnoreCase)) ||
+                            (f.Requester.Equals(canonicalTarget, StringComparison.OrdinalIgnoreCase) &&
+                             f.Addressee.Equals(sender.Username, StringComparison.OrdinalIgnoreCase)));
+
+                        if (existing is null)
+                        {
+                            friendships.Add(new StoredFriendship
+                            {
+                                Requester = sender.Username,
+                                Addressee = canonicalTarget,
+                                Status = "pending"
+                            });
+                            stateChanged = true;
+                            feedbackMsg = $"✓ Pedido de amizade enviado para {canonicalTarget}!";
+                        }
+                        else if (existing.Status == "pending" &&
+                                 existing.Requester.Equals(canonicalTarget, StringComparison.OrdinalIgnoreCase))
+                        {
+                            // Se a outra pessoa já tinha enviado pedido para mim, aceita automaticamente!
+                            existing.Status = "accepted";
+                            stateChanged = true;
+                            feedbackMsg = $"✓ Agora você e {canonicalTarget} são amigos!";
+                        }
+                        else if (existing.Status == "accepted")
+                        {
+                            feedbackMsg = $"Você e {canonicalTarget} já são amigos.";
+                        }
+                        else
+                        {
+                            feedbackMsg = $"Pedido de amizade para {canonicalTarget} já está pendente.";
+                        }
                     }
                 }
 
-                PersistFriendships();
-                await BroadcastFriendsStateToAllAsync();
+                if (stateChanged)
+                {
+                    PersistFriendships();
+                    await BroadcastFriendsStateToAllAsync();
+                }
+
+                await SendJsonAsync(sender, new
+                {
+                    type = "friend_request_result",
+                    ok = requestOk,
+                    targetUser = canonicalTarget ?? targetUsername,
+                    message = feedbackMsg
+                });
                 break;
             }
 
@@ -1580,6 +1633,30 @@ async Task CleanupDirectCallsAsync(ConnectedClient client)
     }
 }
 
+async Task SendJsonAsync(ConnectedClient target, object payload)
+{
+    var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(payload));
+    await target.SendLock.WaitAsync();
+    try
+    {
+        if (target.Socket.State == WebSocketState.Open)
+        {
+            await target.Socket.SendAsync(
+                new ArraySegment<byte>(bytes),
+                WebSocketMessageType.Text,
+                true,
+                CancellationToken.None);
+        }
+    }
+    catch
+    {
+    }
+    finally
+    {
+        target.SendLock.Release();
+    }
+}
+
 async Task SendBinarySafeAsync(ConnectedClient target, byte[] payload)
 {
     await target.SendLock.WaitAsync();
@@ -1920,13 +1997,36 @@ async Task SendFriendsStateToClientAsync(ConnectedClient target)
 
     StoredFriendship[] userFriendships;
     Dictionary<string, StoredUserProfile> profilesSnapshot;
+    var removedPhantomPending = false;
     lock (stateLock)
     {
+        profilesSnapshot = new Dictionary<string, StoredUserProfile>(userProfiles, StringComparer.OrdinalIgnoreCase);
+        var removedCount = friendships.RemoveAll(f =>
+        {
+            if (f.Status != "pending")
+            {
+                return false;
+            }
+            var reqExists = profilesSnapshot.ContainsKey(f.Requester) ||
+                            clients.Values.Any(c => c.Username.Equals(f.Requester, StringComparison.OrdinalIgnoreCase));
+            var addrExists = profilesSnapshot.ContainsKey(f.Addressee) ||
+                             clients.Values.Any(c => c.Username.Equals(f.Addressee, StringComparison.OrdinalIgnoreCase));
+            return !reqExists || !addrExists;
+        });
+        if (removedCount > 0)
+        {
+            removedPhantomPending = true;
+        }
+
         userFriendships = friendships
             .Where(f => f.Requester.Equals(target.Username, StringComparison.OrdinalIgnoreCase) ||
                         f.Addressee.Equals(target.Username, StringComparison.OrdinalIgnoreCase))
             .ToArray();
-        profilesSnapshot = new Dictionary<string, StoredUserProfile>(userProfiles, StringComparer.OrdinalIgnoreCase);
+    }
+
+    if (removedPhantomPending)
+    {
+        PersistFriendships();
     }
 
     var friendsPayload = userFriendships.Select(f =>

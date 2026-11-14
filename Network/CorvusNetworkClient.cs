@@ -62,6 +62,7 @@ public sealed class CorvusNetworkClient : IDisposable
 
     public event Action<IReadOnlyList<RoomMember>>? RoomStateUpdated;
     public event Action<IReadOnlyList<FriendItem>>? FriendsStateUpdated;
+    public event Action<bool, string>? FriendRequestResultReceived;
     public event Action<IReadOnlyList<string>, IReadOnlyList<string>, string, string>? ServerMetadataUpdated;
     public event Action<ChatMessage>? ChatMessageReceived;
     public event Action<string, string>? MessageEdited;
@@ -990,6 +991,16 @@ public sealed class CorvusNetworkClient : IDisposable
                 }
 
                 Dispatcher.UIThread.Post(() => FriendsStateUpdated?.Invoke(friends));
+                return;
+            }
+
+            if (type == "friend_request_result")
+            {
+                var ok = root.TryGetProperty("ok", out var okProp) && okProp.GetBoolean();
+                var msg = root.TryGetProperty("message", out var msgProp)
+                    ? msgProp.GetString() ?? (ok ? "Pedido enviado." : "Este usuário não existe.")
+                    : (ok ? "Pedido enviado." : "Este usuário não existe.");
+                Dispatcher.UIThread.Post(() => FriendRequestResultReceived?.Invoke(ok, msg));
                 return;
             }
 
