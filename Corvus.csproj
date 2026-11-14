@@ -29,6 +29,7 @@
       <PrivateAssets Condition="'$(Configuration)' != 'Debug'">All</PrivateAssets>
     </PackageReference>
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <PackageReference Include="Concentus" Version="2.2.2" />
     <PackageReference Include="PortAudioSharp2" Version="1.0.6" />
     <PackageReference Include="System.Drawing.Common" Version="10.0.14" />
     <PackageReference Include="Velopack" Version="1.2.161" />

@@ -314,7 +314,7 @@
                                                     Background="{StaticResource RaisedSurfaceBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
                                                     Padding="8,6" CornerRadius="4"
                                                     HorizontalAlignment="Stretch">
-                                                <Grid ColumnDefinitions="Auto, *">
+                                                <Grid ColumnDefinitions="Auto, *, Auto">
                                                     <Grid Grid.Column="0" Width="32" Height="32" Margin="0,0,10,0">
                                                         <Border Width="30" Height="30" CornerRadius="15" ClipToBounds="True" Background="#18181b">
                                                             <Grid>
@@ -331,6 +331,13 @@
                                                         <TextBlock Text="{Binding Username}" Foreground="{StaticResource PrimaryTextBrush}" FontWeight="SemiBold" FontSize="13"/>
                                                         <TextBlock Text="{Binding StatusText}" Foreground="{StaticResource SecondaryTextBrush}" FontSize="11"/>
                                                     </StackPanel>
+                                                    <Border Grid.Column="2" IsVisible="{Binding HasUnread}"
+                                                            Background="#e65b6c" CornerRadius="9" MinWidth="18" Height="18"
+                                                            Padding="5,0" VerticalAlignment="Center" Margin="6,0,0,0">
+                                                        <TextBlock Text="{Binding UnreadBadgeText}" Foreground="#ffffff"
+                                                                   FontSize="10" FontWeight="Bold"
+                                                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                    </Border>
                                                 </Grid>
                                             </Button>
                                         </DataTemplate>
@@ -387,12 +394,19 @@
                                                         Background="{Binding Background}"
                                                         BorderThickness="0"
                                                         HorizontalAlignment="Stretch" Padding="10,7" CornerRadius="5">
-                                                    <Grid ColumnDefinitions="Auto, *">
+                                                    <Grid ColumnDefinitions="Auto, *, Auto">
                                                         <TextBlock Grid.Column="0" Text="#" Foreground="#a1a1aa" FontSize="16" FontWeight="Bold"
                                                                    Margin="0,0,9,0" VerticalAlignment="Center"/>
                                                         <TextBlock Grid.Column="1" Text="{Binding Name}" Foreground="{Binding Foreground}"
                                                                    FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center"
                                                                    TextTrimming="CharacterEllipsis"/>
+                                                        <Border Grid.Column="2" IsVisible="{Binding HasUnread}"
+                                                                Background="#e65b6c" CornerRadius="9" MinWidth="18" Height="18"
+                                                                Padding="5,0" VerticalAlignment="Center" Margin="6,0,0,0">
+                                                            <TextBlock Text="{Binding UnreadBadgeText}" Foreground="#ffffff"
+                                                                       FontSize="10" FontWeight="Bold"
+                                                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                        </Border>
                                                     </Grid>
                                                 </Button>
                                                 <StackPanel Grid.Column="1" Classes="channel-actions" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
@@ -685,7 +699,10 @@
                                         HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
                                         ToolTip.Tip="Abrir palco da chamada de voz">
                                     <StackPanel VerticalAlignment="Center" Spacing="1">
-                                        <TextBlock Text="{Binding UserStatusText}" Foreground="#23a55a" FontWeight="SemiBold" FontSize="12"/>
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="{Binding UserStatusText}" Foreground="#23a55a" FontWeight="SemiBold" FontSize="12"/>
+                                            <TextBlock Text="{Binding PingDisplayText}" Foreground="#9e94a8" FontSize="11" VerticalAlignment="Center"/>
+                                        </StackPanel>
                                         <TextBlock Text="{Binding CurrentVoiceChannel}" Foreground="{StaticResource SecondaryTextBrush}" FontSize="11"
                                                    TextTrimming="CharacterEllipsis" MaxLines="1"/>
                                     </StackPanel>

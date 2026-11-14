@@ -8,7 +8,8 @@ public sealed record FriendItem(
     bool IsOnline,
     string Role = "Amigo",
     string RelationState = "accepted",
-    Bitmap? AvatarBitmap = null)
+    Bitmap? AvatarBitmap = null,
+    int UnreadCount = 0)
 {
     public string StatusDotColor => IsOnline ? "#23a55a" : "#52525b";
 
@@ -19,4 +20,8 @@ public sealed record FriendItem(
     public bool IsOutgoingPending => RelationState == "outgoing_pending";
 
     public bool HasCustomAvatar => AvatarBitmap is not null;
+
+    public bool HasUnread => UnreadCount > 0;
+
+    public string UnreadBadgeText => UnreadCount > 99 ? "99+" : UnreadCount.ToString();
 }

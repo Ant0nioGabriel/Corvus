@@ -80,6 +80,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     public ObservableCollection<ServerNode> Servers { get; } = new();
     public ObservableCollection<ChatMessage> ChatMessages { get; } = new();
     private readonly List<ChatMessage> _allMessages = new();
+    private readonly Dictionary<string, int> _unreadDmCounts = new(StringComparer.OrdinalIgnoreCase);
+    private long _suppressUnreadUntilTicks;
     public ObservableCollection<FriendItem> FriendsList { get; } = new();
 
     [ObservableProperty]
@@ -171,6 +173,15 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     [ObservableProperty]
     private string _updateTooltipText = "Atualização disponível — Clique para atualizar e reiniciar";
+
+    [ObservableProperty]
+    private int _pingMs;
+
+    public string PingDisplayText => IsConnectedToServer && PingMs > 0 ? $" • {PingMs} ms" : "";
+
+    partial void OnPingMsChanged(int value) => OnPropertyChanged(nameof(PingDisplayText));
+
+    partial void OnIsConnectedToServerChanged(bool value) => OnPropertyChanged(nameof(PingDisplayText));
 
     private Velopack.UpdateManager? _pendingUpdateManager;
     private Velopack.UpdateInfo? _pendingUpdate;
@@ -345,11 +356,15 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             FriendsList.Clear();
             foreach (var f in friends)
             {
-                FriendsList.Add(f);
+                var unread = _unreadDmCounts.TryGetValue(f.Username, out var cnt) ? cnt : 0;
+                FriendsList.Add(unread > 0 ? f with { UnreadCount = unread } : f);
             }
         };
         _networkClient.RemoteStreamAudioReceived += OnRemoteAudioReceived;
         _networkClient.RemoteTaggedVoiceReceived += OnRemoteTaggedVoiceReceived;
+        _networkClient.RemoteTaggedOpusVoiceReceived += OnRemoteTaggedOpusVoiceReceived;
+        _networkClient.JoinedServersUpdated += OnJoinedServersUpdated;
+        _networkClient.PingUpdated += ms => PingMs = ms;
         _networkClient.DirectCallSignalReceived += HandleDirectCallSignal;
         _networkClient.ConnectionStatusChanged += status =>
         {
@@ -545,6 +560,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             }
 
             ServerConnectionStatus = "Conectando...";
+            _suppressUnreadUntilTicks = Environment.TickCount64 + 2000;
             _allMessages.Clear();
             ChatMessages.Clear();
             await _networkClient.ConnectAsync(ServerAddress, Username);
@@ -555,13 +571,13 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 if (!string.IsNullOrWhiteSpace(srv.ServerId) &&
                     !srv.ServerId.Equals("CORVUS", StringComparison.OrdinalIgnoreCase))
                 {
-                    await _networkClient.JoinServerScopeAsync(srv.ServerId);
+                    await _networkClient.JoinServerScopeAsync(srv.ServerId, srv.Name);
                 }
             }
             if (!string.IsNullOrWhiteSpace(CurrentServerId) &&
                 !CurrentServerId.Equals("CORVUS", StringComparison.OrdinalIgnoreCase))
             {
-                await _networkClient.JoinServerScopeAsync(CurrentServerId);
+                await _networkClient.JoinServerScopeAsync(CurrentServerId, CurrentServerName);
             }
             IsConnectedToServer = true;
             IsInVoiceCall = false;
@@ -824,7 +840,32 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         }
         else
         {
-            await _networkClient.JoinServerScopeAsync(CurrentServerId);
+            await _networkClient.JoinServerScopeAsync(CurrentServerId, CurrentServerName);
+        }
+    }
+
+    private void OnJoinedServersUpdated(IReadOnlyList<(string ServerId, string Name)> servers)
+    {
+        foreach (var (serverId, name) in servers)
+        {
+            if (string.IsNullOrWhiteSpace(serverId) ||
+                serverId.Equals("CORVUS", StringComparison.OrdinalIgnoreCase) ||
+                Servers.Any(s => s.ServerId.Equals(serverId, StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            var displayName = string.IsNullOrWhiteSpace(name) ? serverId : name;
+            var initials = string.Concat(
+                displayName.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                    .Take(2)
+                    .Select(w => char.ToUpperInvariant(w[0])));
+            if (string.IsNullOrEmpty(initials))
+            {
+                initials = "CV";
+            }
+
+            Servers.Add(new ServerNode(serverId, displayName, CorvusUserSettings.DefaultCloudServer, initials));
         }
     }
 

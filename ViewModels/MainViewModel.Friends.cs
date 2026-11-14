@@ -277,6 +277,16 @@ public partial class MainViewModel
         IsFriendsViewVisible = false;
         IsVoiceChannelStageVisible = false;
         ActiveDmTargetUser = friend.Username;
+        _unreadDmCounts.Remove(friend.Username);
+        for (var i = 0; i < FriendsList.Count; i++)
+        {
+            if (FriendsList[i].Username.Equals(friend.Username, StringComparison.OrdinalIgnoreCase) &&
+                FriendsList[i].UnreadCount > 0)
+            {
+                FriendsList[i] = FriendsList[i] with { UnreadCount = 0 };
+                break;
+            }
+        }
         ChatHeaderTitle = friend.Username;
         ChatPlaceholderText = $"Conversar com @{friend.Username}";
         GeralTextChannelBackground = InactiveChannelBrush;

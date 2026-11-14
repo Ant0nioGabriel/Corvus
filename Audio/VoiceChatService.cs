@@ -2,6 +2,8 @@ using System;
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using System.Threading;
+using Concentus;
+using Concentus.Enums;
 using PortAudioSharp;
 using RNNoise.NET;
 
@@ -11,13 +13,19 @@ public sealed class VoiceChatService : IDisposable
 {
     private const int SampleRate = 48000;
     private const uint FramesPerBuffer = 480; // 10ms exigidos pelo RNNoise
-    private const int FramesPerNetworkPacket = 3; // Agrupa 3x 10ms = 30ms por pacote (~33 pacotes/s em vez de 100/s)
-    private const int SamplesPerNetworkPacket = (int)FramesPerBuffer * FramesPerNetworkPacket; // 1440 amostras
+    private const int FramesPerNetworkPacket = 2; // Agrupa 2x 10ms = 20ms (tamanho padrão do Opus)
+    private const int SamplesPerNetworkPacket = (int)FramesPerBuffer * FramesPerNetworkPacket; // 960 amostras
     private const float VoiceActivityThreshold = 0.012f;
     private const long SpeakingHoldMs = 500;
 
     private Stream? _inputStream;
     private Denoiser? _denoiser;
+    private IOpusEncoder? _opusEncoder;
+    private readonly byte[] _opusEncodeScratch = new byte[1275];
+    private readonly ConcurrentDictionary<string, IOpusDecoder> _opusDecoders = new(StringComparer.OrdinalIgnoreCase);
+    private readonly short[] _opusDecodeShorts = new short[2880];
+    private readonly byte[] _opusDecodeBytes = new byte[2880 * 2];
+    private readonly object _opusDecodeLock = new();
     private bool _portAudioInitialized;
 
     // Prebuffer de 140ms absorve variações de ping da nuvem sem cortar a fala
@@ -133,6 +141,8 @@ public sealed class VoiceChatService : IDisposable
             }
 
             _denoiser = new Denoiser();
+            _opusEncoder = OpusCodecFactory.CreateEncoder(SampleRate, 1, OpusApplication.OPUS_APPLICATION_VOIP);
+            _opusEncoder.Bitrate = 48000;
             _accumulatedFramesCount = 0;
 
             var inputParams = new StreamParameters
@@ -221,9 +231,6 @@ public sealed class VoiceChatService : IDisposable
                     var totalSamples = _accumulatedFramesCount * (int)FramesPerBuffer;
                     _accumulatedFramesCount = 0;
 
-                    var packet = new byte[1 + totalSamples * 2];
-                    packet[0] = 3; // Byte 0 = 3 (Voz do Microfone)
-
                     var fadeIn = _applyFadeInOnNextPacket;
                     _applyFadeInOnNextPacket = false;
 
@@ -240,10 +247,31 @@ public sealed class VoiceChatService : IDisposable
                             var fade = (float)(totalSamples - i) / 240f;
                             sample *= Math.Clamp(fade, 0f, 1f);
                         }
+                        _accumulatedSamples[i] = sample;
+                    }
 
-                        var pcm16 = (short)(sample * 32767f);
-                        packet[1 + i * 2] = (byte)(pcm16 & 0xFF);
-                        packet[2 + i * 2] = (byte)((pcm16 >> 8) & 0xFF);
+                    byte[] packet;
+                    if (_opusEncoder is not null)
+                    {
+                        var encodedLen = _opusEncoder.Encode(
+                            _accumulatedSamples.AsSpan(0, totalSamples),
+                            totalSamples,
+                            _opusEncodeScratch.AsSpan(),
+                            _opusEncodeScratch.Length);
+                        packet = new byte[1 + encodedLen];
+                        packet[0] = 6; // Byte 0 = 6 (Voz Opus comprimida)
+                        Buffer.BlockCopy(_opusEncodeScratch, 0, packet, 1, encodedLen);
+                    }
+                    else
+                    {
+                        packet = new byte[1 + totalSamples * 2];
+                        packet[0] = 3; // Byte 0 = 3 (Fallback PCM16)
+                        for (var i = 0; i < totalSamples; i++)
+                        {
+                            var pcm16 = (short)(_accumulatedSamples[i] * 32767f);
+                            packet[1 + i * 2] = (byte)(pcm16 & 0xFF);
+                            packet[2 + i * 2] = (byte)((pcm16 >> 8) & 0xFF);
+                        }
                     }
 
                     VoicePacketCaptured?.Invoke(packet);
@@ -285,6 +313,48 @@ public sealed class VoiceChatService : IDisposable
         _player.WriteOrMix(senderUsername, packet, offset, count, volume);
     }
 
+    public void PlayIncomingOpusPacket(byte[] packet, int offset, int count, string? senderUsername = null)
+    {
+        if (IsDeafened || count <= 0)
+        {
+            return;
+        }
+
+        var volume = senderUsername is not null ? GetParticipantVolume(senderUsername) : 1.0f;
+        if (volume <= 0.001f)
+        {
+            return;
+        }
+
+        var key = string.IsNullOrWhiteSpace(senderUsername) ? "__default__" : senderUsername;
+        var decoder = _opusDecoders.GetOrAdd(key, _ => OpusCodecFactory.CreateDecoder(SampleRate, 1));
+
+        int decodedBytes;
+        lock (_opusDecodeLock)
+        {
+            var decodedSamples = decoder.Decode(
+                packet.AsSpan(offset, count),
+                _opusDecodeShorts.AsSpan(),
+                _opusDecodeShorts.Length,
+                false);
+
+            if (decodedSamples <= 0)
+            {
+                return;
+            }
+
+            decodedBytes = decodedSamples * 2;
+            for (var i = 0; i < decodedSamples; i++)
+            {
+                var s = _opusDecodeShorts[i];
+                _opusDecodeBytes[i * 2] = (byte)(s & 0xFF);
+                _opusDecodeBytes[i * 2 + 1] = (byte)((s >> 8) & 0xFF);
+            }
+
+            _player.WriteOrMix(senderUsername, _opusDecodeBytes, 0, decodedBytes, volume);
+        }
+    }
+
     public void StopCapture()
     {
         try
@@ -304,6 +374,7 @@ public sealed class VoiceChatService : IDisposable
             _inputStream = null;
             _denoiser?.Dispose();
             _denoiser = null;
+            _opusEncoder = null;
 
             if (_portAudioInitialized)
             {

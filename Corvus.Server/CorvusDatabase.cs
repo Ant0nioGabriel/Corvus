@@ -127,6 +127,19 @@ internal sealed class CorvusDatabase
                 sent_at_text          text NOT NULL,
                 created_at            timestamptz NOT NULL DEFAULT now()
             );
+            CREATE TABLE IF NOT EXISTS servers (
+                server_id      text PRIMARY KEY,
+                name           text NOT NULL,
+                owner_username text NOT NULL DEFAULT '',
+                created_at     timestamptz NOT NULL DEFAULT now()
+            );
+
+            CREATE TABLE IF NOT EXISTS server_members (
+                server_id text NOT NULL,
+                username  text NOT NULL,
+                joined_at timestamptz NOT NULL DEFAULT now(),
+                PRIMARY KEY (server_id, username)
+            );
             """;
 
         await using var command = _dataSource.CreateCommand(ddl);
@@ -185,6 +198,35 @@ internal sealed class CorvusDatabase
                     AvatarBase64 = reader.IsDBNull(4) ? null : reader.GetString(4),
                     UserId = reader.IsDBNull(5) ? "" : reader.GetString(5),
                     UserTag = reader.IsDBNull(6) ? "" : reader.GetString(6)
+                });
+            }
+        }
+
+        await using (var cmd = new NpgsqlCommand(
+                         "SELECT server_id, name, owner_username FROM servers", connection))
+        await using (var reader = await cmd.ExecuteReaderAsync())
+        {
+            while (await reader.ReadAsync())
+            {
+                state.Servers.Add(new StoredServer
+                {
+                    ServerId = reader.GetString(0),
+                    Name = reader.GetString(1),
+                    OwnerUsername = reader.GetString(2)
+                });
+            }
+        }
+
+        await using (var cmd = new NpgsqlCommand(
+                         "SELECT server_id, username FROM server_members", connection))
+        await using (var reader = await cmd.ExecuteReaderAsync())
+        {
+            while (await reader.ReadAsync())
+            {
+                state.ServerMembers.Add(new StoredServerMember
+                {
+                    ServerId = reader.GetString(0),
+                    Username = reader.GetString(1)
                 });
             }
         }
@@ -394,6 +436,42 @@ internal sealed class CorvusDatabase
             connection);
         prune.Parameters.AddWithValue(MaxStoredMessages);
         await prune.ExecuteNonQueryAsync();
+    }
+
+    public async Task UpsertServerMembershipAsync(string serverId, string serverName, string username)
+    {
+        if (string.IsNullOrWhiteSpace(serverId) || string.IsNullOrWhiteSpace(username))
+        {
+            return;
+        }
+
+        await using var connection = await _dataSource.OpenConnectionAsync();
+
+        await using (var cmdServer = new NpgsqlCommand(
+                         """
+                         INSERT INTO servers (server_id, name, owner_username)
+                         VALUES ($1, $2, $3)
+                         ON CONFLICT (server_id) DO UPDATE
+                         SET name = CASE WHEN EXCLUDED.name <> '' THEN EXCLUDED.name ELSE servers.name END
+                         """, connection))
+        {
+            cmdServer.Parameters.AddWithValue(serverId.Trim());
+            cmdServer.Parameters.AddWithValue(string.IsNullOrWhiteSpace(serverName) ? serverId.Trim() : serverName.Trim());
+            cmdServer.Parameters.AddWithValue(username.Trim());
+            await cmdServer.ExecuteNonQueryAsync();
+        }
+
+        await using (var cmdMember = new NpgsqlCommand(
+                         """
+                         INSERT INTO server_members (server_id, username)
+                         VALUES ($1, $2)
+                         ON CONFLICT (server_id, username) DO NOTHING
+                         """, connection))
+        {
+            cmdMember.Parameters.AddWithValue(serverId.Trim());
+            cmdMember.Parameters.AddWithValue(username.Trim());
+            await cmdMember.ExecuteNonQueryAsync();
+        }
     }
 
     /// <summary>Importa um estado antigo (arquivo JSON) para um banco vazio.</summary>

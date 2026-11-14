@@ -453,7 +453,45 @@ public partial class MainViewModel
 
     private void HandleIncomingChatMessage(ChatMessage message)
     {
+        var visible = IsMessageForCurrentView(message);
         AddAndFilterMessage(message);
+
+        if (!visible &&
+            Environment.TickCount64 >= _suppressUnreadUntilTicks &&
+            !message.Sender.Equals(Username, StringComparison.OrdinalIgnoreCase))
+        {
+            var isDm = !string.IsNullOrWhiteSpace(message.TargetUser) ||
+                       message.Channel.StartsWith("dm:", StringComparison.OrdinalIgnoreCase);
+            if (isDm)
+            {
+                var next = (_unreadDmCounts.TryGetValue(message.Sender, out var cur) ? cur : 0) + 1;
+                _unreadDmCounts[message.Sender] = next;
+                for (var i = 0; i < FriendsList.Count; i++)
+                {
+                    if (FriendsList[i].Username.Equals(message.Sender, StringComparison.OrdinalIgnoreCase))
+                    {
+                        FriendsList[i] = FriendsList[i] with { UnreadCount = next };
+                        break;
+                    }
+                }
+            }
+            else
+            {
+                var chRaw = (message.Channel ?? "").Trim();
+                var sepIdx = chRaw.IndexOf(":#", StringComparison.Ordinal);
+                var srvId = sepIdx > 0 ? chRaw[..sepIdx] : "CORVUS";
+                var chName = sepIdx > 0 ? chRaw[(sepIdx + 2)..] : chRaw.TrimStart('#');
+                var activeSrvId = string.IsNullOrWhiteSpace(CurrentServerId) ? "CORVUS" : CurrentServerId.Trim();
+                if (srvId.Equals(activeSrvId, StringComparison.OrdinalIgnoreCase))
+                {
+                    var chItem = TextChannels.FirstOrDefault(c => c.Name.Equals(chName, StringComparison.OrdinalIgnoreCase));
+                    if (chItem is not null)
+                    {
+                        chItem.UnreadCount++;
+                    }
+                }
+            }
+        }
 
         if (!IsVoiceChannelStageVisible || !ShowNewMessagePreview ||
             message.Sender.Equals(Username, StringComparison.OrdinalIgnoreCase))

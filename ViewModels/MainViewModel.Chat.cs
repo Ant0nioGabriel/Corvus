@@ -255,6 +255,10 @@ public partial class MainViewModel
             item.IsSelected = isMatch;
             item.Background = isMatch ? activeBrush : InactiveChannelBrush;
             item.Foreground = isMatch ? activeFg : "#9e94a8";
+            if (isMatch)
+            {
+                item.UnreadCount = 0;
+            }
         }
 
         GeralTextChannelBackground = channel == "geral" ? activeBrush : InactiveChannelBrush;

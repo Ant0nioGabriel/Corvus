@@ -51,6 +51,8 @@ const string DefaultVoiceChannel = "Sala de voz";
 var chatHistory = new List<StoredChatMessage>();
 var friendships = new List<StoredFriendship>();
 var userProfiles = new Dictionary<string, StoredUserProfile>(StringComparer.OrdinalIgnoreCase);
+var persistedServers = new Dictionary<string, StoredServer>(StringComparer.OrdinalIgnoreCase);
+var persistedServerMembers = new List<StoredServerMember>();
 var channelsLock = new object();
 var database = CorvusDatabase.TryCreateFromEnvironment();
 long friendshipsVersion = 0;
@@ -574,11 +576,23 @@ app.Map("/ws", async context =>
         Socket = ws
     };
 
+    lock (stateLock)
+    {
+        foreach (var m in persistedServerMembers)
+        {
+            if (m.Username.Equals(username, StringComparison.OrdinalIgnoreCase))
+            {
+                client.JoinedServers.Add(m.ServerId);
+            }
+        }
+    }
+
     clients[clientId] = client;
     Console.WriteLine($"[+] {client.Username} ({client.Role}) entrou em '{client.Channel}'");
 
     await BroadcastRoomStateAsync();
     await BroadcastFriendsStateToAllAsync();
+    await SendJoinedServersToClientAsync(client);
     await SendChatHistoryToClientAsync(client);
 
     var buffer = new byte[512 * 1024];
@@ -1042,9 +1056,27 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
                 }
                 break;
 
+            case "ping":
+            {
+                var ts = root.TryGetProperty("ts", out var tsProp) ? tsProp.GetInt64() : DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                var pongBytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { type = "pong", ts }));
+                await sender.SendLock.WaitAsync();
+                try
+                {
+                    if (sender.Socket.State == WebSocketState.Open)
+                    {
+                        await sender.Socket.SendAsync(new ArraySegment<byte>(pongBytes), WebSocketMessageType.Text, true, CancellationToken.None);
+                    }
+                }
+                catch { }
+                finally { sender.SendLock.Release(); }
+                break;
+            }
+
             case "join_server":
             {
                 var srvId = root.TryGetProperty("serverId", out var sProp) ? sProp.GetString()?.Trim() : null;
+                var srvName = root.TryGetProperty("serverName", out var snProp) ? snProp.GetString()?.Trim() : null;
                 if (!string.IsNullOrWhiteSpace(srvId))
                 {
                     bool added;
@@ -1053,8 +1085,11 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
                         added = sender.JoinedServers.Add(srvId);
                     }
 
+                    PersistServerMembership(srvId, srvName ?? srvId, sender.Username);
+
                     if (added)
                     {
+                        await SendJoinedServersToClientAsync(sender);
                         await SendChatHistoryToClientAsync(sender, srvId);
                     }
                 }
@@ -1225,17 +1260,17 @@ void ForwardMediaToChannelAsync(ConnectedClient sender, byte[] payload)
     }
 
     var packetType = payload[0];
-    var isVoiceOrCamera = packetType is 3 or 4;
+    var isVoiceOrCamera = packetType is 3 or 4 or 6;
     var isDirectCallChannel = sender.Channel.StartsWith("direct-call:", StringComparison.Ordinal);
 
-    // Empacota voz (3) com o nome do remetente (tipo 5) para controle de volume individual por participante.
+    // Empacota voz PCM (3 -> 5) ou Opus (6 -> 7) com o nome do remetente para controle de volume por participante.
     byte[] outgoingPayload = payload;
-    if (packetType == 3 && payload.Length > 1)
+    if ((packetType == 3 || packetType == 6) && payload.Length > 1)
     {
         var nameBytes = Encoding.UTF8.GetBytes(sender.Username);
         var nameLen = Math.Min(nameBytes.Length, 255);
         outgoingPayload = new byte[2 + nameLen + (payload.Length - 1)];
-        outgoingPayload[0] = 5;
+        outgoingPayload[0] = packetType == 6 ? (byte)7 : (byte)5;
         outgoingPayload[1] = (byte)nameLen;
         Buffer.BlockCopy(nameBytes, 0, outgoingPayload, 2, nameLen);
         Buffer.BlockCopy(payload, 1, outgoingPayload, 2 + nameLen, payload.Length - 1);
@@ -1965,6 +2000,74 @@ void PersistMessage(StoredChatMessage message)
     RunDatabaseWrite("mensagem", () => database.InsertMessageAsync(message));
 }
 
+void PersistServerMembership(string serverId, string serverName, string username)
+{
+    lock (stateLock)
+    {
+        if (!persistedServers.ContainsKey(serverId))
+        {
+            persistedServers[serverId] = new StoredServer
+            {
+                ServerId = serverId,
+                Name = string.IsNullOrWhiteSpace(serverName) ? serverId : serverName,
+                OwnerUsername = username
+            };
+        }
+        else if (!string.IsNullOrWhiteSpace(serverName) && !serverName.Equals(serverId, StringComparison.OrdinalIgnoreCase))
+        {
+            persistedServers[serverId].Name = serverName;
+        }
+
+        if (!persistedServerMembers.Any(m =>
+                m.ServerId.Equals(serverId, StringComparison.OrdinalIgnoreCase) &&
+                m.Username.Equals(username, StringComparison.OrdinalIgnoreCase)))
+        {
+            persistedServerMembers.Add(new StoredServerMember { ServerId = serverId, Username = username });
+        }
+    }
+
+    if (database is null)
+    {
+        SaveServerState();
+        return;
+    }
+
+    RunDatabaseWrite("servidor", () => database.UpsertServerMembershipAsync(serverId, serverName, username));
+}
+
+async Task SendJoinedServersToClientAsync(ConnectedClient target)
+{
+    List<object> serverList;
+    lock (stateLock)
+    {
+        serverList = target.JoinedServers
+            .Where(id => !id.Equals("CORVUS", StringComparison.OrdinalIgnoreCase))
+            .Select(id =>
+            {
+                var name = persistedServers.TryGetValue(id, out var srv) ? srv.Name : id;
+                return (object)new { serverId = id, name };
+            })
+            .ToList();
+    }
+
+    var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
+    {
+        type = "joined_servers",
+        servers = serverList
+    }));
+
+    await target.SendLock.WaitAsync();
+    try
+    {
+        if (target.Socket.State == WebSocketState.Open)
+        {
+            await target.Socket.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, CancellationToken.None);
+        }
+    }
+    catch { }
+    finally { target.SendLock.Release(); }
+}
+
 void RunDatabaseWrite(string what, Func<Task> write)
 {
     _ = Task.Run(async () =>
@@ -2048,6 +2151,24 @@ void ApplyState(PersistedServerState state)
                     userProfiles[profile.Username] = profile;
                 }
             }
+        }
+
+        persistedServers.Clear();
+        if (state.Servers is not null)
+        {
+            foreach (var srv in state.Servers)
+            {
+                if (!string.IsNullOrWhiteSpace(srv.ServerId))
+                {
+                    persistedServers[srv.ServerId] = srv;
+                }
+            }
+        }
+
+        persistedServerMembers.Clear();
+        if (state.ServerMembers is not null)
+        {
+            persistedServerMembers.AddRange(state.ServerMembers);
         }
     }
 }
@@ -2176,4 +2297,19 @@ sealed class PersistedServerState
     public List<StoredChatMessage> ChatHistory { get; set; } = new();
     public List<StoredFriendship> Friendships { get; set; } = new();
     public List<StoredUserProfile> UserProfiles { get; set; } = new();
+    public List<StoredServer> Servers { get; set; } = new();
+    public List<StoredServerMember> ServerMembers { get; set; } = new();
+}
+
+sealed class StoredServer
+{
+    public string ServerId { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string OwnerUsername { get; set; } = "";
+}
+
+sealed class StoredServerMember
+{
+    public string ServerId { get; set; } = "";
+    public string Username { get; set; } = "";
 }

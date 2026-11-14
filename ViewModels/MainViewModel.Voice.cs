@@ -940,6 +940,14 @@ public partial class MainViewModel
         }
     }
 
+    private void OnRemoteTaggedOpusVoiceReceived(string? senderUsername, byte[] data, int offset, int count)
+    {
+        if (IsInVoiceCall)
+        {
+            _voiceChatService.PlayIncomingOpusPacket(data, offset, count, senderUsername);
+        }
+    }
+
     [RelayCommand]
     private void ToggleNoiseSuppressionPopup()
     {

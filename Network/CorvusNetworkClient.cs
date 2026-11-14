@@ -69,6 +69,9 @@ public sealed class CorvusNetworkClient : IDisposable
     public event Action<byte[], int, int>? RemoteStreamAudioReceived;
     public event Action<byte[], int, int>? RemoteVoiceReceived;
     public event Action<string?, byte[], int, int>? RemoteTaggedVoiceReceived;
+    public event Action<string?, byte[], int, int>? RemoteTaggedOpusVoiceReceived;
+    public event Action<IReadOnlyList<(string ServerId, string Name)>>? JoinedServersUpdated;
+    public event Action<int>? PingUpdated;
     public event Action<string>? ConnectionStatusChanged;
     public event Action<DirectCallSignal>? DirectCallSignalReceived;
 
@@ -118,6 +121,31 @@ public sealed class CorvusNetworkClient : IDisposable
 
         ConnectionStatusChanged?.Invoke($"Conectado a {cleanAddress}");
         _ = Task.Run(() => ReceiveLoopAsync(_ws, _cts.Token));
+        _ = Task.Run(() => PingLoopAsync(_cts.Token));
+    }
+
+    private async Task PingLoopAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested && IsConnected)
+        {
+            try
+            {
+                var ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                await SendTextAsync(JsonSerializer.Serialize(new { type = "ping", ts }));
+            }
+            catch
+            {
+            }
+
+            try
+            {
+                await Task.Delay(5000, ct);
+            }
+            catch
+            {
+                break;
+            }
+        }
     }
 
     private static string BuildHttpBaseUrl(string serverAddress)
@@ -444,7 +472,7 @@ public sealed class CorvusNetworkClient : IDisposable
         await SendTextAsync(payload);
     }
 
-    public async Task JoinServerScopeAsync(string serverId)
+    public async Task JoinServerScopeAsync(string serverId, string? serverName = null)
     {
         if (string.IsNullOrWhiteSpace(serverId) || !IsConnected)
         {
@@ -454,7 +482,8 @@ public sealed class CorvusNetworkClient : IDisposable
         var payload = JsonSerializer.Serialize(new
         {
             type = "join_server",
-            serverId = serverId.Trim()
+            serverId = serverId.Trim(),
+            serverName = string.IsNullOrWhiteSpace(serverName) ? null : serverName.Trim()
         });
         await SendTextAsync(payload);
     }
@@ -753,6 +782,16 @@ public sealed class CorvusNetworkClient : IDisposable
                             RemoteTaggedVoiceReceived?.Invoke(senderName, data, pcmStart, data.Length - pcmStart);
                         }
                     }
+                    else if (data[0] == 7 && data.Length > 2)
+                    {
+                        var nameLen = data[1];
+                        var opusStart = 2 + nameLen;
+                        if (nameLen > 0 && opusStart < data.Length)
+                        {
+                            var senderName = Encoding.UTF8.GetString(data, 2, nameLen);
+                            RemoteTaggedOpusVoiceReceived?.Invoke(senderName, data, opusStart, data.Length - opusStart);
+                        }
+                    }
                     else if (data[0] == 4)
                     {
                         DecodeFrameInBackground(data, _cameraDecodeSlot, RemoteCameraFrameReceived);
@@ -809,6 +848,35 @@ public sealed class CorvusNetworkClient : IDisposable
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
             var type = root.GetProperty("type").GetString();
+
+            if (type == "pong")
+            {
+                if (root.TryGetProperty("ts", out var tsProp) && tsProp.TryGetInt64(out var ts))
+                {
+                    var rtt = (int)Math.Clamp(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - ts, 1, 9999);
+                    Dispatcher.UIThread.Post(() => PingUpdated?.Invoke(rtt));
+                }
+                return;
+            }
+
+            if (type == "joined_servers")
+            {
+                var servers = new List<(string ServerId, string Name)>();
+                if (root.TryGetProperty("servers", out var arr) && arr.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var s in arr.EnumerateArray())
+                    {
+                        var srvId = s.TryGetProperty("serverId", out var idP) ? idP.GetString() ?? "" : "";
+                        var srvName = s.TryGetProperty("name", out var nmP) ? nmP.GetString() ?? srvId : srvId;
+                        if (!string.IsNullOrWhiteSpace(srvId))
+                        {
+                            servers.Add((srvId, srvName));
+                        }
+                    }
+                }
+                Dispatcher.UIThread.Post(() => JoinedServersUpdated?.Invoke(servers));
+                return;
+            }
 
             if (type is "direct_call_incoming"
                 or "direct_call_ringing"
