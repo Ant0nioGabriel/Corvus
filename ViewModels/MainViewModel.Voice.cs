@@ -1085,9 +1085,9 @@ public partial class MainViewModel
 
     private void RefreshActiveVoiceChannelMembers()
     {
-        ActiveVoiceChannelMembers.Clear();
         if (!IsInVoiceCall)
         {
+            ActiveVoiceChannelMembers.Clear();
             return;
         }
 
@@ -1099,14 +1099,10 @@ public partial class MainViewModel
                  ?? Enumerable.Empty<RoomMember>()
         };
 
-        foreach (var member in source)
+        var desired = source.ToList();
+        if (desired.Count == 0)
         {
-            ActiveVoiceChannelMembers.Add(member);
-        }
-
-        if (ActiveVoiceChannelMembers.Count == 0)
-        {
-            ActiveVoiceChannelMembers.Add(new RoomMember(
+            desired.Add(new RoomMember(
                 Id: "local",
                 Username: Username,
                 Channel: _activeChannelName,
@@ -1118,6 +1114,7 @@ public partial class MainViewModel
                 AvatarBitmap: UserAvatarBitmap));
         }
 
+        SyncRoomMembers(ActiveVoiceChannelMembers, desired);
         RebuildStageTiles();
     }
 
@@ -1231,59 +1228,108 @@ public partial class MainViewModel
         await _networkClient.KickMemberAsync(member.Id);
     }
 
+    private static void SyncRoomMembers(ObservableCollection<RoomMember> target, IReadOnlyList<RoomMember> desired)
+    {
+        if (target.Count == desired.Count && target.SequenceEqual(desired))
+        {
+            return;
+        }
+
+        if (target.Count == desired.Count)
+        {
+            for (var i = 0; i < desired.Count; i++)
+            {
+                if (!Equals(target[i], desired[i]))
+                {
+                    target[i] = desired[i];
+                }
+            }
+            return;
+        }
+
+        target.Clear();
+        foreach (var item in desired)
+        {
+            target.Add(item);
+        }
+    }
+
     private void OnRoomStateUpdated(IReadOnlyList<RoomMember> members)
     {
-        CatacumbaMembers.Clear();
-        CriptaMembers.Clear();
-        AllServerMembers.Clear();
-        foreach (var ch in VoiceChannels)
-        {
-            ch.Members.Clear();
-        }
-        foreach (var custom in CustomChannels)
-        {
-            custom.Members.Clear();
-        }
+        SyncRoomMembers(AllServerMembers, members);
+
+        var catacumbaDesired = new List<RoomMember>();
+        var criptaDesired = new List<RoomMember>();
+        var desiredByChannel = new Dictionary<string, List<RoomMember>>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var member in members)
         {
-            AllServerMembers.Add(member);
-
             if (string.IsNullOrEmpty(member.Channel) ||
                 member.Channel.StartsWith("direct-call:", StringComparison.Ordinal))
             {
                 continue;
             }
 
-            var dynamicGroup = VoiceChannels.FirstOrDefault(c =>
-                c.Name.Equals(member.Channel, StringComparison.OrdinalIgnoreCase));
-            if (dynamicGroup is null)
+            if (!desiredByChannel.TryGetValue(member.Channel, out var list))
             {
-                dynamicGroup = new VoiceChannelGroup { Name = member.Channel, Icon = "🔊" };
-                VoiceChannels.Add(dynamicGroup);
+                list = new List<RoomMember>();
+                desiredByChannel[member.Channel] = list;
             }
-            dynamicGroup.Members.Add(member);
+            list.Add(member);
 
             if (member.Channel == "Cripta dos Jogos")
             {
-                CriptaMembers.Add(member);
+                criptaDesired.Add(member);
             }
             else if (member.Channel == "Catacumba Geral")
             {
-                CatacumbaMembers.Add(member);
-            }
-            else
-            {
-                var customGroup = CustomChannels.FirstOrDefault(c =>
-                    c.Name.Equals(member.Channel, StringComparison.OrdinalIgnoreCase));
-                if (customGroup is null)
-                {
-                    customGroup = new VoiceChannelGroup { Name = member.Channel, Icon = "🔊" };
-                    CustomChannels.Add(customGroup);
-                }
-                customGroup.Members.Add(member);
+                catacumbaDesired.Add(member);
             }
         }
+
+        foreach (var kvp in desiredByChannel)
+        {
+            var dynamicGroup = VoiceChannels.FirstOrDefault(c =>
+                c.Name.Equals(kvp.Key, StringComparison.OrdinalIgnoreCase));
+            if (dynamicGroup is null)
+            {
+                dynamicGroup = new VoiceChannelGroup { Name = kvp.Key, Icon = "🔊" };
+                VoiceChannels.Add(dynamicGroup);
+            }
+            SyncRoomMembers(dynamicGroup.Members, kvp.Value);
+
+            if (!kvp.Key.Equals("Cripta dos Jogos", StringComparison.OrdinalIgnoreCase) &&
+                !kvp.Key.Equals("Catacumba Geral", StringComparison.OrdinalIgnoreCase))
+            {
+                var customGroup = CustomChannels.FirstOrDefault(c =>
+                    c.Name.Equals(kvp.Key, StringComparison.OrdinalIgnoreCase));
+                if (customGroup is null)
+                {
+                    customGroup = new VoiceChannelGroup { Name = kvp.Key, Icon = "🔊" };
+                    CustomChannels.Add(customGroup);
+                }
+                SyncRoomMembers(customGroup.Members, kvp.Value);
+            }
+        }
+
+        foreach (var ch in VoiceChannels)
+        {
+            if (!desiredByChannel.ContainsKey(ch.Name))
+            {
+                SyncRoomMembers(ch.Members, Array.Empty<RoomMember>());
+            }
+        }
+
+        foreach (var custom in CustomChannels)
+        {
+            if (!desiredByChannel.ContainsKey(custom.Name))
+            {
+                SyncRoomMembers(custom.Members, Array.Empty<RoomMember>());
+            }
+        }
+
+        SyncRoomMembers(CatacumbaMembers, catacumbaDesired);
+        SyncRoomMembers(CriptaMembers, criptaDesired);
 
         NotifyVoiceJoins(members);
 

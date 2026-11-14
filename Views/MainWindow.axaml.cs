@@ -1,6 +1,7 @@
 using System;
 using System.ComponentModel;
 using System.IO;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
@@ -19,6 +20,7 @@ public partial class MainWindow : Window
     private WindowState _previousWindowState = WindowState.Normal;
     private FloatingStreamWindow? _floatingStreamWindow;
     private MainViewModel? _boundViewModel;
+    private Avalonia.Point _lastPointerPosition = new(160, 160);
 
     public MainWindow()
     {
@@ -26,6 +28,18 @@ public partial class MainWindow : Window
         DataContextChanged += OnDataContextChanged;
         KeyDown += OnWindowKeyDown;
         Closed += OnMainWindowClosed;
+        AddHandler(PointerMovedEvent, OnWindowPointerMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(PointerPressedEvent, OnWindowPointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
+    }
+
+    private void OnWindowPointerMoved(object? sender, PointerEventArgs e)
+    {
+        _lastPointerPosition = e.GetPosition(this);
+    }
+
+    private void OnWindowPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        _lastPointerPosition = e.GetPosition(this);
     }
 
     private void OnDataContextChanged(object? sender, EventArgs e)
@@ -176,18 +190,28 @@ public partial class MainWindow : Window
 
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Escape && DataContext is MainViewModel vm)
+        if (e.Key == Key.Escape)
         {
-            if (vm.IsStreamFullscreen || vm.IsVoiceStageFullscreen)
+            if (ContextMenuOverlayLayer?.IsVisible == true)
             {
-                vm.IsStreamFullscreen = false;
-                vm.IsVoiceStageFullscreen = false;
+                HideAllContextFlyouts();
                 e.Handled = true;
+                return;
             }
-            else if (vm.HasReplyOrEditBanner)
+
+            if (DataContext is MainViewModel vm)
             {
-                vm.CancelReplyOrEditCommand.Execute(null);
-                e.Handled = true;
+                if (vm.IsStreamFullscreen || vm.IsVoiceStageFullscreen)
+                {
+                    vm.IsStreamFullscreen = false;
+                    vm.IsVoiceStageFullscreen = false;
+                    e.Handled = true;
+                }
+                else if (vm.HasReplyOrEditBanner)
+                {
+                    vm.CancelReplyOrEditCommand.Execute(null);
+                    e.Handled = true;
+                }
             }
         }
     }
@@ -334,32 +358,74 @@ public partial class MainWindow : Window
 
     private void HideAllContextFlyouts()
     {
-        if (Resources.TryGetResource("MessageContextFlyout", ActualThemeVariant, out var msgFlyoutObj) &&
-            msgFlyoutObj is Flyout msgFlyout)
+        if (MessageContextMenuCard is not null)
         {
-            msgFlyout.Hide();
+            MessageContextMenuCard.IsVisible = false;
         }
 
-        if (Resources.TryGetResource("UserContextFlyout", ActualThemeVariant, out var userFlyoutObj) &&
-            userFlyoutObj is Flyout userFlyout)
+        if (UserContextMenuCard is not null)
         {
-            userFlyout.Hide();
+            UserContextMenuCard.IsVisible = false;
+        }
+
+        if (ContextMenuOverlayLayer is not null)
+        {
+            ContextMenuOverlayLayer.IsVisible = false;
         }
     }
 
-    private void ShowFlyoutWithViewModel(Flyout flyout, Control target, MainViewModel vm, bool showAtPointer)
+    private void ContextMenuBackdrop_PointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (flyout.Content is Control contentRoot)
+        HideAllContextFlyouts();
+        e.Handled = true;
+    }
+
+    private void ContextMenuBackdrop_ContextRequested(object? sender, ContextRequestedEventArgs e)
+    {
+        HideAllContextFlyouts();
+        e.Handled = true;
+    }
+
+    private void ShowOverlayContextMenu(Border card, double cardWidth, double estimatedHeight, Control target, ContextRequestedEventArgs? contextEvent)
+    {
+        if (ContextMenuOverlayLayer is null || MessageContextMenuCard is null || UserContextMenuCard is null)
         {
-            contentRoot.DataContext = vm;
+            return;
         }
 
-        flyout.ShowAt(target, showAtPointer);
+        MessageContextMenuCard.IsVisible = ReferenceEquals(card, MessageContextMenuCard);
+        UserContextMenuCard.IsVisible = ReferenceEquals(card, UserContextMenuCard);
+        ContextMenuOverlayLayer.IsVisible = true;
 
-        if (flyout.Content is Control contentRootAfter)
+        var pt = _lastPointerPosition;
+        if (contextEvent is not null && contextEvent.TryGetPosition(this, out var ctxPt) && (ctxPt.X > 1 || ctxPt.Y > 1))
         {
-            contentRootAfter.DataContext = vm;
+            pt = ctxPt;
         }
+        else if (pt.X <= 1 && pt.Y <= 1 && target.TranslatePoint(new Avalonia.Point(0, target.Bounds.Height), this) is { } translated)
+        {
+            pt = translated;
+        }
+
+        var winW = Bounds.Width > 100 ? Bounds.Width : 1024;
+        var winH = Bounds.Height > 100 ? Bounds.Height : 576;
+
+        var left = Math.Clamp(pt.X, 8, Math.Max(8, winW - cardWidth - 12));
+        var top = Math.Clamp(pt.Y, 8, Math.Max(8, winH - estimatedHeight - 12));
+
+        Canvas.SetLeft(card, left);
+        Canvas.SetTop(card, top);
+
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            var actualH = card.Bounds.Height;
+            if (actualH > 20)
+            {
+                var currentWinH = Bounds.Height > 100 ? Bounds.Height : 576;
+                var adjustedTop = Math.Clamp(pt.Y, 8, Math.Max(8, currentWinH - actualH - 12));
+                Canvas.SetTop(card, adjustedTop);
+            }
+        });
     }
 
     private void FocusChatComposer()
@@ -381,13 +447,11 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (control.DataContext is ChatMessage msg &&
-            Resources.TryGetResource("MessageContextFlyout", ActualThemeVariant, out var flyoutObj) &&
-            flyoutObj is Flyout flyout)
+        if (control.DataContext is ChatMessage msg && MessageContextMenuCard is not null)
         {
             e.Handled = true;
             vm.PrepareMessageContextMenu(msg);
-            ShowFlyoutWithViewModel(flyout, control, vm, showAtPointer: true);
+            ShowOverlayContextMenu(MessageContextMenuCard, 236, 420, control, e);
         }
     }
 
@@ -398,12 +462,10 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (control.DataContext is ChatMessage msg &&
-            Resources.TryGetResource("MessageContextFlyout", ActualThemeVariant, out var flyoutObj) &&
-            flyoutObj is Flyout flyout)
+        if (control.DataContext is ChatMessage msg && MessageContextMenuCard is not null)
         {
             vm.PrepareMessageContextMenu(msg);
-            ShowFlyoutWithViewModel(flyout, control, vm, showAtPointer: false);
+            ShowOverlayContextMenu(MessageContextMenuCard, 236, 420, control, null);
         }
     }
 
@@ -489,13 +551,11 @@ public partial class MainWindow : Window
             username = tagUser;
         }
 
-        if (!string.IsNullOrWhiteSpace(username) &&
-            Resources.TryGetResource("UserContextFlyout", ActualThemeVariant, out var flyoutObj) &&
-            flyoutObj is Flyout flyout)
+        if (!string.IsNullOrWhiteSpace(username) && UserContextMenuCard is not null)
         {
             e.Handled = true;
             vm.PrepareUserContextMenu(username, member);
-            ShowFlyoutWithViewModel(flyout, control, vm, showAtPointer: true);
+            ShowOverlayContextMenu(UserContextMenuCard, 262, 500, control, e);
         }
     }
 

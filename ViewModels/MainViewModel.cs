@@ -389,9 +389,14 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             ServerConnectionStatus = status;
             if (!_networkClient.IsConnected)
             {
+                if (!_manualDisconnectRequested && !IsAuthScreenVisible && IsInVoiceCall && !IsInDirectCall && !string.IsNullOrWhiteSpace(_activeChannelName))
+                {
+                    _voiceChannelToRejoin = _activeChannelName;
+                }
+
                 _sfx.StopDirectCallRinging();
                 CancelDirectCallTimeout();
-                if (IsInVoiceCall)
+                if (IsInVoiceCall && _manualDisconnectRequested)
                 {
                     _sfx.PlayLeaveCall();
                 }
@@ -408,6 +413,11 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 CurrentVoiceChannel = "Sem chamada";
                 _voiceChatService.StopCapture();
                 _voiceChatService.StopPlayback();
+
+                if (!_manualDisconnectRequested && !IsAuthScreenVisible)
+                {
+                    _ = EnsureAutoReconnectAsync();
+                }
             }
         };
 
@@ -456,43 +466,57 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             _ = AutoConnectOnStartupAsync();
         }
 
-        _ = CheckForUpdatesAsync();
+        _ = Task.Run(CheckForUpdatesAsync);
     }
+
+    private bool _manualDisconnectRequested;
+    private int _autoReconnectRunning;
+    private string? _voiceChannelToRejoin;
 
     private async Task CheckForUpdatesAsync()
     {
-        var source = new Velopack.Sources.SimpleWebSource("https://corvus-v51b.onrender.com/updates");
-        var mgr = new Velopack.UpdateManager(source);
-        if (!mgr.IsInstalled)
+        try
         {
-            return;
-        }
-
-        while (!IsUpdateAvailable)
-        {
-            try
+            await Task.Delay(TimeSpan.FromSeconds(6)).ConfigureAwait(false);
+            var source = new Velopack.Sources.SimpleWebSource("https://corvus-v51b.onrender.com/updates");
+            var mgr = new Velopack.UpdateManager(source);
+            if (!mgr.IsInstalled)
             {
-                var newVersion = await mgr.CheckForUpdatesAsync();
-                if (newVersion is not null)
+                return;
+            }
+
+            while (!IsUpdateAvailable)
+            {
+                try
                 {
-                    await mgr.DownloadUpdatesAsync(newVersion);
-                    _pendingUpdateManager = mgr;
-                    _pendingUpdate = newVersion;
-
-                    await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
+                    var newVersion = await mgr.CheckForUpdatesAsync().ConfigureAwait(false);
+                    if (newVersion is not null)
                     {
-                        UpdateTooltipText = $"Atualização v{newVersion.TargetFullRelease.Version} pronta — Clique para atualizar e reiniciar";
-                        IsUpdateAvailable = true;
-                        ServerConnectionStatus = $"Atualização v{newVersion.TargetFullRelease.Version} disponível no topo direito.";
-                    });
-                    return;
-                }
-            }
-            catch
-            {
-            }
+                        await mgr.DownloadUpdatesAsync(newVersion).ConfigureAwait(false);
+                        _pendingUpdateManager = mgr;
+                        _pendingUpdate = newVersion;
 
-            await Task.Delay(TimeSpan.FromMinutes(2));
+                        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                        {
+                            UpdateTooltipText = $"Atualização v{newVersion.TargetFullRelease.Version} pronta — Clique para atualizar e reiniciar";
+                            IsUpdateAvailable = true;
+                            if (!_networkClient.IsConnected && !_manualDisconnectRequested && !IsAuthScreenVisible)
+                            {
+                                _ = EnsureAutoReconnectAsync();
+                            }
+                        });
+                        return;
+                    }
+                }
+                catch
+                {
+                }
+
+                await Task.Delay(TimeSpan.FromMinutes(2)).ConfigureAwait(false);
+            }
+        }
+        catch
+        {
         }
     }
 
@@ -502,6 +526,50 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         if (_pendingUpdateManager is not null && _pendingUpdate is not null)
         {
             _pendingUpdateManager.ApplyUpdatesAndRestart(_pendingUpdate);
+        }
+    }
+
+    private async Task EnsureAutoReconnectAsync()
+    {
+        if (Interlocked.CompareExchange(ref _autoReconnectRunning, 1, 0) != 0)
+        {
+            return;
+        }
+
+        try
+        {
+            while (!_networkClient.IsConnected && !_manualDisconnectRequested && !IsAuthScreenVisible)
+            {
+                await Task.Delay(2000);
+                if (_networkClient.IsConnected || _manualDisconnectRequested || IsAuthScreenVisible)
+                {
+                    break;
+                }
+
+                try
+                {
+                    await ConnectToServerInternalAsync(isAutoReconnect: true);
+                    break;
+                }
+                catch (SessionExpiredException)
+                {
+                    ServerConnectionStatus = "Sessão expirada. Faça login novamente.";
+                    IsAuthScreenVisible = true;
+                    break;
+                }
+                catch
+                {
+                    if (ServerAddress.StartsWith("localhost", StringComparison.OrdinalIgnoreCase) ||
+                        ServerAddress.StartsWith("127.0.0.1", StringComparison.OrdinalIgnoreCase))
+                    {
+                        TryStartLocalServerInBackground();
+                    }
+                }
+            }
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _autoReconnectRunning, 0);
         }
     }
 
@@ -541,6 +609,11 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 }
             }
         }
+
+        if (!_networkClient.IsConnected && !_manualDisconnectRequested && !IsAuthScreenVisible)
+        {
+            _ = EnsureAutoReconnectAsync();
+        }
     }
 
     private static void TryStartLocalServerInBackground()
@@ -567,7 +640,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         }
     }
 
-    private async Task ConnectToServerInternalAsync()
+    private async Task ConnectToServerInternalAsync(bool isAutoReconnect = false)
     {
         await _connectLock.WaitAsync();
         try
@@ -577,12 +650,15 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 return;
             }
 
-            ServerConnectionStatus = "Conectando...";
+            _manualDisconnectRequested = false;
+            ServerConnectionStatus = isAutoReconnect ? "Reconectando..." : "Conectando...";
             _suppressUnreadUntilTicks = Environment.TickCount64 + 2000;
-            _allMessages.Clear();
-            ChatMessages.Clear();
+            if (!isAutoReconnect)
+            {
+                _allMessages.Clear();
+                ChatMessages.Clear();
+            }
             await _networkClient.ConnectAsync(ServerAddress, Username);
-            await _networkClient.LeaveVoiceCallAsync();
             await _networkClient.UpdateProfileAsync(CustomStatusText, _userAvatarBase64);
             foreach (var srv in Servers)
             {
@@ -598,10 +674,26 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 await _networkClient.JoinServerScopeAsync(CurrentServerId, CurrentServerName);
             }
             IsConnectedToServer = true;
-            IsInVoiceCall = false;
-            UserStatusText = "Online";
-            CurrentVoiceChannel = "Sem chamada";
             ConnectButtonText = "❌ Desconectar";
+
+            var channelToRestore = _voiceChannelToRejoin;
+            _voiceChannelToRejoin = null;
+            if (!string.IsNullOrWhiteSpace(channelToRestore))
+            {
+                _activeChannelName = channelToRestore;
+                await _networkClient.JoinChannelAsync(channelToRestore);
+                StartVoiceCapture();
+                IsInVoiceCall = true;
+                UserStatusText = "Voz conectada";
+                CurrentVoiceChannel = $"{channelToRestore} / {CurrentServerName}";
+            }
+            else
+            {
+                await _networkClient.LeaveVoiceCallAsync();
+                IsInVoiceCall = false;
+                UserStatusText = "Online";
+                CurrentVoiceChannel = "Sem chamada";
+            }
         }
         finally
         {
@@ -616,6 +708,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         {
             if (_networkClient.IsConnected)
             {
+                _manualDisconnectRequested = true;
+                _voiceChannelToRejoin = null;
                 await StopWatchingRemoteStream();
                 _voiceChatService.StopCapture();
                 _voiceChatService.StopPlayback();
@@ -637,6 +731,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             }
             else
             {
+                _manualDisconnectRequested = false;
                 await ConnectToServerInternalAsync();
             }
         }
