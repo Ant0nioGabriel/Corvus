@@ -33,7 +33,7 @@ public sealed record RoomMember(
                 ? "Conectado ao servidor"
                 : IsStreaming
                     ? $"🔴 Transmitindo em {Channel}"
-                    : $"🔊 Em voz ({Channel})";
+                    : $"Em voz ({Channel})";
 
     public string DisplayText => IsStreaming
         ? $"🐦‍⬛ {Username} [{Role}]  🔴 AO VIVO"

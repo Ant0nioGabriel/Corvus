@@ -20,26 +20,251 @@ public partial class MainViewModel
         new VoiceChannelGroup { Name = "Cripta dos Jogos", Icon = "🥀" }
     };
 
+    private readonly Dictionary<string, string> _userPersonalNotes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _mutedSfxUsers = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _disabledVideoUsers = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _ignoredUsers = new(StringComparer.OrdinalIgnoreCase);
+
     [ObservableProperty]
     private RoomMember? _selectedVolumeMember;
 
     [ObservableProperty]
     private bool _isMemberVolumePopupOpen;
 
+    [ObservableProperty]
+    private string _contextUserName = "";
+
+    [ObservableProperty]
+    private RoomMember? _contextUserMember;
+
+    [ObservableProperty]
+    private bool _isContextUserNoteBoxOpen;
+
+    [ObservableProperty]
+    private string _contextUserNoteText = "";
+
+    [ObservableProperty]
+    private bool _isContextUserProfileOpen;
+
+    public bool IsContextUserNotSelf =>
+        !string.IsNullOrWhiteSpace(ContextUserName) &&
+        !ContextUserName.Equals(Username, StringComparison.OrdinalIgnoreCase);
+
     public double SelectedMemberVolumePercent
     {
-        get => SelectedVolumeMember is null
-            ? 100.0
-            : Math.Round(_voiceChatService.GetParticipantVolume(SelectedVolumeMember.Username) * 100.0);
+        get
+        {
+            var target = !string.IsNullOrWhiteSpace(ContextUserName)
+                ? ContextUserName
+                : SelectedVolumeMember?.Username;
+            return string.IsNullOrWhiteSpace(target)
+                ? 100.0
+                : Math.Round(_voiceChatService.GetParticipantVolume(target) * 100.0);
+        }
         set
         {
-            if (SelectedVolumeMember is not null)
+            var target = !string.IsNullOrWhiteSpace(ContextUserName)
+                ? ContextUserName
+                : SelectedVolumeMember?.Username;
+            if (!string.IsNullOrWhiteSpace(target))
             {
                 var clamped = Math.Clamp(value, 0.0, 200.0);
-                _voiceChatService.SetParticipantVolume(SelectedVolumeMember.Username, (float)(clamped / 100.0));
+                _voiceChatService.SetParticipantVolume(target, (float)(clamped / 100.0));
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(ContextUserVolumeLabel));
+            }
+        }
+    }
+
+    public string ContextUserVolumeLabel => $"Volume do usuário ({SelectedMemberVolumePercent:0}%)";
+
+    public bool ContextUserIsMuted
+    {
+        get => !string.IsNullOrWhiteSpace(ContextUserName) && _voiceChatService.IsParticipantMuted(ContextUserName);
+        set
+        {
+            if (!string.IsNullOrWhiteSpace(ContextUserName))
+            {
+                _voiceChatService.SetParticipantMuted(ContextUserName, value);
                 OnPropertyChanged();
             }
         }
+    }
+
+    public bool ContextUserMuteSoundEffects
+    {
+        get => !string.IsNullOrWhiteSpace(ContextUserName) && _mutedSfxUsers.Contains(ContextUserName);
+        set
+        {
+            if (!string.IsNullOrWhiteSpace(ContextUserName))
+            {
+                if (value) _mutedSfxUsers.Add(ContextUserName);
+                else _mutedSfxUsers.Remove(ContextUserName);
+                OnPropertyChanged();
+            }
+        }
+    }
+
+    public bool ContextUserDisableVideo
+    {
+        get => !string.IsNullOrWhiteSpace(ContextUserName) && _disabledVideoUsers.Contains(ContextUserName);
+        set
+        {
+            if (!string.IsNullOrWhiteSpace(ContextUserName))
+            {
+                if (value) _disabledVideoUsers.Add(ContextUserName);
+                else _disabledVideoUsers.Remove(ContextUserName);
+                OnPropertyChanged();
+                RebuildStageTiles();
+            }
+        }
+    }
+
+    partial void OnContextUserNoteTextChanged(string value)
+    {
+        if (!string.IsNullOrWhiteSpace(ContextUserName))
+        {
+            _userPersonalNotes[ContextUserName] = value ?? "";
+        }
+    }
+
+    public void PrepareUserContextMenu(string username, RoomMember? member = null)
+    {
+        if (string.IsNullOrWhiteSpace(username))
+        {
+            return;
+        }
+
+        var resolvedMember = member ?? AllServerMembers.FirstOrDefault(m =>
+            m.Username.Equals(username, StringComparison.OrdinalIgnoreCase));
+
+        ContextUserName = username.Trim();
+        ContextUserMember = resolvedMember;
+        SelectedVolumeMember = resolvedMember;
+        IsContextUserNoteBoxOpen = false;
+        ContextUserNoteText = _userPersonalNotes.TryGetValue(ContextUserName, out var note) ? note : "";
+
+        OnPropertyChanged(nameof(IsContextUserNotSelf));
+        OnPropertyChanged(nameof(SelectedMemberVolumePercent));
+        OnPropertyChanged(nameof(ContextUserVolumeLabel));
+        OnPropertyChanged(nameof(ContextUserIsMuted));
+        OnPropertyChanged(nameof(ContextUserMuteSoundEffects));
+        OnPropertyChanged(nameof(ContextUserDisableVideo));
+    }
+
+    [RelayCommand]
+    private void ContextUserViewProfile()
+    {
+        if (string.IsNullOrWhiteSpace(ContextUserName)) return;
+        IsContextUserProfileOpen = true;
+    }
+
+    [RelayCommand]
+    private void CloseContextUserProfile() => IsContextUserProfileOpen = false;
+
+    [RelayCommand]
+    private void ContextUserMention()
+    {
+        if (string.IsNullOrWhiteSpace(ContextUserName)) return;
+        ChatInputText = string.IsNullOrWhiteSpace(ChatInputText)
+            ? $"@{ContextUserName} "
+            : $"{ChatInputText.TrimEnd()} @{ContextUserName} ";
+    }
+
+    [RelayCommand]
+    private void ContextUserMessage()
+    {
+        if (string.IsNullOrWhiteSpace(ContextUserName)) return;
+        var friend = FriendsList.FirstOrDefault(f => f.Username.Equals(ContextUserName, StringComparison.OrdinalIgnoreCase))
+                     ?? new FriendItem(ContextUserName, "Online", true, "Amigo", "accepted");
+        StartDirectMessage(friend);
+    }
+
+    [RelayCommand]
+    private async Task ContextUserStartCall()
+    {
+        if (string.IsNullOrWhiteSpace(ContextUserName) || !IsContextUserNotSelf) return;
+        ContextUserMessage();
+        await StartDirectCall();
+    }
+
+    [RelayCommand]
+    private void ContextUserToggleNote()
+    {
+        IsContextUserNoteBoxOpen = !IsContextUserNoteBoxOpen;
+    }
+
+    [RelayCommand]
+    private async Task ContextUserInviteToServer()
+    {
+        if (string.IsNullOrWhiteSpace(ContextUserName)) return;
+        await SendServerInviteToUserAsync(ContextUserName);
+    }
+
+    [RelayCommand]
+    private async Task ContextUserAddFriend()
+    {
+        if (string.IsNullOrWhiteSpace(ContextUserName) || !IsContextUserNotSelf) return;
+        NewFriendUsername = ContextUserName;
+        await AddFriend();
+    }
+
+    [RelayCommand]
+    private void ContextUserIgnore()
+    {
+        if (string.IsNullOrWhiteSpace(ContextUserName) || !IsContextUserNotSelf) return;
+        if (_ignoredUsers.Contains(ContextUserName))
+        {
+            _ignoredUsers.Remove(ContextUserName);
+            _voiceChatService.SetParticipantMuted(ContextUserName, false);
+            ServerConnectionStatus = $"{ContextUserName} deixou de ser ignorado.";
+        }
+        else
+        {
+            _ignoredUsers.Add(ContextUserName);
+            _voiceChatService.SetParticipantMuted(ContextUserName, true);
+            ServerConnectionStatus = $"{ContextUserName} foi silenciado/ignorado.";
+        }
+        OnPropertyChanged(nameof(ContextUserIsMuted));
+    }
+
+    [RelayCommand]
+    private void ContextUserBlock()
+    {
+        if (string.IsNullOrWhiteSpace(ContextUserName) || !IsContextUserNotSelf) return;
+        _ignoredUsers.Add(ContextUserName);
+        _voiceChatService.SetParticipantMuted(ContextUserName, true);
+        var existingFriend = FriendsList.FirstOrDefault(f => f.Username.Equals(ContextUserName, StringComparison.OrdinalIgnoreCase));
+        if (existingFriend is not null)
+        {
+            FriendsList.Remove(existingFriend);
+        }
+        ServerConnectionStatus = $"🚫 {ContextUserName} foi bloqueado.";
+        OnPropertyChanged(nameof(ContextUserIsMuted));
+    }
+
+    [RelayCommand]
+    private async Task ContextUserToggleRole()
+    {
+        if (ContextUserMember is not null && IsCurrentUserAdmin)
+        {
+            await PromoteOrDemoteMember(ContextUserMember);
+        }
+    }
+
+    [RelayCommand]
+    private async Task ContextUserKick()
+    {
+        if (ContextUserMember is not null && IsCurrentUserAdmin)
+        {
+            await KickMember(ContextUserMember);
+        }
+    }
+
+    public string GetContextUserUniqueId()
+    {
+        var target = string.IsNullOrWhiteSpace(ContextUserName) ? Username : ContextUserName;
+        return $"{target.ToLowerInvariant().Replace(" ", "")}#{ComputeUniqueUserTag(target, target)}";
     }
 
     public string SelectedVolumeMemberTitle =>
@@ -59,7 +284,7 @@ public partial class MainViewModel
             return;
         }
 
-        SelectedVolumeMember = member;
+        PrepareUserContextMenu(member.Username, member);
         IsMemberVolumePopupOpen = true;
     }
 
@@ -124,16 +349,16 @@ public partial class MainViewModel
     private string _cameraButtonForeground = "#a1a1aa";
 
     [ObservableProperty]
-    private bool _isMuted = true;
+    private bool _isMuted;
 
     [ObservableProperty]
-    private string _micBackground = "#2b090c";
+    private string _micBackground = "#271927";
 
     [ObservableProperty]
-    private string _micForeground = "#ef4444";
+    private string _micForeground = "#d4c5d8";
 
     [ObservableProperty]
-    private string _micStatusText = "Mutado";
+    private string _micStatusText = "Ativo";
 
     [ObservableProperty]
     private bool _isDeafened;

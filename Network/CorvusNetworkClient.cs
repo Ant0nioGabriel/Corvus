@@ -64,6 +64,10 @@ public sealed class CorvusNetworkClient : IDisposable
     public event Action<IReadOnlyList<FriendItem>>? FriendsStateUpdated;
     public event Action<IReadOnlyList<string>, IReadOnlyList<string>, string, string>? ServerMetadataUpdated;
     public event Action<ChatMessage>? ChatMessageReceived;
+    public event Action<string, string>? MessageEdited;
+    public event Action<string>? MessageDeleted;
+    public event Action<string, bool>? MessagePinned;
+    public event Action<string, string>? MessageReactionsUpdated;
     public event Action<Bitmap>? RemoteScreenFrameReceived;
     public event Action<Bitmap>? RemoteCameraFrameReceived;
     public event Action<byte[], int, int>? RemoteStreamAudioReceived;
@@ -455,11 +459,17 @@ public sealed class CorvusNetworkClient : IDisposable
         string? voiceBase64 = null,
         string? voiceDuration = null,
         string? targetUser = null,
-        string? channel = null)
+        string? channel = null,
+        string? messageId = null,
+        string? replyToId = null,
+        string? replyToSender = null,
+        string? replyToContent = null,
+        bool isForwarded = false)
     {
         var payload = JsonSerializer.Serialize(new
         {
             type = "chat_message",
+            messageId,
             content,
             imageBase64,
             fileName,
@@ -467,9 +477,72 @@ public sealed class CorvusNetworkClient : IDisposable
             voiceBase64,
             voiceDuration,
             targetUser,
-            channel
+            channel,
+            replyToId,
+            replyToSender,
+            replyToContent,
+            isForwarded
         });
         await SendTextAsync(payload);
+    }
+
+    public async Task EditMessageAsync(string messageId, string content)
+    {
+        if (string.IsNullOrWhiteSpace(messageId) || string.IsNullOrWhiteSpace(content))
+        {
+            return;
+        }
+
+        await SendTextAsync(JsonSerializer.Serialize(new
+        {
+            type = "edit_message",
+            messageId,
+            content
+        }));
+    }
+
+    public async Task DeleteMessageAsync(string messageId)
+    {
+        if (string.IsNullOrWhiteSpace(messageId))
+        {
+            return;
+        }
+
+        await SendTextAsync(JsonSerializer.Serialize(new
+        {
+            type = "delete_message",
+            messageId
+        }));
+    }
+
+    public async Task PinMessageAsync(string messageId, bool isPinned)
+    {
+        if (string.IsNullOrWhiteSpace(messageId))
+        {
+            return;
+        }
+
+        await SendTextAsync(JsonSerializer.Serialize(new
+        {
+            type = "pin_message",
+            messageId,
+            isPinned
+        }));
+    }
+
+    public async Task ReactToMessageAsync(string messageId, string emoji)
+    {
+        if (string.IsNullOrWhiteSpace(messageId) || string.IsNullOrWhiteSpace(emoji))
+        {
+            return;
+        }
+
+        await SendTextAsync(JsonSerializer.Serialize(new
+        {
+            type = "react_message",
+            messageId,
+            emoji
+        }));
     }
 
     public async Task JoinServerScopeAsync(string serverId, string? serverName = null)
@@ -920,6 +993,49 @@ public sealed class CorvusNetworkClient : IDisposable
                 return;
             }
 
+            if (type == "message_edited")
+            {
+                var mId = root.TryGetProperty("messageId", out var mProp) ? mProp.GetString() : null;
+                var newContent = root.TryGetProperty("content", out var cProp) ? cProp.GetString() ?? "" : "";
+                if (!string.IsNullOrWhiteSpace(mId))
+                {
+                    Dispatcher.UIThread.Post(() => MessageEdited?.Invoke(mId, newContent));
+                }
+                return;
+            }
+
+            if (type == "message_deleted")
+            {
+                var mId = root.TryGetProperty("messageId", out var mProp) ? mProp.GetString() : null;
+                if (!string.IsNullOrWhiteSpace(mId))
+                {
+                    Dispatcher.UIThread.Post(() => MessageDeleted?.Invoke(mId));
+                }
+                return;
+            }
+
+            if (type == "message_pinned")
+            {
+                var mId = root.TryGetProperty("messageId", out var mProp) ? mProp.GetString() : null;
+                var isPin = root.TryGetProperty("isPinned", out var pProp) && pProp.ValueKind == JsonValueKind.True;
+                if (!string.IsNullOrWhiteSpace(mId))
+                {
+                    Dispatcher.UIThread.Post(() => MessagePinned?.Invoke(mId, isPin));
+                }
+                return;
+            }
+
+            if (type == "message_reactions")
+            {
+                var mId = root.TryGetProperty("messageId", out var mProp) ? mProp.GetString() : null;
+                var rText = root.TryGetProperty("reactionsText", out var rProp) ? rProp.GetString() ?? "" : "";
+                if (!string.IsNullOrWhiteSpace(mId))
+                {
+                    Dispatcher.UIThread.Post(() => MessageReactionsUpdated?.Invoke(mId, rText));
+                }
+                return;
+            }
+
             if (type == "chat_message")
             {
                 Bitmap? attachmentBmp = TryDecodeAvatar(root, "imageBase64");
@@ -948,6 +1064,24 @@ public sealed class CorvusNetworkClient : IDisposable
                 var targetUser = root.TryGetProperty("targetUser", out var tuProp) && tuProp.ValueKind == JsonValueKind.String
                     ? tuProp.GetString()
                     : null;
+                var messageId = root.TryGetProperty("messageId", out var midProp) && midProp.ValueKind == JsonValueKind.String
+                    ? midProp.GetString()
+                    : null;
+                var isEdited = root.TryGetProperty("isEdited", out var edProp) && edProp.ValueKind == JsonValueKind.True;
+                var isPinned = root.TryGetProperty("isPinned", out var pinProp) && pinProp.ValueKind == JsonValueKind.True;
+                var replyToId = root.TryGetProperty("replyToId", out var rIdProp) && rIdProp.ValueKind == JsonValueKind.String
+                    ? rIdProp.GetString()
+                    : null;
+                var replyToSender = root.TryGetProperty("replyToSender", out var rSenProp) && rSenProp.ValueKind == JsonValueKind.String
+                    ? rSenProp.GetString()
+                    : null;
+                var replyToContent = root.TryGetProperty("replyToContent", out var rConProp) && rConProp.ValueKind == JsonValueKind.String
+                    ? rConProp.GetString()
+                    : null;
+                var isForwarded = root.TryGetProperty("isForwarded", out var fwdProp) && fwdProp.ValueKind == JsonValueKind.True;
+                var reactionsText = root.TryGetProperty("reactionsText", out var rxProp) && rxProp.ValueKind == JsonValueKind.String
+                    ? rxProp.GetString()
+                    : "";
 
                 var msg = new ChatMessage(
                     root.GetProperty("sender").GetString() ?? "Sombra",
@@ -961,7 +1095,15 @@ public sealed class CorvusNetworkClient : IDisposable
                     voiceBytes,
                     voiceDuration,
                     targetUser,
-                    senderAvatarBmp);
+                    senderAvatarBmp,
+                    messageId,
+                    isEdited,
+                    isPinned,
+                    replyToId,
+                    replyToSender,
+                    replyToContent,
+                    isForwarded,
+                    reactionsText);
 
                 Dispatcher.UIThread.Post(() => ChatMessageReceived?.Invoke(msg));
                 return;

@@ -1100,11 +1100,18 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
                 var content = root.TryGetProperty("content", out var cProp) ? cProp.GetString()?.Trim() ?? "" : "";
                 var imageBase64 = root.TryGetProperty("imageBase64", out var imgProp) ? imgProp.GetString() : null;
                 var fileName = root.TryGetProperty("fileName", out var fnProp) ? fnProp.GetString() : null;
-                var fileSizeText = root.TryGetProperty("fileSizeText", out var fsProp) ? fsProp.GetString() : null;
+                var fileSizeText = root.TryGetProperty("fileSizeText", out var fsProp) ? fnSizeText(fsProp) : null;
                 var voiceBase64 = root.TryGetProperty("voiceBase64", out var vbProp) ? vbProp.GetString() : null;
                 var voiceDuration = root.TryGetProperty("voiceDuration", out var vdProp) ? vdProp.GetString() : null;
                 var targetUser = root.TryGetProperty("targetUser", out var tuProp) ? tuProp.GetString() : null;
                 var requestedTextChannel = root.TryGetProperty("channel", out var tcProp) ? tcProp.GetString() : null;
+                var clientMessageId = root.TryGetProperty("messageId", out var midProp) ? midProp.GetString() : null;
+                var replyToId = root.TryGetProperty("replyToId", out var rIdProp) ? rIdProp.GetString() : null;
+                var replyToSender = root.TryGetProperty("replyToSender", out var rSenProp) ? rSenProp.GetString() : null;
+                var replyToContent = root.TryGetProperty("replyToContent", out var rConProp) ? rConProp.GetString() : null;
+                var isForwarded = root.TryGetProperty("isForwarded", out var fwdProp) && fwdProp.ValueKind == JsonValueKind.True;
+
+                static string? fnSizeText(JsonElement el) => el.ValueKind == JsonValueKind.String ? el.GetString() : null;
 
                 if (!string.IsNullOrEmpty(content) ||
                     !string.IsNullOrEmpty(imageBase64) ||
@@ -1113,9 +1120,185 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
                 {
                     var textChannel = string.IsNullOrWhiteSpace(targetUser) ? ResolveTextChannel(requestedTextChannel) : $"dm:{targetUser.Trim()}";
                     Console.WriteLine($"[💬 {(string.IsNullOrEmpty(textChannel) ? $"DM:{targetUser}" : textChannel)}] {sender.Username}: {content} {(fileName is not null ? $"[Anexo: {fileName}]" : "")} {(voiceBase64 is not null ? $"[Áudio: {voiceDuration}]" : "")}");
-                    await BroadcastChatMessageAsync(sender, textChannel, content, imageBase64, fileName, fileSizeText, voiceBase64, voiceDuration, targetUser);
+                    await BroadcastChatMessageAsync(
+                        sender,
+                        textChannel,
+                        content,
+                        imageBase64,
+                        fileName,
+                        fileSizeText,
+                        voiceBase64,
+                        voiceDuration,
+                        targetUser,
+                        clientMessageId,
+                        replyToId,
+                        replyToSender,
+                        replyToContent,
+                        isForwarded);
                 }
                 break;
+
+            case "edit_message":
+            {
+                var msgId = root.TryGetProperty("messageId", out var mProp) ? mProp.GetString()?.Trim() : null;
+                var newText = root.TryGetProperty("content", out var ncProp) ? ncProp.GetString()?.Trim() ?? "" : "";
+                if (!string.IsNullOrWhiteSpace(msgId) && !string.IsNullOrWhiteSpace(newText))
+                {
+                    var edited = false;
+                    lock (stateLock)
+                    {
+                        var targetMsg = chatHistory.FirstOrDefault(m =>
+                            m.MessageId.Equals(msgId, StringComparison.OrdinalIgnoreCase) &&
+                            m.Sender.Equals(sender.Username, StringComparison.OrdinalIgnoreCase));
+                        if (targetMsg is not null)
+                        {
+                            targetMsg.Content = newText;
+                            targetMsg.IsEdited = true;
+                            edited = true;
+                        }
+                    }
+
+                    if (edited)
+                    {
+                        if (database is not null)
+                        {
+                            RunDatabaseWrite("editar mensagem", () => database.UpdateMessageContentAsync(msgId, newText));
+                        }
+                        else
+                        {
+                            SaveServerState();
+                        }
+
+                        await BroadcastJsonToAllAsync(new
+                        {
+                            type = "message_edited",
+                            messageId = msgId,
+                            content = newText
+                        });
+                    }
+                }
+                break;
+            }
+
+            case "delete_message":
+            {
+                var msgId = root.TryGetProperty("messageId", out var mProp) ? mProp.GetString()?.Trim() : null;
+                if (!string.IsNullOrWhiteSpace(msgId))
+                {
+                    var deleted = false;
+                    var isAdmin = sender.Role == "Mestre (Admin)";
+                    lock (stateLock)
+                    {
+                        var targetMsg = chatHistory.FirstOrDefault(m =>
+                            m.MessageId.Equals(msgId, StringComparison.OrdinalIgnoreCase) &&
+                            (isAdmin || m.Sender.Equals(sender.Username, StringComparison.OrdinalIgnoreCase)));
+                        if (targetMsg is not null)
+                        {
+                            chatHistory.Remove(targetMsg);
+                            deleted = true;
+                        }
+                    }
+
+                    if (deleted)
+                    {
+                        if (database is not null)
+                        {
+                            RunDatabaseWrite("excluir mensagem", () => database.DeleteMessageAsync(msgId));
+                        }
+                        else
+                        {
+                            SaveServerState();
+                        }
+
+                        await BroadcastJsonToAllAsync(new
+                        {
+                            type = "message_deleted",
+                            messageId = msgId
+                        });
+                    }
+                }
+                break;
+            }
+
+            case "pin_message":
+            {
+                var msgId = root.TryGetProperty("messageId", out var mProp) ? mProp.GetString()?.Trim() : null;
+                var isPinned = root.TryGetProperty("isPinned", out var pProp) && pProp.ValueKind == JsonValueKind.True;
+                if (!string.IsNullOrWhiteSpace(msgId))
+                {
+                    var found = false;
+                    lock (stateLock)
+                    {
+                        var targetMsg = chatHistory.FirstOrDefault(m =>
+                            m.MessageId.Equals(msgId, StringComparison.OrdinalIgnoreCase));
+                        if (targetMsg is not null)
+                        {
+                            targetMsg.IsPinned = isPinned;
+                            found = true;
+                        }
+                    }
+
+                    if (found)
+                    {
+                        if (database is not null)
+                        {
+                            RunDatabaseWrite("fixar mensagem", () => database.UpdateMessagePinnedAsync(msgId, isPinned));
+                        }
+                        else
+                        {
+                            SaveServerState();
+                        }
+
+                        await BroadcastJsonToAllAsync(new
+                        {
+                            type = "message_pinned",
+                            messageId = msgId,
+                            isPinned
+                        });
+                    }
+                }
+                break;
+            }
+
+            case "react_message":
+            {
+                var msgId = root.TryGetProperty("messageId", out var mProp) ? mProp.GetString()?.Trim() : null;
+                var emoji = root.TryGetProperty("emoji", out var eProp) ? eProp.GetString()?.Trim() : null;
+                if (!string.IsNullOrWhiteSpace(msgId) && !string.IsNullOrWhiteSpace(emoji))
+                {
+                    string? updatedReactions = null;
+                    lock (stateLock)
+                    {
+                        var targetMsg = chatHistory.FirstOrDefault(m =>
+                            m.MessageId.Equals(msgId, StringComparison.OrdinalIgnoreCase));
+                        if (targetMsg is not null)
+                        {
+                            updatedReactions = ToggleReactionString(targetMsg.ReactionsText, emoji, sender.Username);
+                            targetMsg.ReactionsText = updatedReactions;
+                        }
+                    }
+
+                    if (updatedReactions is not null)
+                    {
+                        if (database is not null)
+                        {
+                            RunDatabaseWrite("reagir mensagem", () => database.UpdateMessageReactionsAsync(msgId, updatedReactions));
+                        }
+                        else
+                        {
+                            SaveServerState();
+                        }
+
+                        await BroadcastJsonToAllAsync(new
+                        {
+                            type = "message_reactions",
+                            messageId = msgId,
+                            reactionsText = updatedReactions
+                        });
+                    }
+                }
+                break;
+            }
 
             case "create_channel":
                 var isTextChannel = !(root.TryGetProperty("kind", out var kindProp) &&
@@ -1420,6 +1603,77 @@ async Task SendBinarySafeAsync(ConnectedClient target, byte[] payload)
     }
 }
 
+static string ToggleReactionString(string? current, string emoji, string username)
+{
+    var map = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+    if (!string.IsNullOrWhiteSpace(current))
+    {
+        foreach (var entry in current.Split('|', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var eq = entry.IndexOf('=');
+            if (eq <= 0) continue;
+            var em = entry[..eq].Trim();
+            var us = entry[(eq + 1)..]
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            if (!string.IsNullOrEmpty(em) && us.Count > 0)
+            {
+                map[em] = us;
+            }
+        }
+    }
+
+    if (!map.TryGetValue(emoji, out var list))
+    {
+        list = new List<string>();
+        map[emoji] = list;
+    }
+
+    var idx = list.FindIndex(u => u.Equals(username, StringComparison.OrdinalIgnoreCase));
+    if (idx >= 0)
+    {
+        list.RemoveAt(idx);
+        if (list.Count == 0)
+        {
+            map.Remove(emoji);
+        }
+    }
+    else
+    {
+        list.Add(username);
+    }
+
+    return string.Join("|", map.Select(kvp => $"{kvp.Key}={string.Join(",", kvp.Value)}"));
+}
+
+async Task BroadcastJsonToAllAsync(object payload)
+{
+    var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(payload));
+    foreach (var client in clients.Values)
+    {
+        if (client.Socket.State == WebSocketState.Open)
+        {
+            await client.SendLock.WaitAsync();
+            try
+            {
+                await client.Socket.SendAsync(
+                    new ArraySegment<byte>(bytes),
+                    WebSocketMessageType.Text,
+                    true,
+                    CancellationToken.None);
+            }
+            catch
+            {
+            }
+            finally
+            {
+                client.SendLock.Release();
+            }
+        }
+    }
+}
+
 async Task BroadcastChatMessageAsync(
     ConnectedClient sender,
     string textChannel,
@@ -1429,11 +1683,20 @@ async Task BroadcastChatMessageAsync(
     string? fileSizeText,
     string? voiceBase64,
     string? voiceDuration,
-    string? targetUser)
+    string? targetUser,
+    string? clientMessageId = null,
+    string? replyToId = null,
+    string? replyToSender = null,
+    string? replyToContent = null,
+    bool isForwarded = false)
 {
     var timestamp = DateTime.Now.ToString("HH:mm");
+    var messageId = string.IsNullOrWhiteSpace(clientMessageId)
+        ? $"msg-{Guid.NewGuid():N}"[..16]
+        : clientMessageId.Trim();
     var storedMessage = new StoredChatMessage
     {
+        MessageId = messageId,
         Sender = sender.Username,
         Role = sender.Role,
         Channel = textChannel,
@@ -1445,7 +1708,11 @@ async Task BroadcastChatMessageAsync(
         VoiceDuration = voiceDuration,
         TargetUser = targetUser,
         SenderAvatarBase64 = sender.AvatarBase64,
-        Timestamp = timestamp
+        Timestamp = timestamp,
+        ReplyToId = replyToId,
+        ReplyToSender = replyToSender,
+        ReplyToContent = replyToContent,
+        IsForwarded = isForwarded
     };
 
     // Salva no histórico persistente do servidor (tanto mensagens de canais quanto DMs entre amigos)
@@ -1463,6 +1730,7 @@ async Task BroadcastChatMessageAsync(
     var msgObj = new
     {
         type = "chat_message",
+        messageId,
         sender = sender.Username,
         role = sender.Role,
         channel = textChannel,
@@ -1474,7 +1742,14 @@ async Task BroadcastChatMessageAsync(
         voiceDuration,
         targetUser,
         senderAvatarBase64 = sender.AvatarBase64,
-        timestamp
+        timestamp,
+        isEdited = false,
+        isPinned = false,
+        replyToId,
+        replyToSender,
+        replyToContent,
+        isForwarded,
+        reactionsText = ""
     };
 
     string? messageServerId = null;
@@ -1586,6 +1861,7 @@ async Task SendChatHistoryToClientAsync(ConnectedClient target, string? onlyServ
         var msgObj = new
         {
             type = "chat_message",
+            messageId = item.MessageId,
             sender = item.Sender,
             role = item.Role,
             channel = item.Channel,
@@ -1597,7 +1873,14 @@ async Task SendChatHistoryToClientAsync(ConnectedClient target, string? onlyServ
             voiceDuration = item.VoiceDuration,
             targetUser = item.TargetUser,
             senderAvatarBase64 = item.SenderAvatarBase64,
-            timestamp = item.Timestamp
+            timestamp = item.Timestamp,
+            isEdited = item.IsEdited,
+            isPinned = item.IsPinned,
+            replyToId = item.ReplyToId,
+            replyToSender = item.ReplyToSender,
+            replyToContent = item.ReplyToContent,
+            isForwarded = item.IsForwarded,
+            reactionsText = item.ReactionsText
         };
 
         var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(msgObj));
@@ -2258,6 +2541,7 @@ sealed class DirectCallSession
 
 sealed class StoredChatMessage
 {
+    public string MessageId { get; set; } = $"msg-{Guid.NewGuid():N}"[..16];
     public string Sender { get; set; } = "";
     public string Role { get; set; } = "";
     public string Channel { get; set; } = "";
@@ -2270,6 +2554,13 @@ sealed class StoredChatMessage
     public string? TargetUser { get; set; }
     public string? SenderAvatarBase64 { get; set; }
     public string Timestamp { get; set; } = "";
+    public bool IsEdited { get; set; }
+    public bool IsPinned { get; set; }
+    public string? ReplyToId { get; set; }
+    public string? ReplyToSender { get; set; }
+    public string? ReplyToContent { get; set; }
+    public bool IsForwarded { get; set; }
+    public string ReactionsText { get; set; } = "";
 }
 
 sealed class StoredFriendship

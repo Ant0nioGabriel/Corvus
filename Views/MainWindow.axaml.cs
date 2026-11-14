@@ -9,6 +9,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Avalonia.Styling;
+using Corvus.Models;
 using Corvus.ViewModels;
 
 namespace Corvus.Views;
@@ -175,12 +176,19 @@ public partial class MainWindow : Window
 
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Escape && DataContext is MainViewModel vm &&
-            (vm.IsStreamFullscreen || vm.IsVoiceStageFullscreen))
+        if (e.Key == Key.Escape && DataContext is MainViewModel vm)
         {
-            vm.IsStreamFullscreen = false;
-            vm.IsVoiceStageFullscreen = false;
-            e.Handled = true;
+            if (vm.IsStreamFullscreen || vm.IsVoiceStageFullscreen)
+            {
+                vm.IsStreamFullscreen = false;
+                vm.IsVoiceStageFullscreen = false;
+                e.Handled = true;
+            }
+            else if (vm.HasReplyOrEditBanner)
+            {
+                vm.CancelReplyOrEditCommand.Execute(null);
+                e.Handled = true;
+            }
         }
     }
 
@@ -196,10 +204,20 @@ public partial class MainWindow : Window
 
     private void ChatInputTextBox_KeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Enter && DataContext is MainViewModel vm)
+        if (DataContext is not MainViewModel vm)
+        {
+            return;
+        }
+
+        if (e.Key == Key.Enter)
         {
             e.Handled = true;
             _ = vm.SendChatMessageCommand.ExecuteAsync(null);
+        }
+        else if (e.Key == Key.Escape && vm.HasReplyOrEditBanner)
+        {
+            e.Handled = true;
+            vm.CancelReplyOrEditCommand.Execute(null);
         }
     }
 
@@ -312,5 +330,152 @@ public partial class MainWindow : Window
         }
 
         _ = vm.CopyVoiceInviteCommand.ExecuteAsync(null);
+    }
+
+    private void HideAllContextFlyouts()
+    {
+        if (Resources.TryGetResource("MessageContextFlyout", ActualThemeVariant, out var msgFlyoutObj) &&
+            msgFlyoutObj is Flyout msgFlyout)
+        {
+            msgFlyout.Hide();
+        }
+
+        if (Resources.TryGetResource("UserContextFlyout", ActualThemeVariant, out var userFlyoutObj) &&
+            userFlyoutObj is Flyout userFlyout)
+        {
+            userFlyout.Hide();
+        }
+    }
+
+    private void MessageItem_ContextRequested(object? sender, ContextRequestedEventArgs e)
+    {
+        if (DataContext is not MainViewModel vm || sender is not Control control)
+        {
+            return;
+        }
+
+        if (control.DataContext is ChatMessage msg &&
+            Resources.TryGetResource("MessageContextFlyout", ActualThemeVariant, out var flyoutObj) &&
+            flyoutObj is Flyout flyout)
+        {
+            e.Handled = true;
+            vm.PrepareMessageContextMenu(msg);
+            flyout.ShowAt(control, showAtPointer: true);
+        }
+    }
+
+    private void OpenMessageMenuButton_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainViewModel vm || sender is not Control control)
+        {
+            return;
+        }
+
+        if (control.DataContext is ChatMessage msg &&
+            Resources.TryGetResource("MessageContextFlyout", ActualThemeVariant, out var flyoutObj) &&
+            flyoutObj is Flyout flyout)
+        {
+            vm.PrepareMessageContextMenu(msg);
+            flyout.ShowAt(control, showAtPointer: false);
+        }
+    }
+
+    private async void QuickHoverReaction_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainViewModel vm || sender is not Button btn)
+        {
+            return;
+        }
+
+        var emoji = btn.Tag as string;
+        if (!string.IsNullOrWhiteSpace(emoji) && btn.DataContext is ChatMessage msg)
+        {
+            await vm.ToggleReactionOnMessageAsync(msg, emoji);
+        }
+    }
+
+    private void UserItem_ContextRequested(object? sender, ContextRequestedEventArgs e)
+    {
+        if (DataContext is not MainViewModel vm || sender is not Control control)
+        {
+            return;
+        }
+
+        string? username = null;
+        RoomMember? member = null;
+
+        if (control.DataContext is RoomMember rm)
+        {
+            username = rm.Username;
+            member = rm;
+        }
+        else if (control.DataContext is StageTile tile)
+        {
+            username = tile.Username;
+        }
+        else if (control is Button { CommandParameter: StageTile paramTile })
+        {
+            username = paramTile.Username;
+        }
+
+        if (!string.IsNullOrWhiteSpace(username) &&
+            Resources.TryGetResource("UserContextFlyout", ActualThemeVariant, out var flyoutObj) &&
+            flyoutObj is Flyout flyout)
+        {
+            e.Handled = true;
+            vm.PrepareUserContextMenu(username, member);
+            flyout.ShowAt(control, showAtPointer: true);
+        }
+    }
+
+    private void CloseContextFlyout_Click(object? sender, RoutedEventArgs e)
+    {
+        HideAllContextFlyouts();
+    }
+
+    private void ReactMessageQuick_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainViewModel vm && sender is Button btn && btn.Tag is string emoji)
+        {
+            vm.ReactToContextMessageCommand.Execute(emoji);
+        }
+        HideAllContextFlyouts();
+    }
+
+    private async void CopyContextMessageText_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainViewModel { ContextMenuMessage: not null } vm && Clipboard is not null)
+        {
+            await Clipboard.SetTextAsync(vm.ContextMenuMessage.Content ?? "");
+        }
+        HideAllContextFlyouts();
+    }
+
+    private async void CopyContextMessageLink_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainViewModel { ContextMenuMessage: not null } vm && Clipboard is not null)
+        {
+            var link = $"https://corvus-v51b.onrender.com/channels/{vm.CurrentServerId}/{vm.ActiveTextChannel}/{vm.ContextMenuMessage.MessageId}";
+            await Clipboard.SetTextAsync(link);
+        }
+        HideAllContextFlyouts();
+    }
+
+    private async void CopyContextMessageId_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainViewModel { ContextMenuMessage: not null } vm && Clipboard is not null)
+        {
+            await Clipboard.SetTextAsync(vm.ContextMenuMessage.MessageId);
+        }
+        HideAllContextFlyouts();
+    }
+
+    private async void CopyContextUserId_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainViewModel vm && Clipboard is not null)
+        {
+            await Clipboard.SetTextAsync(vm.GetContextUserUniqueId());
+        }
+        HideAllContextFlyouts();
     }
 }

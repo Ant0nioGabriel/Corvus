@@ -14,5 +14,5 @@ public partial class VoiceChannelGroup : ObservableObject
         Members.CollectionChanged += (_, _) => OnPropertyChanged(nameof(Title));
     }
 
-    public string Title => $"{Icon} {Name} ({Members.Count}/4)";
+    public string Title => $"{Name} ({Members.Count}/4)";
 }

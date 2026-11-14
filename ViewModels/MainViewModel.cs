@@ -146,10 +146,19 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     private void AddAndFilterMessage(ChatMessage msg)
     {
+        if (_allMessages.Any(m => m.MessageId.Equals(msg.MessageId, StringComparison.OrdinalIgnoreCase)))
+        {
+            return;
+        }
+
         _allMessages.Add(msg);
         if (IsMessageForCurrentView(msg))
         {
             ChatMessages.Add(msg);
+            if (msg.IsPinned)
+            {
+                RefreshPinnedMessages();
+            }
         }
     }
 
@@ -163,6 +172,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 ChatMessages.Add(msg);
             }
         }
+        RefreshPinnedMessages();
     }
 
     [ObservableProperty]
@@ -342,6 +352,10 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
         _networkClient.ServerMetadataUpdated += OnServerMetadataUpdated;
         _networkClient.ChatMessageReceived += HandleIncomingChatMessage;
+        _networkClient.MessageEdited += HandleMessageEdited;
+        _networkClient.MessageDeleted += HandleMessageDeleted;
+        _networkClient.MessagePinned += HandleMessagePinned;
+        _networkClient.MessageReactionsUpdated += HandleMessageReactionsUpdated;
         _networkClient.RoomStateUpdated += OnRoomStateUpdated;
         _networkClient.RemoteScreenFrameReceived += OnRemoteFrameReceived;
         _networkClient.RemoteCameraFrameReceived += frame =>
@@ -474,7 +488,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             {
             }
 
-            await Task.Delay(TimeSpan.FromMinutes(15));
+            await Task.Delay(TimeSpan.FromMinutes(2));
         }
     }
 

@@ -125,8 +125,24 @@ internal sealed class CorvusDatabase
                 target_user           text,
                 sender_avatar_base64  text,
                 sent_at_text          text NOT NULL,
+                message_id            text NOT NULL DEFAULT '',
+                is_edited             boolean NOT NULL DEFAULT false,
+                is_pinned             boolean NOT NULL DEFAULT false,
+                reply_to_id           text,
+                reply_to_sender       text,
+                reply_to_content      text,
+                is_forwarded          boolean NOT NULL DEFAULT false,
+                reactions_text        text NOT NULL DEFAULT '',
                 created_at            timestamptz NOT NULL DEFAULT now()
             );
+            ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS message_id text NOT NULL DEFAULT '';
+            ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS is_edited boolean NOT NULL DEFAULT false;
+            ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS is_pinned boolean NOT NULL DEFAULT false;
+            ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS reply_to_id text;
+            ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS reply_to_sender text;
+            ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS reply_to_content text;
+            ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS is_forwarded boolean NOT NULL DEFAULT false;
+            ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS reactions_text text NOT NULL DEFAULT '';
             CREATE TABLE IF NOT EXISTS servers (
                 server_id      text PRIMARY KEY,
                 name           text NOT NULL,
@@ -234,7 +250,9 @@ internal sealed class CorvusDatabase
         await using (var cmd = new NpgsqlCommand(
                          """
                          SELECT sender, role, channel, content, image_base64, file_name, file_size_text,
-                                voice_base64, voice_duration, target_user, sender_avatar_base64, sent_at_text
+                                voice_base64, voice_duration, target_user, sender_avatar_base64, sent_at_text,
+                                id, message_id, is_edited, is_pinned, reply_to_id, reply_to_sender, reply_to_content,
+                                is_forwarded, reactions_text
                          FROM (SELECT * FROM chat_messages ORDER BY id DESC LIMIT 200) recent
                          ORDER BY id
                          """, connection))
@@ -242,8 +260,11 @@ internal sealed class CorvusDatabase
         {
             while (await reader.ReadAsync())
             {
+                var dbId = reader.GetInt64(12);
+                var rawMsgId = reader.IsDBNull(13) ? "" : reader.GetString(13);
                 state.ChatHistory.Add(new StoredChatMessage
                 {
+                    MessageId = string.IsNullOrWhiteSpace(rawMsgId) ? $"db-{dbId}" : rawMsgId,
                     Sender = reader.GetString(0),
                     Role = reader.GetString(1),
                     Channel = reader.GetString(2),
@@ -255,7 +276,14 @@ internal sealed class CorvusDatabase
                     VoiceDuration = reader.IsDBNull(8) ? null : reader.GetString(8),
                     TargetUser = reader.IsDBNull(9) ? null : reader.GetString(9),
                     SenderAvatarBase64 = reader.IsDBNull(10) ? null : reader.GetString(10),
-                    Timestamp = reader.GetString(11)
+                    Timestamp = reader.GetString(11),
+                    IsEdited = !reader.IsDBNull(14) && reader.GetBoolean(14),
+                    IsPinned = !reader.IsDBNull(15) && reader.GetBoolean(15),
+                    ReplyToId = reader.IsDBNull(16) ? null : reader.GetString(16),
+                    ReplyToSender = reader.IsDBNull(17) ? null : reader.GetString(17),
+                    ReplyToContent = reader.IsDBNull(18) ? null : reader.GetString(18),
+                    IsForwarded = !reader.IsDBNull(19) && reader.GetBoolean(19),
+                    ReactionsText = reader.IsDBNull(20) ? "" : reader.GetString(20)
                 });
             }
         }
@@ -411,8 +439,10 @@ internal sealed class CorvusDatabase
                          """
                          INSERT INTO chat_messages
                              (sender, role, channel, content, image_base64, file_name, file_size_text,
-                              voice_base64, voice_duration, target_user, sender_avatar_base64, sent_at_text)
-                         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+                              voice_base64, voice_duration, target_user, sender_avatar_base64, sent_at_text,
+                              message_id, is_edited, is_pinned, reply_to_id, reply_to_sender, reply_to_content,
+                              is_forwarded, reactions_text)
+                         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
                          """, connection))
         {
             insert.Parameters.AddWithValue(message.Sender);
@@ -427,6 +457,14 @@ internal sealed class CorvusDatabase
             insert.Parameters.AddWithValue((object?)message.TargetUser ?? DBNull.Value);
             insert.Parameters.AddWithValue((object?)message.SenderAvatarBase64 ?? DBNull.Value);
             insert.Parameters.AddWithValue(message.Timestamp);
+            insert.Parameters.AddWithValue(message.MessageId ?? "");
+            insert.Parameters.AddWithValue(message.IsEdited);
+            insert.Parameters.AddWithValue(message.IsPinned);
+            insert.Parameters.AddWithValue((object?)message.ReplyToId ?? DBNull.Value);
+            insert.Parameters.AddWithValue((object?)message.ReplyToSender ?? DBNull.Value);
+            insert.Parameters.AddWithValue((object?)message.ReplyToContent ?? DBNull.Value);
+            insert.Parameters.AddWithValue(message.IsForwarded);
+            insert.Parameters.AddWithValue(message.ReactionsText ?? "");
             await insert.ExecuteNonQueryAsync();
         }
 
@@ -436,6 +474,45 @@ internal sealed class CorvusDatabase
             connection);
         prune.Parameters.AddWithValue(MaxStoredMessages);
         await prune.ExecuteNonQueryAsync();
+    }
+
+    public async Task UpdateMessageContentAsync(string messageId, string content)
+    {
+        if (string.IsNullOrWhiteSpace(messageId)) return;
+        await using var cmd = _dataSource.CreateCommand(
+            "UPDATE chat_messages SET content = $1, is_edited = true WHERE message_id = $2 OR ('db-' || id::text) = $2");
+        cmd.Parameters.AddWithValue(content ?? "");
+        cmd.Parameters.AddWithValue(messageId.Trim());
+        await cmd.ExecuteNonQueryAsync();
+    }
+
+    public async Task DeleteMessageAsync(string messageId)
+    {
+        if (string.IsNullOrWhiteSpace(messageId)) return;
+        await using var cmd = _dataSource.CreateCommand(
+            "DELETE FROM chat_messages WHERE message_id = $1 OR ('db-' || id::text) = $1");
+        cmd.Parameters.AddWithValue(messageId.Trim());
+        await cmd.ExecuteNonQueryAsync();
+    }
+
+    public async Task UpdateMessagePinnedAsync(string messageId, bool isPinned)
+    {
+        if (string.IsNullOrWhiteSpace(messageId)) return;
+        await using var cmd = _dataSource.CreateCommand(
+            "UPDATE chat_messages SET is_pinned = $1 WHERE message_id = $2 OR ('db-' || id::text) = $2");
+        cmd.Parameters.AddWithValue(isPinned);
+        cmd.Parameters.AddWithValue(messageId.Trim());
+        await cmd.ExecuteNonQueryAsync();
+    }
+
+    public async Task UpdateMessageReactionsAsync(string messageId, string reactionsText)
+    {
+        if (string.IsNullOrWhiteSpace(messageId)) return;
+        await using var cmd = _dataSource.CreateCommand(
+            "UPDATE chat_messages SET reactions_text = $1 WHERE message_id = $2 OR ('db-' || id::text) = $2");
+        cmd.Parameters.AddWithValue(reactionsText ?? "");
+        cmd.Parameters.AddWithValue(messageId.Trim());
+        await cmd.ExecuteNonQueryAsync();
     }
 
     public async Task UpsertServerMembershipAsync(string serverId, string serverName, string username)

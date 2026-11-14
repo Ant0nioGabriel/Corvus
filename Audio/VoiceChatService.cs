@@ -31,6 +31,7 @@ public sealed class VoiceChatService : IDisposable
     // Prebuffer de 140ms absorve variações de ping da nuvem sem cortar a fala
     private readonly PcmPlayer _player = new(SampleRate, 1, prebufferMs: 140, maxBufferMs: 600);
     private readonly ConcurrentDictionary<string, float> _participantVolumes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, bool> _participantMuted = new(StringComparer.OrdinalIgnoreCase);
 
     public void SetParticipantVolume(string username, float volume)
     {
@@ -43,7 +44,18 @@ public sealed class VoiceChatService : IDisposable
     public float GetParticipantVolume(string username) =>
         !string.IsNullOrWhiteSpace(username) && _participantVolumes.TryGetValue(username, out var v) ? v : 1.0f;
 
-    private bool _isMuted = true;
+    public void SetParticipantMuted(string username, bool muted)
+    {
+        if (!string.IsNullOrWhiteSpace(username))
+        {
+            _participantMuted[username] = muted;
+        }
+    }
+
+    public bool IsParticipantMuted(string username) =>
+        !string.IsNullOrWhiteSpace(username) && _participantMuted.TryGetValue(username, out var m) && m;
+
+    private bool _isMuted;
     private bool _isDeafened;
     private bool _noiseSuppressionEnabled = true;
     private float _gain = 1.0f;
@@ -304,6 +316,11 @@ public sealed class VoiceChatService : IDisposable
             return;
         }
 
+        if (senderUsername is not null && IsParticipantMuted(senderUsername))
+        {
+            return;
+        }
+
         var volume = senderUsername is not null ? GetParticipantVolume(senderUsername) : 1.0f;
         if (volume <= 0.001f)
         {
@@ -316,6 +333,11 @@ public sealed class VoiceChatService : IDisposable
     public void PlayIncomingOpusPacket(byte[] packet, int offset, int count, string? senderUsername = null)
     {
         if (IsDeafened || count <= 0)
+        {
+            return;
+        }
+
+        if (senderUsername is not null && IsParticipantMuted(senderUsername))
         {
             return;
         }

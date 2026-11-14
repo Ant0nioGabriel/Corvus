@@ -298,6 +298,10 @@ public partial class MainViewModel
         }
 
         var scopedChannel = IsDirectMessageActive ? $"dm:{ActiveDmTargetUser}" : CurrentScopedChannelKey;
+        var replyId = ReplyingToMessage?.MessageId;
+        var replySender = ReplyingToMessage?.Sender;
+        var replyContent = ReplyingToMessage?.Content;
+        ReplyingToMessage = null;
 
         if (_networkClient.IsConnected)
         {
@@ -306,7 +310,10 @@ public partial class MainViewModel
                 voiceBase64: Convert.ToBase64String(pcmBytes),
                 voiceDuration: duration,
                 targetUser: ActiveDmTargetUser,
-                channel: scopedChannel);
+                channel: scopedChannel,
+                replyToId: replyId,
+                replyToSender: replySender,
+                replyToContent: replyContent);
         }
         else
         {
@@ -319,7 +326,10 @@ public partial class MainViewModel
                 VoiceNoteBytes: pcmBytes,
                 VoiceNoteDuration: duration,
                 TargetUser: ActiveDmTargetUser,
-                SenderAvatar: UserAvatarBitmap));
+                SenderAvatar: UserAvatarBitmap,
+                ReplyToId: replyId,
+                ReplyToSender: replySender,
+                ReplyToContent: replyContent));
         }
     }
 
@@ -339,6 +349,10 @@ public partial class MainViewModel
             : $"{fileBytes.Length / 1024.0:0.00} KB";
 
         var scopedChannel = IsDirectMessageActive ? $"dm:{ActiveDmTargetUser}" : CurrentScopedChannelKey;
+        var replyId = ReplyingToMessage?.MessageId;
+        var replySender = ReplyingToMessage?.Sender;
+        var replyContent = ReplyingToMessage?.Content;
+        ReplyingToMessage = null;
 
         if (_networkClient.IsConnected)
         {
@@ -348,7 +362,10 @@ public partial class MainViewModel
                 fileName: fileName,
                 fileSizeText: sizeText,
                 targetUser: ActiveDmTargetUser,
-                channel: scopedChannel);
+                channel: scopedChannel,
+                replyToId: replyId,
+                replyToSender: replySender,
+                replyToContent: replyContent);
             ChatInputText = "";
         }
         else
@@ -370,7 +387,10 @@ public partial class MainViewModel
                 FileName: fileName,
                 FileSizeText: sizeText,
                 TargetUser: ActiveDmTargetUser,
-                SenderAvatar: UserAvatarBitmap));
+                SenderAvatar: UserAvatarBitmap,
+                ReplyToId: replyId,
+                ReplyToSender: replySender,
+                ReplyToContent: replyContent));
             ChatInputText = "";
         }
     }
@@ -384,16 +404,42 @@ public partial class MainViewModel
             return;
         }
 
+        if (EditingMessage is not null)
+        {
+            var msgToEdit = EditingMessage;
+            EditingMessage = null;
+            ChatInputText = "";
+            msgToEdit.Content = text;
+            msgToEdit.IsEdited = true;
+
+            if (_networkClient.IsConnected)
+            {
+                await _networkClient.EditMessageAsync(msgToEdit.MessageId, text);
+            }
+            return;
+        }
+
         ChatInputText = "";
 
         var scopedChannel = IsDirectMessageActive ? $"dm:{ActiveDmTargetUser}" : CurrentScopedChannelKey;
+        var replyId = ReplyingToMessage?.MessageId;
+        var replySender = ReplyingToMessage?.Sender;
+        var replyContent = ReplyingToMessage is not null
+            ? (!string.IsNullOrWhiteSpace(ReplyingToMessage.Content)
+                ? ReplyingToMessage.Content
+                : (ReplyingToMessage.FileName ?? "Mensagem de voz"))
+            : null;
+        ReplyingToMessage = null;
 
         if (_networkClient.IsConnected)
         {
             await _networkClient.SendChatMessageAsync(
                 text,
                 targetUser: ActiveDmTargetUser,
-                channel: scopedChannel);
+                channel: scopedChannel,
+                replyToId: replyId,
+                replyToSender: replySender,
+                replyToContent: replyContent);
         }
         else
         {
@@ -404,7 +450,548 @@ public partial class MainViewModel
                 text,
                 DateTime.Now.ToString("HH:mm"),
                 TargetUser: ActiveDmTargetUser,
-                SenderAvatar: UserAvatarBitmap));
+                SenderAvatar: UserAvatarBitmap,
+                ReplyToId: replyId,
+                ReplyToSender: replySender,
+                ReplyToContent: replyContent));
+        }
+    }
+
+    // =====================================================================
+    // MENU DE CONTEXTO DE MENSAGEM (Editar, Responder, Fixar, Encaminhar...)
+    // =====================================================================
+
+    public ObservableCollection<ChatMessage> PinnedMessages { get; } = new();
+    public ObservableCollection<ChatMessage> BookmarkedMessages { get; } = new();
+
+    [ObservableProperty]
+    private ChatMessage? _contextMenuMessage;
+
+    [ObservableProperty]
+    private bool _isContextReactionPickerOpen;
+
+    [ObservableProperty]
+    private ChatMessage? _replyingToMessage;
+
+    [ObservableProperty]
+    private ChatMessage? _editingMessage;
+
+    [ObservableProperty]
+    private ChatMessage? _forwardingMessage;
+
+    [ObservableProperty]
+    private bool _isForwardModalOpen;
+
+    [ObservableProperty]
+    private bool _isPinnedMessagesPopupOpen;
+
+    [ObservableProperty]
+    private bool _isBookmarkedMessagesPopupOpen;
+
+    public bool IsContextMessageOwn =>
+        ContextMenuMessage is not null &&
+        ContextMenuMessage.Sender.Equals(Username, StringComparison.OrdinalIgnoreCase);
+
+    public bool IsContextMessageDeletable => IsContextMessageOwn || IsCurrentUserAdmin;
+
+    public string ContextMessagePinText =>
+        ContextMenuMessage?.IsPinned == true ? "Desafixar mensagem" : "Fixar mensagem";
+
+    public string ContextMessageBookmarkText =>
+        ContextMenuMessage?.IsBookmarked == true ? "Remover dos favoritos" : "Favoritar mensagem";
+
+    public bool IsReplyingToMessage => ReplyingToMessage is not null;
+    public bool IsEditingMessage => EditingMessage is not null;
+    public bool HasReplyOrEditBanner => IsReplyingToMessage || IsEditingMessage;
+
+    public string ReplyOrEditBannerTitle => IsEditingMessage
+        ? "✏️ Editando mensagem"
+        : (ReplyingToMessage is not null ? $"↩️ Respondendo a @{ReplyingToMessage.Sender}" : "");
+
+    public string ReplyOrEditBannerPreview => IsEditingMessage
+        ? (EditingMessage?.Content ?? "")
+        : (ReplyingToMessage?.ReplyHeaderPreview ?? "");
+
+    public bool HasPinnedMessages => PinnedMessages.Count > 0;
+    public bool HasBookmarkedMessages => BookmarkedMessages.Count > 0;
+
+    partial void OnReplyingToMessageChanged(ChatMessage? value)
+    {
+        OnPropertyChanged(nameof(IsReplyingToMessage));
+        OnPropertyChanged(nameof(HasReplyOrEditBanner));
+        OnPropertyChanged(nameof(ReplyOrEditBannerTitle));
+        OnPropertyChanged(nameof(ReplyOrEditBannerPreview));
+    }
+
+    partial void OnEditingMessageChanged(ChatMessage? value)
+    {
+        OnPropertyChanged(nameof(IsEditingMessage));
+        OnPropertyChanged(nameof(HasReplyOrEditBanner));
+        OnPropertyChanged(nameof(ReplyOrEditBannerTitle));
+        OnPropertyChanged(nameof(ReplyOrEditBannerPreview));
+    }
+
+    public void PrepareMessageContextMenu(ChatMessage message)
+    {
+        ContextMenuMessage = message;
+        IsContextReactionPickerOpen = false;
+        OnPropertyChanged(nameof(IsContextMessageOwn));
+        OnPropertyChanged(nameof(IsContextMessageDeletable));
+        OnPropertyChanged(nameof(ContextMessagePinText));
+        OnPropertyChanged(nameof(ContextMessageBookmarkText));
+    }
+
+    [RelayCommand]
+    private void CancelReplyOrEdit()
+    {
+        if (IsEditingMessage)
+        {
+            ChatInputText = "";
+        }
+        EditingMessage = null;
+        ReplyingToMessage = null;
+    }
+
+    [RelayCommand]
+    private void ToggleContextReactionPicker()
+    {
+        IsContextReactionPickerOpen = !IsContextReactionPickerOpen;
+    }
+
+    [RelayCommand]
+    private async Task ReactToContextMessage(string? emoji)
+    {
+        if (ContextMenuMessage is null || string.IsNullOrWhiteSpace(emoji))
+        {
+            return;
+        }
+
+        await ToggleReactionOnMessageAsync(ContextMenuMessage, emoji);
+    }
+
+    [RelayCommand]
+    private async Task ClickReactionBadge(MessageReactionItem? item)
+    {
+        if (item?.ParentMessage is null || string.IsNullOrWhiteSpace(item.Emoji))
+        {
+            return;
+        }
+
+        await ToggleReactionOnMessageAsync(item.ParentMessage, item.Emoji);
+    }
+
+    public async Task ToggleReactionOnMessageAsync(ChatMessage message, string emoji)
+    {
+        message.ToggleReactionLocally(emoji, Username);
+        if (_networkClient.IsConnected)
+        {
+            await _networkClient.ReactToMessageAsync(message.MessageId, emoji);
+        }
+    }
+
+    [RelayCommand]
+    private void StartEditContextMessage() => StartEditMessage(ContextMenuMessage);
+
+    [RelayCommand]
+    private void StartEditMessage(ChatMessage? message)
+    {
+        if (message is null || !message.Sender.Equals(Username, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        ReplyingToMessage = null;
+        EditingMessage = message;
+        ChatInputText = message.Content;
+    }
+
+    [RelayCommand]
+    private void StartReplyContextMessage() => StartReplyMessage(ContextMenuMessage);
+
+    [RelayCommand]
+    private void StartReplyMessage(ChatMessage? message)
+    {
+        if (message is null)
+        {
+            return;
+        }
+
+        EditingMessage = null;
+        ReplyingToMessage = message;
+    }
+
+    [RelayCommand]
+    private void StartForwardContextMessage() => StartForwardMessage(ContextMenuMessage);
+
+    [RelayCommand]
+    private void StartForwardMessage(ChatMessage? message)
+    {
+        if (message is null)
+        {
+            return;
+        }
+
+        ForwardingMessage = message;
+        IsForwardModalOpen = true;
+    }
+
+    [RelayCommand]
+    private void CloseForwardModal() => IsForwardModalOpen = false;
+
+    [RelayCommand]
+    private async Task ForwardToTextChannel(TextChannelItem? channel)
+    {
+        if (ForwardingMessage is null || channel is null)
+        {
+            return;
+        }
+
+        var msg = ForwardingMessage;
+        IsForwardModalOpen = false;
+        var srvId = string.IsNullOrWhiteSpace(CurrentServerId) ? "CORVUS" : CurrentServerId.Trim();
+        var scopedKey = $"{srvId}:#{channel.Name.Trim().ToLowerInvariant()}";
+        var forwardedText = string.IsNullOrWhiteSpace(msg.Content)
+            ? $"↪️ Mensagem de {msg.Sender}"
+            : msg.Content;
+
+        if (_networkClient.IsConnected)
+        {
+            await _networkClient.SendChatMessageAsync(
+                content: forwardedText,
+                fileName: msg.FileName,
+                fileSizeText: msg.FileSizeText,
+                voiceBase64: msg.VoiceNoteBytes is { Length: > 0 } ? Convert.ToBase64String(msg.VoiceNoteBytes) : null,
+                voiceDuration: msg.VoiceNoteDuration,
+                channel: scopedKey,
+                isForwarded: true);
+        }
+        else
+        {
+            AddAndFilterMessage(new ChatMessage(
+                Username,
+                CurrentUserRoleText,
+                scopedKey,
+                forwardedText,
+                DateTime.Now.ToString("HH:mm"),
+                AttachmentImage: msg.AttachmentImage,
+                FileName: msg.FileName,
+                FileSizeText: msg.FileSizeText,
+                VoiceNoteBytes: msg.VoiceNoteBytes,
+                VoiceNoteDuration: msg.VoiceNoteDuration,
+                SenderAvatar: UserAvatarBitmap,
+                IsForwarded: true));
+        }
+
+        SelectTextChannel(channel.Name);
+        ServerConnectionStatus = $"↪️ Mensagem encaminhada para #{channel.Name}.";
+    }
+
+    [RelayCommand]
+    private async Task ForwardToFriend(FriendItem? friend)
+    {
+        if (ForwardingMessage is null || friend is null)
+        {
+            return;
+        }
+
+        var msg = ForwardingMessage;
+        IsForwardModalOpen = false;
+        var dmChannel = $"dm:{friend.Username}";
+        var forwardedText = string.IsNullOrWhiteSpace(msg.Content)
+            ? $"↪️ Mensagem de {msg.Sender}"
+            : msg.Content;
+
+        if (_networkClient.IsConnected)
+        {
+            await _networkClient.SendChatMessageAsync(
+                content: forwardedText,
+                fileName: msg.FileName,
+                fileSizeText: msg.FileSizeText,
+                voiceBase64: msg.VoiceNoteBytes is { Length: > 0 } ? Convert.ToBase64String(msg.VoiceNoteBytes) : null,
+                voiceDuration: msg.VoiceNoteDuration,
+                targetUser: friend.Username,
+                channel: dmChannel,
+                isForwarded: true);
+        }
+        else
+        {
+            AddAndFilterMessage(new ChatMessage(
+                Username,
+                CurrentUserRoleText,
+                dmChannel,
+                forwardedText,
+                DateTime.Now.ToString("HH:mm"),
+                AttachmentImage: msg.AttachmentImage,
+                FileName: msg.FileName,
+                FileSizeText: msg.FileSizeText,
+                VoiceNoteBytes: msg.VoiceNoteBytes,
+                VoiceNoteDuration: msg.VoiceNoteDuration,
+                TargetUser: friend.Username,
+                SenderAvatar: UserAvatarBitmap,
+                IsForwarded: true));
+        }
+
+        StartDirectMessage(friend);
+        ServerConnectionStatus = $"↪️ Mensagem encaminhada para @{friend.Username}.";
+    }
+
+    [RelayCommand]
+    private async Task CreateTopicFromContextMessage()
+    {
+        if (ContextMenuMessage is null)
+        {
+            return;
+        }
+
+        var rawTopic = string.IsNullOrWhiteSpace(ContextMenuMessage.Content)
+            ? $"topico-{ContextMenuMessage.Sender}"
+            : string.Join("-", ContextMenuMessage.Content
+                .ToLowerInvariant()
+                .Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                .Take(3));
+
+        var cleanName = new string(rawTopic.Where(c => char.IsLetterOrDigit(c) || c == '-').ToArray()).Trim('-');
+        if (string.IsNullOrWhiteSpace(cleanName))
+        {
+            cleanName = $"topico-{ContextMenuMessage.Sender.ToLowerInvariant()}";
+        }
+        if (cleanName.Length > 24)
+        {
+            cleanName = cleanName[..24].TrimEnd('-');
+        }
+
+        NewTextChannelName = cleanName;
+        await CreateNewTextChannel();
+    }
+
+    [RelayCommand]
+    private async Task TogglePinContextMessage()
+    {
+        if (ContextMenuMessage is null)
+        {
+            return;
+        }
+
+        var msg = ContextMenuMessage;
+        msg.IsPinned = !msg.IsPinned;
+        RefreshPinnedMessages();
+        OnPropertyChanged(nameof(ContextMessagePinText));
+
+        if (_networkClient.IsConnected)
+        {
+            await _networkClient.PinMessageAsync(msg.MessageId, msg.IsPinned);
+        }
+    }
+
+    [RelayCommand]
+    private async Task UnpinMessage(ChatMessage? msg)
+    {
+        if (msg is null)
+        {
+            return;
+        }
+
+        msg.IsPinned = false;
+        RefreshPinnedMessages();
+
+        if (_networkClient.IsConnected)
+        {
+            await _networkClient.PinMessageAsync(msg.MessageId, false);
+        }
+    }
+
+    [RelayCommand]
+    private void TogglePinnedMessagesPopup()
+    {
+        RefreshPinnedMessages();
+        IsPinnedMessagesPopupOpen = !IsPinnedMessagesPopupOpen;
+    }
+
+    [RelayCommand]
+    private void ToggleBookmarkedMessagesPopup()
+    {
+        IsBookmarkedMessagesPopupOpen = !IsBookmarkedMessagesPopupOpen;
+    }
+
+    private void RefreshPinnedMessages()
+    {
+        PinnedMessages.Clear();
+        foreach (var m in ChatMessages.Where(m => m.IsPinned))
+        {
+            PinnedMessages.Add(m);
+        }
+        OnPropertyChanged(nameof(HasPinnedMessages));
+    }
+
+    [RelayCommand]
+    private void ToggleBookmarkContextMessage()
+    {
+        if (ContextMenuMessage is null)
+        {
+            return;
+        }
+
+        var msg = ContextMenuMessage;
+        msg.IsBookmarked = !msg.IsBookmarked;
+        if (msg.IsBookmarked)
+        {
+            if (!BookmarkedMessages.Contains(msg))
+            {
+                BookmarkedMessages.Add(msg);
+            }
+            ServerConnectionStatus = "🔖 Mensagem adicionada aos favoritos.";
+        }
+        else
+        {
+            BookmarkedMessages.Remove(msg);
+            ServerConnectionStatus = "Mensagem removida dos favoritos.";
+        }
+        OnPropertyChanged(nameof(HasBookmarkedMessages));
+        OnPropertyChanged(nameof(ContextMessageBookmarkText));
+    }
+
+    [RelayCommand]
+    private void CreateReminderFromContextMessage()
+    {
+        if (ContextMenuMessage is null)
+        {
+            return;
+        }
+
+        var msg = ContextMenuMessage;
+        ServerConnectionStatus = $"⏰ Lembrete agendado para a mensagem de {msg.Sender} (em 5 min).";
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(TimeSpan.FromMinutes(5));
+            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                _sfx.PlayJoinCall();
+                ServerConnectionStatus = $"⏰ Lembrete de @{msg.Sender}: {msg.ReplyHeaderPreview}";
+            });
+        });
+    }
+
+    [RelayCommand]
+    private void MarkContextMessageUnread()
+    {
+        if (IsDirectMessageActive && !string.IsNullOrWhiteSpace(ActiveDmTargetUser))
+        {
+            _unreadDmCounts[ActiveDmTargetUser] = 1;
+            for (var i = 0; i < FriendsList.Count; i++)
+            {
+                if (FriendsList[i].Username.Equals(ActiveDmTargetUser, StringComparison.OrdinalIgnoreCase))
+                {
+                    FriendsList[i] = FriendsList[i] with { UnreadCount = 1 };
+                    break;
+                }
+            }
+        }
+        else
+        {
+            var ch = TextChannels.FirstOrDefault(c => c.Name.Equals(ActiveTextChannel, StringComparison.OrdinalIgnoreCase));
+            if (ch is not null)
+            {
+                ch.UnreadCount = Math.Max(1, ch.UnreadCount);
+            }
+        }
+        ServerConnectionStatus = "🔔 Marcado como não lido.";
+    }
+
+    [RelayCommand]
+    private void SpeakContextMessage()
+    {
+        if (ContextMenuMessage is null || string.IsNullOrWhiteSpace(ContextMenuMessage.Content))
+        {
+            return;
+        }
+
+        var textToSpeak = $"{ContextMenuMessage.Sender} disse: {ContextMenuMessage.Content}";
+        var escaped = textToSpeak.Replace("'", "''").Replace("\"", "");
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = "powershell",
+                    Arguments = $"-NoProfile -WindowStyle Hidden -Command \"Add-Type -AssemblyName System.Speech; (New-Object System.Speech.Synthesis.SpeechSynthesizer).Speak('{escaped}')\"",
+                    CreateNoWindow = true,
+                    UseShellExecute = false
+                });
+            }
+            catch
+            {
+            }
+        });
+    }
+
+    [RelayCommand]
+    private async Task DeleteContextMessage() => await DeleteChatMessage(ContextMenuMessage);
+
+    [RelayCommand]
+    private async Task DeleteChatMessage(ChatMessage? msg)
+    {
+        if (msg is null)
+        {
+            return;
+        }
+
+        var canDelete = msg.Sender.Equals(Username, StringComparison.OrdinalIgnoreCase) || IsCurrentUserAdmin;
+        if (!canDelete)
+        {
+            return;
+        }
+
+        _allMessages.Remove(msg);
+        ChatMessages.Remove(msg);
+        PinnedMessages.Remove(msg);
+        BookmarkedMessages.Remove(msg);
+        OnPropertyChanged(nameof(HasPinnedMessages));
+        OnPropertyChanged(nameof(HasBookmarkedMessages));
+
+        if (_networkClient.IsConnected)
+        {
+            await _networkClient.DeleteMessageAsync(msg.MessageId);
+        }
+    }
+
+    private void HandleMessageEdited(string messageId, string newContent)
+    {
+        foreach (var msg in _allMessages.Where(m => m.MessageId.Equals(messageId, StringComparison.OrdinalIgnoreCase)))
+        {
+            msg.Content = newContent;
+            msg.IsEdited = true;
+        }
+    }
+
+    private void HandleMessageDeleted(string messageId)
+    {
+        var matches = _allMessages.Where(m => m.MessageId.Equals(messageId, StringComparison.OrdinalIgnoreCase)).ToList();
+        foreach (var m in matches)
+        {
+            _allMessages.Remove(m);
+            ChatMessages.Remove(m);
+            PinnedMessages.Remove(m);
+            BookmarkedMessages.Remove(m);
+        }
+        OnPropertyChanged(nameof(HasPinnedMessages));
+        OnPropertyChanged(nameof(HasBookmarkedMessages));
+    }
+
+    private void HandleMessagePinned(string messageId, bool isPinned)
+    {
+        foreach (var msg in _allMessages.Where(m => m.MessageId.Equals(messageId, StringComparison.OrdinalIgnoreCase)))
+        {
+            msg.IsPinned = isPinned;
+        }
+        RefreshPinnedMessages();
+    }
+
+    private void HandleMessageReactionsUpdated(string messageId, string reactionsText)
+    {
+        foreach (var msg in _allMessages.Where(m => m.MessageId.Equals(messageId, StringComparison.OrdinalIgnoreCase)))
+        {
+            msg.ReactionsText = reactionsText;
         }
     }
 }

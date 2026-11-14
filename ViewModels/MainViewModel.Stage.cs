@@ -320,7 +320,8 @@ public partial class MainViewModel
             }
             else
             {
-                var showCam = member.IsCameraOn && IsRemoteCameraActive && !remoteCameraAssigned;
+                var showCam = member.IsCameraOn && IsRemoteCameraActive && !remoteCameraAssigned &&
+                              !_disabledVideoUsers.Contains(member.Username);
                 remoteCameraAssigned |= showCam;
                 tile.ShowLocalCamera = false;
                 tile.ShowRemoteCamera = showCam;
