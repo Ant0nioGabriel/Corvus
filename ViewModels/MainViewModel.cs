@@ -296,6 +296,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     partial void OnIsVoiceChannelStageVisibleChanged(bool value)
     {
         NotifyHeaderAndSidebarStateChanged();
+        NotifyStageControlsChanged();
         OnPropertyChanged(nameof(VoiceStageColumn));
         OnPropertyChanged(nameof(VoiceStageColumnSpan));
         if (!value)

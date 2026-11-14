@@ -937,6 +937,14 @@ public partial class MainViewModel
 
     private void FinishDirectCallLocally()
     {
+        if (IsScreenSharing)
+        {
+            _ = ToggleScreenShare();
+        }
+        if (IsWatchingRemoteStream)
+        {
+            _ = StopWatchingRemoteStream();
+        }
         _sfx.StopDirectCallRinging();
         CancelDirectCallTimeout();
         _voiceChatService.StopCapture();

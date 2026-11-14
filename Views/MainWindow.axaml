@@ -1459,10 +1459,22 @@
                                                 CornerRadius="10" Padding="4" Height="42">
                                             <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                                                 <Button Command="{Binding OpenOrStopScreenShareCommand}"
-                                                        Background="Transparent" Padding="8,4" CornerRadius="6"
-                                                        ToolTip.Tip="Compartilhar sua tela">
+                                                        Background="{Binding StageShareButtonBackground}" Padding="8,4" CornerRadius="6"
+                                                        ToolTip.Tip="{Binding ScreenShareButtonText}">
                                                     <Path Fill="{StaticResource PrimaryTextBrush}" Width="16" Height="16" Stretch="Uniform"
                                                           Data="M20,18 C21.1,18 22,17.1 22,16 L22,6 C22,4.89 21.1,4 20,4 L4,4 C2.89,4 2,4.89 2,6 L2,16 C2,17.1 2.89,18 4,18 L0,18 L0,20 L24,20 L24,18 L20,18 Z M4,6 L20,6 L20,16 L4,16 L4,6 Z"/>
+                                                </Button>
+                                                <Button Command="{Binding ChangeCaptureSourceCommand}"
+                                                        IsVisible="{Binding IsScreenSharing}"
+                                                        Background="Transparent" Padding="8,4" CornerRadius="6"
+                                                        ToolTip.Tip="Trocar janela/tela transmitida">
+                                                    <TextBlock Text="🔄" Foreground="{StaticResource PrimaryTextBrush}" FontSize="13" VerticalAlignment="Center"/>
+                                                </Button>
+                                                <Button Command="{Binding ToggleStreamFullscreenCommand}"
+                                                        IsVisible="{Binding HasActiveStream}"
+                                                        Background="Transparent" Padding="8,4" CornerRadius="6"
+                                                        ToolTip.Tip="Ver transmissão em Tela Cheia">
+                                                    <TextBlock Text="⛶" Foreground="{StaticResource PrimaryTextBrush}" FontSize="15" FontWeight="Bold" VerticalAlignment="Center"/>
                                                 </Button>
                                                 <Button Command="{Binding ToggleDeafenCommand}"
                                                         Background="Transparent" Padding="8,4" CornerRadius="6"
@@ -1473,7 +1485,7 @@
                                                 <Button Command="{Binding ToggleAudioSettingsCommand}"
                                                         Background="Transparent" Padding="8,4" CornerRadius="6"
                                                         ToolTip.Tip="Mais configurações">
-                                                    <TextBlock Text="⋯" Foreground="#ffffff" FontSize="15" FontWeight="Bold" VerticalAlignment="Center"/>
+                                                    <TextBlock Text="⋯" Foreground="{StaticResource PrimaryTextBrush}" FontSize="15" FontWeight="Bold" VerticalAlignment="Center"/>
                                                 </Button>
                                             </StackPanel>
                                         </Border>
@@ -1687,7 +1699,7 @@
 
                             <!-- Seletor / Prévia de Compartilhamento do Próprio Usuário -->
                             <Border IsVisible="{Binding ShowInlineSharePreview}"
-                                    Background="#EB09090b" BorderBrush="#3a2740" BorderThickness="1"
+                                    Background="{StaticResource SidebarBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
                                     CornerRadius="8" Padding="14" HorizontalAlignment="Center" Width="740">
                                 <StackPanel Spacing="12">
 
@@ -1695,78 +1707,89 @@
                                     <StackPanel IsVisible="{Binding IsScreenSharing}" Spacing="8">
                                         <Grid ColumnDefinitions="*, Auto, Auto, Auto, Auto">
                                             <TextBlock Grid.Column="0" Text="{Binding ScreenShareStatusText}"
-                                                       Foreground="#e4e4e7" FontSize="12" VerticalAlignment="Center"
+                                                       Foreground="{StaticResource PrimaryTextBrush}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"
                                                        TextTrimming="CharacterEllipsis" MaxLines="1" Margin="0,0,10,0"/>
                                             <Button Grid.Column="1" Content="⛶ Tela cheia"
                                                     Command="{Binding ToggleStreamFullscreenCommand}"
-                                                    Background="#141418" BorderBrush="#3a2740" BorderThickness="1"
-                                                    Foreground="#f4f4f5" FontSize="11" FontWeight="SemiBold"
+                                                    Background="{StaticResource RaisedSurfaceBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
+                                                    Foreground="{StaticResource PrimaryTextBrush}" FontSize="11" FontWeight="SemiBold"
                                                     Padding="10,5" Margin="0,0,6,0"
                                                     ToolTip.Tip="Expandir prévia da transmissão para Tela Cheia"/>
                                             <Button Grid.Column="2" Content="⧉ Tela flutuante"
                                                     Command="{Binding ToggleStreamFloatingCommand}"
-                                                    Background="#141418" BorderBrush="#3a2740" BorderThickness="1"
-                                                    Foreground="#f4f4f5" FontSize="11" FontWeight="SemiBold"
+                                                    Background="{StaticResource RaisedSurfaceBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
+                                                    Foreground="{StaticResource PrimaryTextBrush}" FontSize="11" FontWeight="SemiBold"
                                                     Padding="10,5" Margin="0,0,6,0"
                                                     ToolTip.Tip="Destacar transmissão em janela flutuante (Picture-in-Picture)"/>
                                             <Button Grid.Column="3" Content="🔄 Trocar janela/tela"
                                                     Command="{Binding ChangeCaptureSourceCommand}"
-                                                    Background="#141418" BorderBrush="#3a2740" BorderThickness="1"
-                                                    Foreground="#f4f4f5" FontSize="11"
+                                                    Background="{StaticResource RaisedSurfaceBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
+                                                    Foreground="{StaticResource PrimaryTextBrush}" FontSize="11"
                                                     Padding="10,5" Margin="0,0,6,0"/>
                                             <Button Grid.Column="4" Content="{Binding ScreenShareButtonText}"
                                                     Command="{Binding ToggleScreenShareCommand}"
-                                                    Background="#3a2740" Foreground="{StaticResource AccentBrush}"
+                                                    Background="{StaticResource AccentDeepBrush}" Foreground="#ffffff"
                                                     BorderBrush="{StaticResource AccentBrush}" BorderThickness="1"
                                                     FontWeight="SemiBold" Padding="12,5"/>
                                         </Grid>
 
-                                        <Border BorderBrush="{StaticResource AccentBrush}" BorderThickness="1.5" CornerRadius="6"
-                                                Background="#030304" Padding="4" HorizontalAlignment="Center"
-                                                Width="640" Height="340">
-                                            <Grid>
-                                                <Image Source="{Binding CurrentScreenFrame}" Stretch="Uniform"/>
-                                                <Border Background="#D9450a0a" BorderBrush="{StaticResource AccentBrush}" BorderThickness="1"
-                                                        CornerRadius="4" Padding="8,4"
-                                                        HorizontalAlignment="Left" VerticalAlignment="Top" Margin="8">
-                                                    <TextBlock Text="{Binding ScreenShareBadgeText}"
-                                                               Foreground="#ffffff" FontSize="11" FontWeight="Bold"/>
-                                                </Border>
-                                            </Grid>
-                                        </Border>
+                                        <Button Command="{Binding ToggleStreamFullscreenCommand}"
+                                                Background="Transparent" BorderThickness="0" Padding="0"
+                                                HorizontalAlignment="Center"
+                                                ToolTip.Tip="Clique para expandir sua transmissão em Tela Cheia">
+                                            <Border BorderBrush="{StaticResource AccentBrush}" BorderThickness="1.5" CornerRadius="6"
+                                                    Background="#030304" Padding="4" HorizontalAlignment="Center"
+                                                    Width="640" Height="280">
+                                                <Grid>
+                                                    <Image Source="{Binding CurrentScreenFrame}" Stretch="Uniform"/>
+                                                    <Border Background="#D9450a0a" BorderBrush="{StaticResource AccentBrush}" BorderThickness="1"
+                                                            CornerRadius="4" Padding="8,4"
+                                                            HorizontalAlignment="Left" VerticalAlignment="Top" Margin="8">
+                                                        <TextBlock Text="{Binding ScreenShareBadgeText}"
+                                                                   Foreground="#ffffff" FontSize="11" FontWeight="Bold"/>
+                                                    </Border>
+                                                    <Border Background="#CC111214" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
+                                                            CornerRadius="4" Padding="8,4"
+                                                            HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="8">
+                                                        <TextBlock Text="⛶ Clique para Tela Cheia"
+                                                                   Foreground="#ffffff" FontSize="11" FontWeight="SemiBold"/>
+                                                    </Border>
+                                                </Grid>
+                                            </Border>
+                                        </Button>
                                     </StackPanel>
                                 </StackPanel>
                             </Border>
 
                             <!-- Player de Quem Está Assistindo à Transmissão -->
                             <Border IsVisible="{Binding IsWatchingRemoteStream}"
-                                    Background="#17121b" BorderBrush="#38253a" BorderThickness="1"
-                                    CornerRadius="6" Padding="6" HorizontalAlignment="Stretch" MaxWidth="740">
-                                <StackPanel Spacing="6">
+                                    Background="{StaticResource SidebarBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
+                                    CornerRadius="8" Padding="12" HorizontalAlignment="Center" Width="740">
+                                <StackPanel Spacing="8">
                                     <Grid ColumnDefinitions="Auto, *, Auto, Auto, Auto, Auto, Auto">
                                         <Border Grid.Column="0" Background="{StaticResource AccentDeepBrush}" CornerRadius="4"
                                                 Padding="8,4" Margin="0,0,8,0" VerticalAlignment="Center">
                                             <TextBlock Text="● AO VIVO" Foreground="#ffffff" FontSize="10" FontWeight="Bold"/>
                                         </Border>
                                         <TextBlock Grid.Column="1" Text="{Binding RemoteStreamerLabel}"
-                                                   Foreground="#f4f4f5" FontWeight="SemiBold" FontSize="12"
+                                                   Foreground="{StaticResource PrimaryTextBrush}" FontWeight="SemiBold" FontSize="12"
                                                    VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                                         <Button Grid.Column="2" Content="⛶ Tela cheia"
                                                 Command="{Binding ToggleStreamFullscreenCommand}"
-                                                Background="#141418" Foreground="#f4f4f5"
-                                                BorderBrush="#3a2740" BorderThickness="1"
+                                                Background="{StaticResource RaisedSurfaceBrush}" Foreground="{StaticResource PrimaryTextBrush}"
+                                                BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
                                                 FontSize="11" FontWeight="SemiBold" Padding="9,5" Margin="4,0"
                                                 ToolTip.Tip="Expandir transmissão para Tela Cheia"/>
                                         <Button Grid.Column="3" Content="⧉ Tela flutuante"
                                                 Command="{Binding ToggleStreamFloatingCommand}"
-                                                Background="#141418" Foreground="#f4f4f5"
-                                                BorderBrush="#3a2740" BorderThickness="1"
+                                                Background="{StaticResource RaisedSurfaceBrush}" Foreground="{StaticResource PrimaryTextBrush}"
+                                                BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
                                                 FontSize="11" FontWeight="SemiBold" Padding="9,5" Margin="0,0,4,0"
                                                 ToolTip.Tip="Abrir transmissão em janela flutuante sempre no topo"/>
                                         <Button Grid.Column="4" Content="{Binding RemoteStreamMuteButtonText}"
                                                 Command="{Binding ToggleRemoteStreamMuteCommand}"
-                                                Background="{Binding RemoteStreamMuteBackground}" Foreground="#f4f4f5"
-                                                BorderBrush="#3a2740" BorderThickness="1"
+                                                Background="{Binding RemoteStreamMuteBackground}" Foreground="{StaticResource PrimaryTextBrush}"
+                                                BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
                                                 Padding="10,5" Margin="4,0"/>
                                         <Slider Grid.Column="5" Value="{Binding RemoteStreamVolumePercent, Mode=TwoWay}"
                                                 Minimum="0" Maximum="200" Width="80" VerticalAlignment="Center" Margin="4,0,8,0"/>
@@ -1777,13 +1800,24 @@
                                                 FontWeight="SemiBold" FontSize="11" Padding="10,5"/>
                                     </Grid>
 
-                                    <Border BorderBrush="{StaticResource AccentBrush}" BorderThickness="1.5" CornerRadius="6"
-                                            Background="#030304" Padding="2" HorizontalAlignment="Center"
-                                            MaxWidth="640" Height="220">
-                                        <Grid>
-                                            <Image Source="{Binding RemoteScreenFrame}" Stretch="Uniform"/>
-                                        </Grid>
-                                    </Border>
+                                    <Button Command="{Binding ToggleStreamFullscreenCommand}"
+                                            Background="Transparent" BorderThickness="0" Padding="0"
+                                            HorizontalAlignment="Center"
+                                            ToolTip.Tip="Clique para assistir em Tela Cheia">
+                                        <Border BorderBrush="{StaticResource AccentBrush}" BorderThickness="1.5" CornerRadius="6"
+                                                Background="#030304" Padding="2" HorizontalAlignment="Center"
+                                                Width="640" Height="280">
+                                            <Grid>
+                                                <Image Source="{Binding RemoteScreenFrame}" Stretch="Uniform"/>
+                                                <Border Background="#CC111214" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
+                                                        CornerRadius="4" Padding="8,4"
+                                                        HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="8">
+                                                    <TextBlock Text="⛶ Clique para Tela Cheia"
+                                                               Foreground="#ffffff" FontSize="11" FontWeight="SemiBold"/>
+                                                </Border>
+                                            </Grid>
+                                        </Border>
+                                    </Button>
                                 </StackPanel>
                             </Border>
                             </StackPanel>
@@ -3351,33 +3385,47 @@
         <!-- ========================================================================= -->
         <Grid IsVisible="{Binding IsStreamFullscreen}" Background="#000000" ZIndex="35" RowDefinitions="Auto, *">
             <!-- Barra de Controles no Topo da Tela Cheia -->
-            <Border Grid.Row="0" Background="#E6100b14" BorderBrush="#2e2136" BorderThickness="0,0,0,1"
+            <Border Grid.Row="0" Background="{StaticResource SidebarBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="0,0,0,1"
                     Padding="18,10">
-                <Grid ColumnDefinitions="Auto, *, Auto, Auto, Auto" VerticalAlignment="Center">
+                <Grid ColumnDefinitions="Auto, *, Auto, Auto, Auto, Auto, Auto" VerticalAlignment="Center">
                     <Border Grid.Column="0" Background="{StaticResource AccentDeepBrush}" CornerRadius="4"
                             Padding="8,4" Margin="0,0,10,0" VerticalAlignment="Center">
                         <TextBlock Text="● AO VIVO" Foreground="#ffffff" FontSize="11" FontWeight="Bold"/>
                     </Border>
 
                     <TextBlock Grid.Column="1" Text="{Binding ActiveStreamTitle}"
-                               Foreground="#f4f4f5" FontSize="14" FontWeight="Bold"
+                               Foreground="{StaticResource PrimaryTextBrush}" FontSize="14" FontWeight="Bold"
                                VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
 
-                    <Button Grid.Column="2" Content="{Binding RemoteStreamMuteButtonText}"
+                    <Button Grid.Column="2" Content="🔄 Trocar janela/tela"
+                            Command="{Binding ChangeCaptureSourceCommand}"
+                            IsVisible="{Binding IsScreenSharing}"
+                            Background="{StaticResource RaisedSurfaceBrush}" Foreground="{StaticResource PrimaryTextBrush}"
+                            BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
+                            FontWeight="SemiBold" Padding="12,6" Margin="0,0,8,0" CornerRadius="6"/>
+
+                    <Button Grid.Column="3" Content="⏹️ Parar transmissão"
+                            Command="{Binding ToggleScreenShareCommand}"
+                            IsVisible="{Binding IsScreenSharing}"
+                            Background="#da373c" Foreground="#ffffff"
+                            BorderBrush="#ef4444" BorderThickness="1"
+                            FontWeight="SemiBold" Padding="12,6" Margin="0,0,8,0" CornerRadius="6"/>
+
+                    <Button Grid.Column="4" Content="{Binding RemoteStreamMuteButtonText}"
                             Command="{Binding ToggleRemoteStreamMuteCommand}"
                             IsVisible="{Binding IsWatchingRemoteStream}"
-                            Background="#1e1f22" Foreground="#f4f4f5"
-                            BorderBrush="#3a2740" BorderThickness="1"
+                            Background="{StaticResource RaisedSurfaceBrush}" Foreground="{StaticResource PrimaryTextBrush}"
+                            BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
                             Padding="10,6" Margin="0,0,8,0" CornerRadius="6"/>
 
-                    <Button Grid.Column="3" Content="⧉ Tela flutuante"
+                    <Button Grid.Column="5" Content="⧉ Tela flutuante"
                             Command="{Binding ToggleStreamFloatingCommand}"
-                            Background="#1e1f22" Foreground="#f4f4f5"
-                            BorderBrush="#3a2740" BorderThickness="1"
+                            Background="{StaticResource RaisedSurfaceBrush}" Foreground="{StaticResource PrimaryTextBrush}"
+                            BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
                             FontWeight="SemiBold" Padding="12,6" Margin="0,0,8,0" CornerRadius="6"
                             ToolTip.Tip="Mudar para Janela Flutuante (Picture-in-Picture)"/>
 
-                    <Button Grid.Column="4" Content="🗗 Sair da tela cheia (Esc)"
+                    <Button Grid.Column="6" Content="🗗 Sair da tela cheia (Esc)"
                             Command="{Binding ExitStreamFullscreenCommand}"
                             Background="{StaticResource AccentDeepBrush}" Foreground="#ffffff"
                             BorderBrush="{StaticResource AccentBrush}" BorderThickness="1"

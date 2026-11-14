@@ -149,7 +149,7 @@ public partial class MainViewModel
 
     public bool IsScreenSharePickerVisible => IsScreenSharePanelVisible && !IsScreenSharing;
 
-    public bool ShowInlineSharePreview => IsScreenSharePanelVisible && IsScreenSharing && !IsVoiceChannelStageVisible;
+    public bool ShowInlineSharePreview => IsScreenSharing && !IsVoiceChannelStageVisible;
 
     public string StageShareButtonBackground => IsScreenSharing ? "#1d3b29" : "Transparent";
 

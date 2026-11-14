@@ -194,6 +194,8 @@ public partial class MainViewModel
         OnPropertyChanged(nameof(HasActiveStream));
         OnPropertyChanged(nameof(ActiveStreamFrame));
         OnPropertyChanged(nameof(ActiveStreamTitle));
+        NotifyStageControlsChanged();
+        RebuildStageTiles();
 
         if (!HasActiveStream)
         {
