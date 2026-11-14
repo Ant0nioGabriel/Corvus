@@ -347,6 +347,33 @@ public partial class MainWindow : Window
         }
     }
 
+    private void ShowFlyoutWithViewModel(Flyout flyout, Control target, MainViewModel vm, bool showAtPointer)
+    {
+        if (flyout.Content is Control contentRoot)
+        {
+            contentRoot.DataContext = vm;
+        }
+
+        flyout.ShowAt(target, showAtPointer);
+
+        if (flyout.Content is Control contentRootAfter)
+        {
+            contentRootAfter.DataContext = vm;
+        }
+    }
+
+    private void FocusChatComposer()
+    {
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            MainChatInputBox?.Focus();
+            if (MainChatInputBox?.Text is { Length: > 0 } text)
+            {
+                MainChatInputBox.CaretIndex = text.Length;
+            }
+        });
+    }
+
     private void MessageItem_ContextRequested(object? sender, ContextRequestedEventArgs e)
     {
         if (DataContext is not MainViewModel vm || sender is not Control control)
@@ -360,7 +387,7 @@ public partial class MainWindow : Window
         {
             e.Handled = true;
             vm.PrepareMessageContextMenu(msg);
-            flyout.ShowAt(control, showAtPointer: true);
+            ShowFlyoutWithViewModel(flyout, control, vm, showAtPointer: true);
         }
     }
 
@@ -376,7 +403,7 @@ public partial class MainWindow : Window
             flyoutObj is Flyout flyout)
         {
             vm.PrepareMessageContextMenu(msg);
-            flyout.ShowAt(control, showAtPointer: false);
+            ShowFlyoutWithViewModel(flyout, control, vm, showAtPointer: false);
         }
     }
 
@@ -392,6 +419,38 @@ public partial class MainWindow : Window
         {
             await vm.ToggleReactionOnMessageAsync(msg, emoji);
         }
+    }
+
+    private async void ReactionBadge_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainViewModel vm || sender is not Control { DataContext: MessageReactionItem item })
+        {
+            return;
+        }
+
+        await vm.ClickReactionBadgeCommand.ExecuteAsync(item);
+    }
+
+    private void HoverReplyMessage_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainViewModel vm || sender is not Control { DataContext: ChatMessage msg })
+        {
+            return;
+        }
+
+        vm.StartReplyMessageCommand.Execute(msg);
+        FocusChatComposer();
+    }
+
+    private void HoverEditMessage_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainViewModel vm || sender is not Control { DataContext: ChatMessage msg })
+        {
+            return;
+        }
+
+        vm.StartEditMessageCommand.Execute(msg);
+        FocusChatComposer();
     }
 
     private void UserItem_ContextRequested(object? sender, ContextRequestedEventArgs e)
@@ -424,7 +483,7 @@ public partial class MainWindow : Window
         {
             e.Handled = true;
             vm.PrepareUserContextMenu(username, member);
-            flyout.ShowAt(control, showAtPointer: true);
+            ShowFlyoutWithViewModel(flyout, control, vm, showAtPointer: true);
         }
     }
 
@@ -433,13 +492,238 @@ public partial class MainWindow : Window
         HideAllContextFlyouts();
     }
 
-    private void ReactMessageQuick_Click(object? sender, RoutedEventArgs e)
+    private void ToggleContextReactionPicker_Click(object? sender, RoutedEventArgs e)
     {
-        if (DataContext is MainViewModel vm && sender is Button btn && btn.Tag is string emoji)
+        if (DataContext is MainViewModel vm)
         {
-            vm.ReactToContextMessageCommand.Execute(emoji);
+            vm.ToggleContextReactionPickerCommand.Execute(null);
         }
+    }
+
+    private async void ReactMessageQuick_Click(object? sender, RoutedEventArgs e)
+    {
+        var emoji = (sender as Button)?.Tag as string;
         HideAllContextFlyouts();
+        if (DataContext is MainViewModel vm && !string.IsNullOrWhiteSpace(emoji))
+        {
+            await vm.ReactToContextMessageCommand.ExecuteAsync(emoji);
+        }
+    }
+
+    private void EditContextMessage_Click(object? sender, RoutedEventArgs e)
+    {
+        HideAllContextFlyouts();
+        if (DataContext is MainViewModel vm)
+        {
+            vm.StartEditContextMessageCommand.Execute(null);
+            FocusChatComposer();
+        }
+    }
+
+    private void ReplyContextMessage_Click(object? sender, RoutedEventArgs e)
+    {
+        HideAllContextFlyouts();
+        if (DataContext is MainViewModel vm)
+        {
+            vm.StartReplyContextMessageCommand.Execute(null);
+            FocusChatComposer();
+        }
+    }
+
+    private void ForwardContextMessage_Click(object? sender, RoutedEventArgs e)
+    {
+        HideAllContextFlyouts();
+        if (DataContext is MainViewModel vm)
+        {
+            vm.StartForwardContextMessageCommand.Execute(null);
+        }
+    }
+
+    private async void CreateTopicContextMessage_Click(object? sender, RoutedEventArgs e)
+    {
+        HideAllContextFlyouts();
+        if (DataContext is MainViewModel vm)
+        {
+            await vm.CreateTopicFromContextMessageCommand.ExecuteAsync(null);
+        }
+    }
+
+    private async void TogglePinContextMessage_Click(object? sender, RoutedEventArgs e)
+    {
+        HideAllContextFlyouts();
+        if (DataContext is MainViewModel vm)
+        {
+            await vm.TogglePinContextMessageCommand.ExecuteAsync(null);
+        }
+    }
+
+    private void ToggleBookmarkContextMessage_Click(object? sender, RoutedEventArgs e)
+    {
+        HideAllContextFlyouts();
+        if (DataContext is MainViewModel vm)
+        {
+            vm.ToggleBookmarkContextMessageCommand.Execute(null);
+        }
+    }
+
+    private void CreateReminderContextMessage_Click(object? sender, RoutedEventArgs e)
+    {
+        HideAllContextFlyouts();
+        if (DataContext is MainViewModel vm)
+        {
+            vm.CreateReminderFromContextMessageCommand.Execute(null);
+        }
+    }
+
+    private void MarkUnreadContextMessage_Click(object? sender, RoutedEventArgs e)
+    {
+        HideAllContextFlyouts();
+        if (DataContext is MainViewModel vm)
+        {
+            vm.MarkContextMessageUnreadCommand.Execute(null);
+        }
+    }
+
+    private void SpeakContextMessage_Click(object? sender, RoutedEventArgs e)
+    {
+        HideAllContextFlyouts();
+        if (DataContext is MainViewModel vm)
+        {
+            vm.SpeakContextMessageCommand.Execute(null);
+        }
+    }
+
+    private async void DeleteContextMessage_Click(object? sender, RoutedEventArgs e)
+    {
+        HideAllContextFlyouts();
+        if (DataContext is MainViewModel vm)
+        {
+            await vm.DeleteContextMessageCommand.ExecuteAsync(null);
+        }
+    }
+
+    private async void UnpinMessageButton_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainViewModel vm && sender is Control { DataContext: ChatMessage msg })
+        {
+            await vm.UnpinMessageCommand.ExecuteAsync(msg);
+        }
+    }
+
+    private async void ForwardToChannelButton_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainViewModel vm && sender is Control { DataContext: TextChannelItem ch })
+        {
+            await vm.ForwardToTextChannelCommand.ExecuteAsync(ch);
+        }
+    }
+
+    private async void ForwardToFriendButton_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainViewModel vm && sender is Control { DataContext: FriendItem friend })
+        {
+            await vm.ForwardToFriendCommand.ExecuteAsync(friend);
+        }
+    }
+
+    private void ContextUserViewProfile_Click(object? sender, RoutedEventArgs e)
+    {
+        HideAllContextFlyouts();
+        if (DataContext is MainViewModel vm)
+        {
+            vm.ContextUserViewProfileCommand.Execute(null);
+        }
+    }
+
+    private void ContextUserMention_Click(object? sender, RoutedEventArgs e)
+    {
+        HideAllContextFlyouts();
+        if (DataContext is MainViewModel vm)
+        {
+            vm.ContextUserMentionCommand.Execute(null);
+            FocusChatComposer();
+        }
+    }
+
+    private void ContextUserMessage_Click(object? sender, RoutedEventArgs e)
+    {
+        HideAllContextFlyouts();
+        if (DataContext is MainViewModel vm)
+        {
+            vm.ContextUserMessageCommand.Execute(null);
+            FocusChatComposer();
+        }
+    }
+
+    private async void ContextUserStartCall_Click(object? sender, RoutedEventArgs e)
+    {
+        HideAllContextFlyouts();
+        if (DataContext is MainViewModel vm)
+        {
+            await vm.ContextUserStartCallCommand.ExecuteAsync(null);
+        }
+    }
+
+    private void ContextUserToggleNote_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainViewModel vm)
+        {
+            vm.ContextUserToggleNoteCommand.Execute(null);
+        }
+    }
+
+    private void ContextUserInviteToServer_Click(object? sender, RoutedEventArgs e)
+    {
+        HideAllContextFlyouts();
+        if (DataContext is MainViewModel vm)
+        {
+            vm.ContextUserInviteToServerCommand.Execute(null);
+        }
+    }
+
+    private async void ContextUserAddFriend_Click(object? sender, RoutedEventArgs e)
+    {
+        HideAllContextFlyouts();
+        if (DataContext is MainViewModel vm)
+        {
+            await vm.ContextUserAddFriendCommand.ExecuteAsync(null);
+        }
+    }
+
+    private void ContextUserIgnore_Click(object? sender, RoutedEventArgs e)
+    {
+        HideAllContextFlyouts();
+        if (DataContext is MainViewModel vm)
+        {
+            vm.ContextUserIgnoreCommand.Execute(null);
+        }
+    }
+
+    private void ContextUserBlock_Click(object? sender, RoutedEventArgs e)
+    {
+        HideAllContextFlyouts();
+        if (DataContext is MainViewModel vm)
+        {
+            vm.ContextUserBlockCommand.Execute(null);
+        }
+    }
+
+    private async void ContextUserToggleRole_Click(object? sender, RoutedEventArgs e)
+    {
+        HideAllContextFlyouts();
+        if (DataContext is MainViewModel vm)
+        {
+            await vm.ContextUserToggleRoleCommand.ExecuteAsync(null);
+        }
+    }
+
+    private async void ContextUserKick_Click(object? sender, RoutedEventArgs e)
+    {
+        HideAllContextFlyouts();
+        if (DataContext is MainViewModel vm)
+        {
+            await vm.ContextUserKickCommand.ExecuteAsync(null);
+        }
     }
 
     private async void CopyContextMessageText_Click(object? sender, RoutedEventArgs e)

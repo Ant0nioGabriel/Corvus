@@ -99,9 +99,18 @@
                         <Button Grid.Column="0" Content="❤️" Click="ReactMessageQuick_Click" Tag="❤️"
                                 Background="#1e1f22" CornerRadius="6" Height="34" Margin="2,0"
                                 HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" FontSize="16"/>
-                        <Button Grid.Column="1" Content="🇧🇷" Click="ReactMessageQuick_Click" Tag="🇧🇷"
+                        <Button Grid.Column="1" Click="ReactMessageQuick_Click" Tag="🇧🇷"
                                 Background="#1e1f22" CornerRadius="6" Height="34" Margin="2,0"
-                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" FontSize="16"/>
+                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" VerticalContentAlignment="Center">
+                            <Border Width="20" Height="14" CornerRadius="2" Background="#009c3b" ClipToBounds="True"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <Grid>
+                                    <Polygon Points="10,1.5 18.5,7 10,12.5 1.5,7" Fill="#ffdf00"/>
+                                    <Border Width="7" Height="7" CornerRadius="3.5" Background="#002776"
+                                            HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Grid>
+                            </Border>
+                        </Button>
                         <Button Grid.Column="2" Content="🔥" Click="ReactMessageQuick_Click" Tag="🔥"
                                 Background="#1e1f22" CornerRadius="6" Height="34" Margin="2,0"
                                 HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" FontSize="16"/>
@@ -110,7 +119,7 @@
                                 HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" FontSize="16"/>
                     </Grid>
 
-                    <Button Classes="ctx-item" Command="{Binding ToggleContextReactionPickerCommand}">
+                    <Button Classes="ctx-item" Click="ToggleContextReactionPicker_Click">
                         <Grid ColumnDefinitions="22, *, Auto">
                             <TextBlock Grid.Column="0" Text="☺" FontSize="14" Foreground="#b5bac1" VerticalAlignment="Center"/>
                             <TextBlock Grid.Column="1" Text="Adicionar reação" FontSize="13" FontWeight="SemiBold" Foreground="#dbdee1" VerticalAlignment="Center"/>
@@ -132,28 +141,28 @@
                     <Separator Background="#27272a" Height="1" Margin="4,3"/>
 
                     <Button Classes="ctx-item" IsVisible="{Binding IsContextMessageOwn}"
-                            Command="{Binding StartEditContextMessageCommand}" Click="CloseContextFlyout_Click">
+                            Click="EditContextMessage_Click">
                         <Grid ColumnDefinitions="22, *">
                             <TextBlock Grid.Column="0" Text="✎" FontSize="13" Foreground="#b5bac1" VerticalAlignment="Center"/>
                             <TextBlock Grid.Column="1" Text="Editar mensagem" FontSize="13" FontWeight="SemiBold" Foreground="#dbdee1" VerticalAlignment="Center"/>
                         </Grid>
                     </Button>
 
-                    <Button Classes="ctx-item" Command="{Binding StartReplyContextMessageCommand}" Click="CloseContextFlyout_Click">
+                    <Button Classes="ctx-item" Click="ReplyContextMessage_Click">
                         <Grid ColumnDefinitions="22, *">
                             <TextBlock Grid.Column="0" Text="↩" FontSize="14" Foreground="#b5bac1" VerticalAlignment="Center"/>
                             <TextBlock Grid.Column="1" Text="Responder" FontSize="13" FontWeight="SemiBold" Foreground="#dbdee1" VerticalAlignment="Center"/>
                         </Grid>
                     </Button>
 
-                    <Button Classes="ctx-item" Command="{Binding StartForwardContextMessageCommand}" Click="CloseContextFlyout_Click">
+                    <Button Classes="ctx-item" Click="ForwardContextMessage_Click">
                         <Grid ColumnDefinitions="22, *">
                             <TextBlock Grid.Column="0" Text="↪" FontSize="14" Foreground="#b5bac1" VerticalAlignment="Center"/>
                             <TextBlock Grid.Column="1" Text="Encaminhar" FontSize="13" FontWeight="SemiBold" Foreground="#dbdee1" VerticalAlignment="Center"/>
                         </Grid>
                     </Button>
 
-                    <Button Classes="ctx-item" Command="{Binding CreateTopicFromContextMessageCommand}" Click="CloseContextFlyout_Click">
+                    <Button Classes="ctx-item" Click="CreateTopicContextMessage_Click">
                         <Grid ColumnDefinitions="22, *">
                             <TextBlock Grid.Column="0" Text="🧵" FontSize="12" Foreground="#b5bac1" VerticalAlignment="Center"/>
                             <TextBlock Grid.Column="1" Text="Criar tópico" FontSize="13" FontWeight="SemiBold" Foreground="#dbdee1" VerticalAlignment="Center"/>
@@ -169,21 +178,21 @@
                         </Grid>
                     </Button>
 
-                    <Button Classes="ctx-item" Command="{Binding TogglePinContextMessageCommand}" Click="CloseContextFlyout_Click">
+                    <Button Classes="ctx-item" Click="TogglePinContextMessage_Click">
                         <Grid ColumnDefinitions="22, *">
                             <TextBlock Grid.Column="0" Text="📌" FontSize="12" Foreground="#b5bac1" VerticalAlignment="Center"/>
-                            <TextBlock Grid.Column="1" Text="{Binding ContextMessagePinText}" FontSize="13" FontWeight="SemiBold" Foreground="#dbdee1" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="1" Text="{Binding ContextMessagePinText, FallbackValue='Fixar mensagem'}" FontSize="13" FontWeight="SemiBold" Foreground="#dbdee1" VerticalAlignment="Center"/>
                         </Grid>
                     </Button>
 
-                    <Button Classes="ctx-item" Command="{Binding ToggleBookmarkContextMessageCommand}" Click="CloseContextFlyout_Click">
+                    <Button Classes="ctx-item" Click="ToggleBookmarkContextMessage_Click">
                         <Grid ColumnDefinitions="22, *">
                             <TextBlock Grid.Column="0" Text="🔖" FontSize="12" Foreground="#b5bac1" VerticalAlignment="Center"/>
-                            <TextBlock Grid.Column="1" Text="{Binding ContextMessageBookmarkText}" FontSize="13" FontWeight="SemiBold" Foreground="#dbdee1" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="1" Text="{Binding ContextMessageBookmarkText, FallbackValue='Favoritar mensagem'}" FontSize="13" FontWeight="SemiBold" Foreground="#dbdee1" VerticalAlignment="Center"/>
                         </Grid>
                     </Button>
 
-                    <Button Classes="ctx-item" Command="{Binding CreateReminderFromContextMessageCommand}" Click="CloseContextFlyout_Click">
+                    <Button Classes="ctx-item" Click="CreateReminderContextMessage_Click">
                         <Grid ColumnDefinitions="22, *, Auto">
                             <TextBlock Grid.Column="0" Text="🕒" FontSize="12" Foreground="#b5bac1" VerticalAlignment="Center"/>
                             <TextBlock Grid.Column="1" Text="Criar lembrete" FontSize="13" FontWeight="SemiBold" Foreground="#dbdee1" VerticalAlignment="Center"/>
@@ -191,7 +200,7 @@
                         </Grid>
                     </Button>
 
-                    <Button Classes="ctx-item" Command="{Binding MarkContextMessageUnreadCommand}" Click="CloseContextFlyout_Click">
+                    <Button Classes="ctx-item" Click="MarkUnreadContextMessage_Click">
                         <Grid ColumnDefinitions="22, *">
                             <TextBlock Grid.Column="0" Text="🔔" FontSize="12" Foreground="#b5bac1" VerticalAlignment="Center"/>
                             <TextBlock Grid.Column="1" Text="Marcar como não lido" FontSize="13" FontWeight="SemiBold" Foreground="#dbdee1" VerticalAlignment="Center"/>
@@ -205,7 +214,7 @@
                         </Grid>
                     </Button>
 
-                    <Button Classes="ctx-item" Command="{Binding SpeakContextMessageCommand}" Click="CloseContextFlyout_Click">
+                    <Button Classes="ctx-item" Click="SpeakContextMessage_Click">
                         <Grid ColumnDefinitions="22, *">
                             <TextBlock Grid.Column="0" Text="🗣" FontSize="12" Foreground="#b5bac1" VerticalAlignment="Center"/>
                             <TextBlock Grid.Column="1" Text="Falar mensagem" FontSize="13" FontWeight="SemiBold" Foreground="#dbdee1" VerticalAlignment="Center"/>
@@ -215,7 +224,7 @@
                     <Separator Background="#27272a" Height="1" Margin="4,3" IsVisible="{Binding IsContextMessageDeletable}"/>
 
                     <Button Classes="ctx-item-danger" IsVisible="{Binding IsContextMessageDeletable}"
-                            Command="{Binding DeleteContextMessageCommand}" Click="CloseContextFlyout_Click">
+                            Click="DeleteContextMessage_Click">
                         <Grid ColumnDefinitions="22, *">
                             <TextBlock Grid.Column="0" Text="🗑" FontSize="13" Foreground="#f23f43" VerticalAlignment="Center"/>
                             <TextBlock Grid.Column="1" Text="Excluir mensagem" FontSize="13" FontWeight="SemiBold" Foreground="#f23f43" VerticalAlignment="Center"/>
@@ -243,25 +252,25 @@
             <Border Background="#111214" BorderBrush="#27272a" BorderThickness="1"
                     CornerRadius="8" Padding="8" Width="246">
                 <StackPanel Spacing="2">
-                    <Button Classes="ctx-item" Command="{Binding ContextUserViewProfileCommand}" Click="CloseContextFlyout_Click">
+                    <Button Classes="ctx-item" Click="ContextUserViewProfile_Click">
                         <TextBlock Text="Perfil" FontSize="13" FontWeight="SemiBold" Foreground="#dbdee1"/>
                     </Button>
 
-                    <Button Classes="ctx-item" Command="{Binding ContextUserMentionCommand}" Click="CloseContextFlyout_Click">
+                    <Button Classes="ctx-item" Click="ContextUserMention_Click">
                         <TextBlock Text="Mencionar" FontSize="13" FontWeight="SemiBold" Foreground="#dbdee1"/>
                     </Button>
 
-                    <Button Classes="ctx-item" Command="{Binding ContextUserMessageCommand}" Click="CloseContextFlyout_Click"
+                    <Button Classes="ctx-item" Click="ContextUserMessage_Click"
                             IsVisible="{Binding IsContextUserNotSelf}">
                         <TextBlock Text="Mensagem" FontSize="13" FontWeight="SemiBold" Foreground="#dbdee1"/>
                     </Button>
 
-                    <Button Classes="ctx-item" Command="{Binding ContextUserStartCallCommand}" Click="CloseContextFlyout_Click"
+                    <Button Classes="ctx-item" Click="ContextUserStartCall_Click"
                             IsVisible="{Binding IsContextUserNotSelf}">
                         <TextBlock Text="Iniciar chamada" FontSize="13" FontWeight="SemiBold" Foreground="#dbdee1"/>
                     </Button>
 
-                    <Button Classes="ctx-item" Command="{Binding ContextUserToggleNoteCommand}">
+                    <Button Classes="ctx-item" Click="ContextUserToggleNote_Click">
                         <StackPanel Spacing="1">
                             <TextBlock Text="Adicionar nota" FontSize="13" FontWeight="SemiBold" Foreground="#dbdee1"/>
                             <TextBlock Text="Visível apenas para você" FontSize="10" Foreground="#949ba4"/>
@@ -301,7 +310,7 @@
 
                     <Separator Background="#27272a" Height="1" Margin="4,4" IsVisible="{Binding IsContextUserNotSelf}"/>
 
-                    <Button Classes="ctx-item" Command="{Binding ContextUserInviteToServerCommand}" Click="CloseContextFlyout_Click"
+                    <Button Classes="ctx-item" Click="ContextUserInviteToServer_Click"
                             IsVisible="{Binding IsContextUserNotSelf}">
                         <Grid ColumnDefinitions="*, Auto">
                             <TextBlock Grid.Column="0" Text="Convidar para o servidor" FontSize="13" FontWeight="SemiBold" Foreground="#dbdee1"/>
@@ -309,24 +318,24 @@
                         </Grid>
                     </Button>
 
-                    <Button Classes="ctx-item" Command="{Binding ContextUserAddFriendCommand}" Click="CloseContextFlyout_Click"
+                    <Button Classes="ctx-item" Click="ContextUserAddFriend_Click"
                             IsVisible="{Binding IsContextUserNotSelf}">
                         <TextBlock Text="Adicionar amigo" FontSize="13" FontWeight="SemiBold" Foreground="#dbdee1"/>
                     </Button>
 
-                    <Button Classes="ctx-item" Command="{Binding ContextUserIgnoreCommand}" Click="CloseContextFlyout_Click"
+                    <Button Classes="ctx-item" Click="ContextUserIgnore_Click"
                             IsVisible="{Binding IsContextUserNotSelf}">
                         <TextBlock Text="Ignorar" FontSize="13" FontWeight="SemiBold" Foreground="#dbdee1"/>
                     </Button>
 
-                    <Button Classes="ctx-item-danger" Command="{Binding ContextUserBlockCommand}" Click="CloseContextFlyout_Click"
+                    <Button Classes="ctx-item-danger" Click="ContextUserBlock_Click"
                             IsVisible="{Binding IsContextUserNotSelf}">
                         <TextBlock Text="Bloquear" FontSize="13" FontWeight="SemiBold" Foreground="#f23f43"/>
                     </Button>
 
                     <Separator Background="#27272a" Height="1" Margin="4,4" IsVisible="{Binding IsCurrentUserAdmin}"/>
 
-                    <Button Classes="ctx-item" Command="{Binding ContextUserToggleRoleCommand}" Click="CloseContextFlyout_Click"
+                    <Button Classes="ctx-item" Click="ContextUserToggleRole_Click"
                             IsVisible="{Binding IsCurrentUserAdmin}">
                         <Grid ColumnDefinitions="*, Auto">
                             <TextBlock Grid.Column="0" Text="Cargos" FontSize="13" FontWeight="SemiBold" Foreground="#dbdee1"/>
@@ -334,7 +343,7 @@
                         </Grid>
                     </Button>
 
-                    <Button Classes="ctx-item-danger" Command="{Binding ContextUserKickCommand}" Click="CloseContextFlyout_Click"
+                    <Button Classes="ctx-item-danger" Click="ContextUserKick_Click"
                             IsVisible="{Binding IsCurrentUserAdmin}">
                         <TextBlock Text="Desconectar da sala" FontSize="13" FontWeight="SemiBold" Foreground="#f23f43"/>
                     </Button>
@@ -1846,13 +1855,18 @@
                                                         </ItemsControl.ItemsPanel>
                                                         <ItemsControl.ItemTemplate>
                                                             <DataTemplate x:DataType="models:MessageReactionItem">
-                                                                <Button Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).ClickReactionBadgeCommand}"
-                                                                        CommandParameter="{Binding}"
+                                                                <Button Click="ReactionBadge_Click"
                                                                         Background="#2b2d31" BorderBrush="#3f4147" BorderThickness="1"
                                                                         CornerRadius="6" Padding="7,3" Margin="0,0,6,4"
                                                                         ToolTip.Tip="{Binding UsersTooltip}">
                                                                     <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-                                                                        <TextBlock Text="{Binding Emoji}" FontSize="13"/>
+                                                                        <TextBlock Text="{Binding Emoji}" IsVisible="{Binding IsStandardEmoji}" FontSize="13"/>
+                                                                        <Border IsVisible="{Binding IsBrazilFlag}" Width="16" Height="11" CornerRadius="1.5" Background="#009c3b" ClipToBounds="True" VerticalAlignment="Center">
+                                                                            <Grid>
+                                                                                <Polygon Points="8,1 15,5.5 8,10 1,5.5" Fill="#ffdf00"/>
+                                                                                <Border Width="5" Height="5" CornerRadius="2.5" Background="#002776" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                                            </Grid>
+                                                                        </Border>
                                                                         <TextBlock Text="{Binding Count}" Foreground="#dbdee1" FontWeight="Bold" FontSize="12" VerticalAlignment="Center"/>
                                                                     </StackPanel>
                                                                 </Button>
@@ -1873,14 +1887,10 @@
                                                         <Button Content="🔥" Click="QuickHoverReaction_Click" Tag="🔥"
                                                                 Background="Transparent" Padding="5,3" CornerRadius="4" FontSize="13"
                                                                 ToolTip.Tip="Reagir com 🔥"/>
-                                                        <Button Content="↩️"
-                                                                Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).StartReplyMessageCommand}"
-                                                                CommandParameter="{Binding}"
+                                                        <Button Content="↩️" Click="HoverReplyMessage_Click"
                                                                 Background="Transparent" Foreground="#b5bac1" Padding="6,3" CornerRadius="4" FontSize="13"
                                                                 ToolTip.Tip="Responder"/>
-                                                        <Button Content="✏️"
-                                                                Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).StartEditMessageCommand}"
-                                                                CommandParameter="{Binding}"
+                                                        <Button Content="✏️" Click="HoverEditMessage_Click"
                                                                 Background="Transparent" Foreground="#b5bac1" Padding="6,3" CornerRadius="4" FontSize="12"
                                                                 ToolTip.Tip="Editar mensagem"/>
                                                         <Button Content="⋯" Click="OpenMessageMenuButton_Click"
@@ -2349,6 +2359,7 @@
                         </Button>
 
                         <TextBox Grid.Column="1"
+                             x:Name="MainChatInputBox"
                              Classes="seamless-input"
                              Text="{Binding ChatInputText, Mode=TwoWay}"
                              PlaceholderText="{Binding ChatPlaceholderText}"
@@ -3690,8 +3701,7 @@
                                                     <TextBlock Text="{Binding Content}" Foreground="#f2f3f5" FontSize="13" TextWrapping="Wrap"/>
                                                 </StackPanel>
                                                 <Button Grid.Column="1" Content="✕"
-                                                        Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).UnpinMessageCommand}"
-                                                        CommandParameter="{Binding}"
+                                                        Click="UnpinMessageButton_Click"
                                                         Background="Transparent" Foreground="#949ba4"
                                                         VerticalAlignment="Top" Padding="6,2"
                                                         ToolTip.Tip="Desafixar mensagem"/>
@@ -3741,8 +3751,7 @@
                                 </ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="models:TextChannelItem">
-                                        <Button Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).ForwardToTextChannelCommand}"
-                                                CommandParameter="{Binding}"
+                                        <Button Click="ForwardToChannelButton_Click"
                                                 Background="#1e1f22" BorderBrush="#2b2d31" BorderThickness="1"
                                                 CornerRadius="6" Padding="10,8" HorizontalAlignment="Stretch">
                                             <Grid ColumnDefinitions="Auto, *, Auto" VerticalAlignment="Center">
@@ -3764,8 +3773,7 @@
                                 </ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="models:FriendItem">
-                                        <Button Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).ForwardToFriendCommand}"
-                                                CommandParameter="{Binding}"
+                                        <Button Click="ForwardToFriendButton_Click"
                                                 Background="#1e1f22" BorderBrush="#2b2d31" BorderThickness="1"
                                                 CornerRadius="6" Padding="10,8" HorizontalAlignment="Stretch">
                                             <Grid ColumnDefinitions="Auto, *, Auto" VerticalAlignment="Center">

@@ -14,6 +14,8 @@ public sealed record MessageReactionItem(
 {
     public string BadgeText => $"{Emoji} {Count}";
     public string UsersTooltip => TooltipText;
+    public bool IsBrazilFlag => Emoji == "🇧🇷";
+    public bool IsStandardEmoji => Emoji != "🇧🇷";
 }
 
 public partial class ChatMessage : ObservableObject
