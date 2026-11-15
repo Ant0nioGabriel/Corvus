@@ -3,6 +3,8 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Threading;
 using System.Threading.Tasks;
+using Concentus;
+using Concentus.Enums;
 
 namespace Corvus.Audio;
 
@@ -26,6 +28,10 @@ public sealed class StreamAudioService : IDisposable
 
     // Player WaveOut para quem assiste à transmissão (Jitter buffer mais folgado para absorver frames de vídeo)
     private readonly PcmPlayer _viewerPlayer = new(SampleRate, Channels, prebufferMs: 180, maxBufferMs: 900);
+    private readonly IOpusDecoder _opusDecoder = OpusCodecFactory.CreateDecoder(SampleRate, Channels);
+    private readonly short[] _opusDecodeShorts = new short[2880 * Channels];
+    private readonly byte[] _opusDecodeBytes = new byte[2880 * Channels * 2];
+    private readonly object _opusDecodeLock = new();
     private float _viewerVolume = 1.0f;
     private bool _viewerMuted;
 
@@ -149,12 +155,20 @@ public sealed class StreamAudioService : IDisposable
             }
 
             var bytesPerFrame = Channels * (BitsPerSample / 8); // 4 bytes por frame
-            const int targetChunkBytes = 7680; // ~40ms de áudio 48kHz estéreo 16-bit
-            using var batchStream = new System.IO.MemoryStream(targetChunkBytes * 2);
+            const int opusFrameSamplesPerChannel = 960; // 20ms em 48kHz
+            const int opusFrameShorts = opusFrameSamplesPerChannel * Channels; // 1920 shorts (estéreo)
+            const int targetChunkBytes = opusFrameShorts * 2; // 3840 bytes PCM (20ms estéreo 16-bit)
+
+            var opusEncoder = OpusCodecFactory.CreateEncoder(SampleRate, Channels, OpusApplication.OPUS_APPLICATION_AUDIO);
+            opusEncoder.Bitrate = 96000; // 96 kbps estéreo (~240 bytes por pacote em vez de 3840 bytes!)
+            var pcmShorts = new short[opusFrameShorts];
+            var opusScratch = new byte[1275];
+            var rollingBuffer = new byte[targetChunkBytes * 8];
+            var rollingCount = 0;
 
             while (!token.IsCancellationRequested)
             {
-                Thread.Sleep(12);
+                Thread.Sleep(10);
 
                 while (!token.IsCancellationRequested &&
                        captureClient.GetNextPacketSize(out var packetFrames) == 0 &&
@@ -175,28 +189,49 @@ public sealed class StreamAudioService : IDisposable
                         var byteCount = (int)framesToRead * bytesPerFrame;
                         if (byteCount > 0 && !MuteOutgoingStreamAudio)
                         {
+                            if (rollingCount + byteCount > rollingBuffer.Length)
+                            {
+                                var expanded = new byte[Math.Max(rollingBuffer.Length * 2, rollingCount + byteCount)];
+                                Buffer.BlockCopy(rollingBuffer, 0, expanded, 0, rollingCount);
+                                rollingBuffer = expanded;
+                            }
+
                             if ((bufferFlags & AudclntBufferFlagsSilent) != 0)
                             {
-                                // Se o Windows sinalizar silêncio, escreve zeros contínuos para manter fluxo e não secar o buffer
-                                var silentBytes = new byte[byteCount];
-                                batchStream.Write(silentBytes, 0, byteCount);
+                                Array.Clear(rollingBuffer, rollingCount, byteCount);
                             }
                             else
                             {
-                                var temp = new byte[byteCount];
-                                Marshal.Copy(dataPtr, temp, 0, byteCount);
-                                batchStream.Write(temp, 0, byteCount);
+                                Marshal.Copy(dataPtr, rollingBuffer, rollingCount, byteCount);
                             }
+                            rollingCount += byteCount;
 
-                            if (batchStream.Length >= targetChunkBytes)
+                            while (rollingCount >= targetChunkBytes)
                             {
-                                var rawAudio = batchStream.ToArray();
-                                batchStream.SetLength(0);
+                                for (var i = 0; i < opusFrameShorts; i++)
+                                {
+                                    pcmShorts[i] = (short)(rollingBuffer[i * 2] | (rollingBuffer[i * 2 + 1] << 8));
+                                }
 
-                                var packet = new byte[rawAudio.Length + 1];
-                                packet[0] = 2; // Byte 0 = 2 (Áudio da transmissão)
-                                Buffer.BlockCopy(rawAudio, 0, packet, 1, rawAudio.Length);
-                                AudioPacketCaptured?.Invoke(packet);
+                                var encodedLen = opusEncoder.Encode(
+                                    pcmShorts.AsSpan(0, opusFrameShorts),
+                                    opusFrameSamplesPerChannel,
+                                    opusScratch.AsSpan(),
+                                    opusScratch.Length);
+
+                                if (encodedLen > 0)
+                                {
+                                    var packet = new byte[1 + encodedLen];
+                                    packet[0] = 8; // Byte 0 = 8 (Áudio da transmissão comprimido em Opus estéreo)
+                                    Buffer.BlockCopy(opusScratch, 0, packet, 1, encodedLen);
+                                    AudioPacketCaptured?.Invoke(packet);
+                                }
+
+                                rollingCount -= targetChunkBytes;
+                                if (rollingCount > 0)
+                                {
+                                    Buffer.BlockCopy(rollingBuffer, targetChunkBytes, rollingBuffer, 0, rollingCount);
+                                }
                             }
                         }
                     }
@@ -228,6 +263,12 @@ public sealed class StreamAudioService : IDisposable
             return;
         }
 
+        if (offset >= 1 && packet[0] == 8)
+        {
+            PlayReceivedOpusAudioPacket(packet, offset, count);
+            return;
+        }
+
         var vol = ViewerVolume;
         if (vol <= 0.001f)
         {
@@ -235,6 +276,45 @@ public sealed class StreamAudioService : IDisposable
         }
 
         _viewerPlayer.Write(packet, offset, count, vol);
+    }
+
+    public void PlayReceivedOpusAudioPacket(byte[] packet, int offset, int count)
+    {
+        if (!OperatingSystem.IsWindows() || ViewerMuted || count <= 0)
+        {
+            return;
+        }
+
+        var vol = ViewerVolume;
+        if (vol <= 0.001f)
+        {
+            return;
+        }
+
+        lock (_opusDecodeLock)
+        {
+            var decodedFrames = _opusDecoder.Decode(
+                packet.AsSpan(offset, count),
+                _opusDecodeShorts.AsSpan(),
+                2880,
+                false);
+
+            if (decodedFrames <= 0)
+            {
+                return;
+            }
+
+            var totalShorts = decodedFrames * Channels;
+            var decodedBytes = totalShorts * 2;
+            for (var i = 0; i < totalShorts; i++)
+            {
+                var s = _opusDecodeShorts[i];
+                _opusDecodeBytes[i * 2] = (byte)(s & 0xFF);
+                _opusDecodeBytes[i * 2 + 1] = (byte)((s >> 8) & 0xFF);
+            }
+
+            _viewerPlayer.Write(_opusDecodeBytes, 0, decodedBytes, vol);
+        }
     }
 
     public void StopViewerPlayback() => _viewerPlayer.Stop();

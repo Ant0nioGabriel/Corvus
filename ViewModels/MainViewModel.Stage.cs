@@ -123,6 +123,14 @@ public partial class MainViewModel
 
     public bool ShowStageQualityBadge => !string.IsNullOrEmpty(StageStreamQualityText);
 
+    [ObservableProperty]
+    private bool _areCallControlsVisible = true;
+
+    private long _lastCallUserActivityTicks = Environment.TickCount64;
+    private Avalonia.Threading.DispatcherTimer? _callControlsHideTimer;
+
+    public bool ShowDirectCallControlPills => AreCallControlsVisible || IsIncomingDirectCall;
+
     public string StageChannelTitle => _activeChannelName;
 
     public int VoiceStageColumn => IsVoiceStageFullscreen ? 0 : 3;
@@ -131,7 +139,7 @@ public partial class MainViewModel
         ? new Avalonia.Thickness(0)
         : new Avalonia.Thickness(18, 12);
 
-    public Avalonia.Thickness VoiceStageMediaMargin => IsVoiceStageFullscreen
+    public Avalonia.Thickness VoiceStageMediaMargin => IsVoiceStageFullscreen || !AreCallControlsVisible
         ? new Avalonia.Thickness(0)
         : new Avalonia.Thickness(0, 0, 0, 54);
 
@@ -155,11 +163,86 @@ public partial class MainViewModel
 
     public string StageShareIconFill => IsScreenSharing ? "#23a55a" : "#f4f4f5";
 
+    public string StageMicButtonBackground => IsMuted ? "#3b1419" : "Transparent";
+
     public string StageMicIconFill => IsMuted ? "#ef4444" : "#f4f4f5";
+
+    public string StageDeafenButtonBackground => IsDeafened ? "#3b1419" : "Transparent";
 
     public string StageDeafenIconFill => IsDeafened ? "#ef4444" : "#f4f4f5";
 
+    public string StageCameraButtonBackground => IsCameraEnabled ? "#1d3b29" : "Transparent";
+
     public string StageCameraIconFill => IsCameraEnabled ? "#23a55a" : "#f4f4f5";
+
+    public void NoteUserCallActivity()
+    {
+        _lastCallUserActivityTicks = Environment.TickCount64;
+        if (!AreCallControlsVisible)
+        {
+            AreCallControlsVisible = true;
+        }
+        EnsureCallControlsHideTimer();
+    }
+
+    private void EnsureCallControlsHideTimer()
+    {
+        if (_callControlsHideTimer is not null)
+        {
+            if (!_callControlsHideTimer.IsEnabled)
+            {
+                _callControlsHideTimer.Start();
+            }
+            return;
+        }
+
+        _callControlsHideTimer = new Avalonia.Threading.DispatcherTimer
+        {
+            Interval = TimeSpan.FromSeconds(1)
+        };
+        _callControlsHideTimer.Tick += (_, _) =>
+        {
+            var isAnyCallOrStreamActive =
+                IsInVoiceCall ||
+                IsVoiceChannelStageVisible ||
+                IsDirectCallStageVisible ||
+                IsWatchingRemoteStream ||
+                IsScreenSharing ||
+                IsStreamFullscreen ||
+                IsStreamFloating;
+
+            if (!isAnyCallOrStreamActive || IsIncomingDirectCall || IsVoiceStageMenuOpen)
+            {
+                if (!AreCallControlsVisible)
+                {
+                    AreCallControlsVisible = true;
+                }
+                _lastCallUserActivityTicks = Environment.TickCount64;
+                return;
+            }
+
+            if (AreCallControlsVisible && Environment.TickCount64 - _lastCallUserActivityTicks >= 20_000)
+            {
+                AreCallControlsVisible = false;
+            }
+        };
+        _callControlsHideTimer.Start();
+    }
+
+    partial void OnAreCallControlsVisibleChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowDirectCallControlPills));
+        OnPropertyChanged(nameof(VoiceStageMediaMargin));
+    }
+
+    partial void OnIsIncomingDirectCallChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowDirectCallControlPills));
+        if (value)
+        {
+            NoteUserCallActivity();
+        }
+    }
 
     private void NotifyStageLayoutChanged()
     {
@@ -185,9 +268,13 @@ public partial class MainViewModel
         OnPropertyChanged(nameof(ShowInlineSharePreview));
         OnPropertyChanged(nameof(StageShareButtonBackground));
         OnPropertyChanged(nameof(StageShareIconFill));
+        OnPropertyChanged(nameof(StageMicButtonBackground));
         OnPropertyChanged(nameof(StageMicIconFill));
+        OnPropertyChanged(nameof(StageDeafenButtonBackground));
         OnPropertyChanged(nameof(StageDeafenIconFill));
+        OnPropertyChanged(nameof(StageCameraButtonBackground));
         OnPropertyChanged(nameof(StageCameraIconFill));
+        OnPropertyChanged(nameof(ShowDirectCallControlPills));
     }
 
     partial void OnFocusedStageTileChanged(StageTile? value) => NotifyStageLayoutChanged();
@@ -225,11 +312,16 @@ public partial class MainViewModel
 
     partial void OnIsInVoiceCallChanged(bool value)
     {
-        if (!value)
+        if (value)
+        {
+            NoteUserCallActivity();
+        }
+        else
         {
             _focusedStageTileId = null;
             IsVoiceStageFullscreen = false;
             IsVoiceChannelStageVisible = false;
+            AreCallControlsVisible = true;
         }
         RebuildStageTiles();
     }

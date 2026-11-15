@@ -175,8 +175,58 @@ public partial class MainViewModel
             {
                 _audioMonitorService.Gain = (float)clampedValue;
                 _voiceChatService.Gain = (float)clampedValue;
+                NotifyAudioGainPresetProps();
             }
         }
+    }
+
+    public bool IsGain1x => Math.Abs(_audioGain - 1.0) < 0.05;
+    public bool IsGain2x => Math.Abs(_audioGain - 2.0) < 0.05;
+    public bool IsGain3x => Math.Abs(_audioGain - 3.0) < 0.05;
+    public bool IsGain4x => Math.Abs(_audioGain - 4.0) < 0.05;
+
+    public string Gain1xBackground => IsGain1x ? "#9f1d35" : "#09090b";
+    public string Gain2xBackground => IsGain2x ? "#9f1d35" : "#09090b";
+    public string Gain3xBackground => IsGain3x ? "#9f1d35" : "#09090b";
+    public string Gain4xBackground => IsGain4x ? "#9f1d35" : "#09090b";
+
+    public string Gain1xBorderBrush => IsGain1x ? "#ff4d6d" : "#ffffff";
+    public string Gain2xBorderBrush => IsGain2x ? "#ff4d6d" : "#ffffff";
+    public string Gain3xBorderBrush => IsGain3x ? "#ff4d6d" : "#ffffff";
+    public string Gain4xBorderBrush => IsGain4x ? "#ff4d6d" : "#ffffff";
+
+    public string AudioGainLabelText => $"{_audioGain:0.0}x";
+
+    private void NotifyAudioGainPresetProps()
+    {
+        OnPropertyChanged(nameof(IsGain1x));
+        OnPropertyChanged(nameof(IsGain2x));
+        OnPropertyChanged(nameof(IsGain3x));
+        OnPropertyChanged(nameof(IsGain4x));
+        OnPropertyChanged(nameof(Gain1xBackground));
+        OnPropertyChanged(nameof(Gain2xBackground));
+        OnPropertyChanged(nameof(Gain3xBackground));
+        OnPropertyChanged(nameof(Gain4xBackground));
+        OnPropertyChanged(nameof(Gain1xBorderBrush));
+        OnPropertyChanged(nameof(Gain2xBorderBrush));
+        OnPropertyChanged(nameof(Gain3xBorderBrush));
+        OnPropertyChanged(nameof(Gain4xBorderBrush));
+        OnPropertyChanged(nameof(AudioGainLabelText));
+    }
+
+    [RelayCommand]
+    private void SelectAudioGainPreset(string? multiplierStr)
+    {
+        if (string.IsNullOrWhiteSpace(multiplierStr))
+            return;
+
+        if (!double.TryParse(multiplierStr, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var target))
+            return;
+
+        AudioGain = target;
+        var current = CorvusSettingsService.Load();
+        current.AudioGain = AudioGain;
+        CorvusSettingsService.Save(current);
     }
 
     public string AudioDevicesText

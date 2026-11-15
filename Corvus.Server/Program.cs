@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.Net.Http;
 using System.Net.WebSockets;
@@ -565,6 +566,11 @@ app.Map("/ws", async context =>
         }
     }
 
+    var forwardedFor = context.Request.Headers["X-Forwarded-For"].FirstOrDefault();
+    var remoteIp = !string.IsNullOrWhiteSpace(forwardedFor)
+        ? forwardedFor.Split(',')[0].Trim()
+        : context.Connection.RemoteIpAddress?.ToString();
+
     var client = new ConnectedClient
     {
         Id = clientId,
@@ -573,6 +579,7 @@ app.Map("/ws", async context =>
         Channel = "",
         CustomStatus = customStatus,
         AvatarBase64 = avatarBase64,
+        RemoteIpAddress = remoteIp,
         Socket = ws
     };
 
@@ -590,39 +597,60 @@ app.Map("/ws", async context =>
     clients[clientId] = client;
     Console.WriteLine($"[+] {client.Username} ({client.Role}) entrou em '{client.Channel}'");
 
+    var lastMsgId = context.Request.Query["lastMsgId"].FirstOrDefault();
+
     await BroadcastRoomStateAsync();
     await BroadcastFriendsStateToAllAsync();
     await SendJoinedServersToClientAsync(client);
-    await SendChatHistoryToClientAsync(client);
+    await SendChatHistoryToClientAsync(client, lastMsgId: lastMsgId);
 
-    var buffer = new byte[512 * 1024];
+    var rentBuffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
 
     try
     {
         while (ws.State == WebSocketState.Open)
         {
-            using var ms = new MemoryStream();
-            WebSocketReceiveResult result;
-            do
-            {
-                result = await ws.ReceiveAsync(new ArraySegment<byte>(buffer), CancellationToken.None);
-                if (result.MessageType == WebSocketMessageType.Close)
-                {
-                    break;
-                }
-                ms.Write(buffer, 0, result.Count);
-            }
-            while (!result.EndOfMessage);
-
+            var result = await ws.ReceiveAsync(new ArraySegment<byte>(rentBuffer), CancellationToken.None);
             if (result.MessageType == WebSocketMessageType.Close)
             {
                 break;
             }
 
-            var messageBytes = ms.ToArray();
-            if (messageBytes.Length == 0)
+            byte[] messageBytes;
+            if (result.EndOfMessage)
             {
-                continue;
+                if (result.Count == 0)
+                {
+                    continue;
+                }
+                messageBytes = new byte[result.Count];
+                Buffer.BlockCopy(rentBuffer, 0, messageBytes, 0, result.Count);
+            }
+            else
+            {
+                using var ms = new MemoryStream(result.Count * 2);
+                ms.Write(rentBuffer, 0, result.Count);
+                do
+                {
+                    result = await ws.ReceiveAsync(new ArraySegment<byte>(rentBuffer), CancellationToken.None);
+                    if (result.MessageType == WebSocketMessageType.Close)
+                    {
+                        break;
+                    }
+                    ms.Write(rentBuffer, 0, result.Count);
+                }
+                while (!result.EndOfMessage);
+
+                if (result.MessageType == WebSocketMessageType.Close)
+                {
+                    break;
+                }
+
+                messageBytes = ms.ToArray();
+                if (messageBytes.Length == 0)
+                {
+                    continue;
+                }
             }
 
             if (result.MessageType == WebSocketMessageType.Text)
@@ -630,9 +658,9 @@ app.Map("/ws", async context =>
                 var json = Encoding.UTF8.GetString(messageBytes);
                 await HandleControlMessageAsync(client, json);
             }
-            else if (result.MessageType == WebSocketMessageType.Binary)
+            else if (result.MessageType == WebSocketMessageType.Binary && messageBytes.Length > 1)
             {
-                // Byte 0: 1 = Quadro de Tela (JPEG), 2 = Áudio da Transmissão (PCM), 3 = Voz do Microfone (RNNoise), 4 = Câmera (JPEG)
+                // Byte 0: 1 = Tela (JPEG), 2 = Áudio Tela (PCM), 3/5 = Voz PCM, 4 = Câmera (JPEG), 6/7 = Voz Opus, 8 = Áudio Tela Opus
                 ForwardMediaToChannelAsync(client, messageBytes);
             }
         }
@@ -643,6 +671,7 @@ app.Map("/ws", async context =>
     }
     finally
     {
+        ArrayPool<byte>.Shared.Return(rentBuffer);
         clients.TryRemove(clientId, out _);
         await CleanupDirectCallsAsync(client);
         Console.WriteLine($"[-] {client.Username} saiu.");
@@ -1464,6 +1493,47 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
                 }
                 break;
 
+            case "p2p_endpoint":
+                if (!string.IsNullOrEmpty(sender.Channel))
+                {
+                    var publicIp = root.TryGetProperty("publicIp", out var pip) && pip.ValueKind == JsonValueKind.String
+                        ? pip.GetString()
+                        : null;
+                    var publicPort = root.TryGetProperty("publicPort", out var pport) && pport.TryGetInt32(out var pp)
+                        ? pp
+                        : 0;
+                    var localIp = root.TryGetProperty("localIp", out var lip) && lip.ValueKind == JsonValueKind.String
+                        ? lip.GetString()
+                        : null;
+                    var localPort = root.TryGetProperty("localPort", out var lport) && lport.TryGetInt32(out var lp)
+                        ? lp
+                        : 0;
+                    var isReply = root.TryGetProperty("isReply", out var rep) && rep.ValueKind == JsonValueKind.True;
+
+                    var remoteIpFallback = sender.RemoteIpAddress;
+                    var p2pMsg = new
+                    {
+                        type = "p2p_endpoint",
+                        username = sender.Username,
+                        publicIp = string.IsNullOrWhiteSpace(publicIp) ? remoteIpFallback : publicIp,
+                        publicPort,
+                        localIp,
+                        localPort,
+                        isReply
+                    };
+
+                    foreach (var other in clients.Values)
+                    {
+                        if (other.Id != sender.Id &&
+                            other.Channel == sender.Channel &&
+                            other.Socket.State == WebSocketState.Open)
+                        {
+                            await SendJsonAsync(other, p2pMsg);
+                        }
+                    }
+                }
+                break;
+
             case "kick_member":
                 if (sender.Role == "Mestre (Admin)")
                 {
@@ -1496,10 +1566,12 @@ void ForwardMediaToChannelAsync(ConnectedClient sender, byte[] payload)
     }
 
     var packetType = payload[0];
-    var isVoiceOrCamera = packetType is 3 or 4 or 6;
+    // 3/5 = Voz PCM, 6/7 = Voz Opus, 4 = Câmera; 1 = Tela JPEG, 2 = Áudio Tela PCM, 8 = Áudio Tela Opus
+    var isVoiceOrCamera = packetType is 3 or 4 or 5 or 6 or 7;
     var isDirectCallChannel = sender.Channel.StartsWith("direct-call:", StringComparison.Ordinal);
 
-    // Empacota voz PCM (3 -> 5) ou Opus (6 -> 7) com o nome do remetente para controle de volume por participante.
+    // Se o cliente já enviou o pacote de voz pré-etiquetado (5 ou 7), encaminha zero-copy sem alocar memória!
+    // Mantém fallback para clientes antigos que ainda enviem 3 ou 6 sem etiqueta.
     byte[] outgoingPayload = payload;
     if ((packetType == 3 || packetType == 6) && payload.Length > 1)
     {
@@ -1521,8 +1593,8 @@ void ForwardMediaToChannelAsync(ConnectedClient sender, byte[] payload)
             continue;
         }
 
-        // Vídeo da tela (1) e Áudio da tela (2) vão para quem está assistindo (ou para o amigo na ligação direta);
-        // Voz (3/5) e Câmera (4) vão para todos na mesma sala/ligação!
+        // Vídeo da tela (1) e Áudio da tela (2 ou 8) vão para quem está assistindo (ou para o amigo na ligação direta);
+        // Voz (3/5/6/7) e Câmera (4) vão para todos na mesma sala/ligação!
         if (!isVoiceOrCamera && !other.IsWatchingStream && !isDirectCallChannel)
         {
             continue;
@@ -1886,12 +1958,30 @@ async Task BroadcastChatMessageAsync(
     }
 }
 
-async Task SendChatHistoryToClientAsync(ConnectedClient target, string? onlyServerId = null)
+static string? GetAvatarForClient(ConnectedClient recipient, string ownerUsername, string? avatarBase64)
+{
+    if (string.IsNullOrWhiteSpace(avatarBase64) || string.IsNullOrWhiteSpace(ownerUsername))
+    {
+        return null;
+    }
+
+    var hash = string.GetHashCode(avatarBase64);
+    if (recipient.SentAvatarHashes.TryGetValue(ownerUsername, out var prevHash) && prevHash == hash)
+    {
+        // O cliente já tem esse avatar em cache na RAM do computador dele!
+        return null;
+    }
+
+    recipient.SentAvatarHashes[ownerUsername] = hash;
+    return avatarBase64;
+}
+
+async Task SendChatHistoryToClientAsync(ConnectedClient target, string? onlyServerId = null, string? lastMsgId = null)
 {
     StoredChatMessage[] snapshot;
     lock (stateLock)
     {
-        snapshot = chatHistory
+        var filtered = chatHistory
             .Where(m =>
             {
                 if (!string.IsNullOrWhiteSpace(onlyServerId))
@@ -1925,7 +2015,20 @@ async Task SendChatHistoryToClientAsync(ConnectedClient target, string? onlyServ
                 return true;
             })
             .TakeLast(80)
-            .ToArray();
+            .ToList();
+
+        // Sincronização Delta: se o cliente reconectou informando o último messageId que já possui em cache,
+        // envia apenas as mensagens posteriores a ele!
+        if (!string.IsNullOrWhiteSpace(lastMsgId))
+        {
+            var lastIdx = filtered.FindLastIndex(m => m.MessageId.Equals(lastMsgId, StringComparison.OrdinalIgnoreCase));
+            if (lastIdx >= 0)
+            {
+                filtered = filtered.Skip(lastIdx + 1).ToList();
+            }
+        }
+
+        snapshot = filtered.ToArray();
     }
 
     foreach (var item in snapshot)
@@ -1949,7 +2052,7 @@ async Task SendChatHistoryToClientAsync(ConnectedClient target, string? onlyServ
             voiceBase64 = item.VoiceBase64,
             voiceDuration = item.VoiceDuration,
             targetUser = item.TargetUser,
-            senderAvatarBase64 = item.SenderAvatarBase64,
+            senderAvatarBase64 = GetAvatarForClient(target, item.Sender, item.SenderAvatarBase64),
             timestamp = item.Timestamp,
             isEdited = item.IsEdited,
             isPinned = item.IsPinned,
@@ -2077,13 +2180,14 @@ async Task SendFriendsStateToClientAsync(ConnectedClient target)
                 : "Offline";
         }
 
+        var rawAvatar = onlineClient?.AvatarBase64 ?? savedProfile?.AvatarBase64;
         return new
         {
             username = peerUsername,
             statusText,
             isOnline,
             relationState,
-            avatarBase64 = onlineClient?.AvatarBase64 ?? savedProfile?.AvatarBase64
+            avatarBase64 = GetAvatarForClient(target, peerUsername, rawAvatar)
         };
     }).ToArray();
 
@@ -2157,23 +2261,25 @@ async Task BroadcastRoomStateAsync()
         currentVoiceChannels = voiceChannels.ToArray();
     }
 
-    var membersList = clients.Values.Select(c => new
-    {
-        id = c.Id,
-        username = c.Username,
-        role = c.Role,
-        channel = c.Channel,
-        isStreaming = c.IsStreaming,
-        isSpeaking = c.IsSpeaking,
-        isCameraOn = c.IsCameraOn,
-        customStatus = c.CustomStatus,
-        avatarBase64 = c.AvatarBase64
-    }).ToArray();
+    var allClients = clients.Values.ToArray();
 
-    foreach (var client in clients.Values)
+    foreach (var client in allClients)
     {
         if (client.Socket.State == WebSocketState.Open)
         {
+            var membersForRecipient = allClients.Select(c => new
+            {
+                id = c.Id,
+                username = c.Username,
+                role = c.Role,
+                channel = c.Channel,
+                isStreaming = c.IsStreaming,
+                isSpeaking = c.IsSpeaking,
+                isCameraOn = c.IsCameraOn,
+                customStatus = c.CustomStatus,
+                avatarBase64 = GetAvatarForClient(client, c.Username, c.AvatarBase64)
+            }).ToArray();
+
             var stateObj = new
             {
                 type = "room_state",
@@ -2182,7 +2288,7 @@ async Task BroadcastRoomStateAsync()
                 channels = currentVoiceChannels,
                 textChannels = currentTextChannels,
                 voiceChannels = currentVoiceChannels,
-                members = membersList
+                members = membersForRecipient
             };
 
             var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(stateObj));
@@ -2620,6 +2726,7 @@ sealed class ConnectedClient
     public required string Channel { get; set; }
     public string CustomStatus { get; set; } = "";
     public string? AvatarBase64 { get; set; }
+    public string? RemoteIpAddress { get; init; }
     public string? PendingCallId { get; set; }
     public string? ActiveCallId { get; set; }
     public bool IsStreaming { get; set; }
@@ -2627,6 +2734,7 @@ sealed class ConnectedClient
     public bool IsSpeaking { get; set; }
     public bool IsCameraOn { get; set; }
     public HashSet<string> JoinedServers { get; } = new(StringComparer.OrdinalIgnoreCase) { "CORVUS" };
+    public ConcurrentDictionary<string, int> SentAvatarHashes { get; } = new(StringComparer.OrdinalIgnoreCase);
     public required WebSocket Socket { get; init; }
     public SemaphoreSlim SendLock { get; } = new(1, 1);
 }

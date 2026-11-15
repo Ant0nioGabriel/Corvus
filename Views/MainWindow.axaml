@@ -634,6 +634,37 @@
                                 <TextBlock Text="Filtro neural RNNoise ativo para eliminar ruídos de fundo do seu microfone."
                                            Foreground="{StaticResource SecondaryTextBrush}" FontSize="12" TextWrapping="Wrap" LineHeight="17"/>
 
+                                <Grid ColumnDefinitions="Auto, *, Auto" VerticalAlignment="Center" Margin="0,4,0,2">
+                                    <TextBlock Grid.Column="0" Text="Ganho:"
+                                               Foreground="{StaticResource PrimaryTextBrush}" FontWeight="Bold" FontSize="12"
+                                               VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                        <Button Command="{Binding SelectAudioGainPresetCommand}" CommandParameter="1"
+                                                Background="{Binding Gain1xBackground}" BorderBrush="{Binding Gain1xBorderBrush}" BorderThickness="2"
+                                                CornerRadius="8" Padding="9,4" Cursor="Hand">
+                                            <TextBlock Text="1.0x" Foreground="#ffffff" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                        </Button>
+                                        <Button Command="{Binding SelectAudioGainPresetCommand}" CommandParameter="2"
+                                                Background="{Binding Gain2xBackground}" BorderBrush="{Binding Gain2xBorderBrush}" BorderThickness="2"
+                                                CornerRadius="8" Padding="9,4" Cursor="Hand">
+                                            <TextBlock Text="2.0x" Foreground="#ffffff" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                        </Button>
+                                        <Button Command="{Binding SelectAudioGainPresetCommand}" CommandParameter="3"
+                                                Background="{Binding Gain3xBackground}" BorderBrush="{Binding Gain3xBorderBrush}" BorderThickness="2"
+                                                CornerRadius="8" Padding="9,4" Cursor="Hand">
+                                            <TextBlock Text="3.0x" Foreground="#ffffff" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                        </Button>
+                                        <Button Command="{Binding SelectAudioGainPresetCommand}" CommandParameter="4"
+                                                Background="{Binding Gain4xBackground}" BorderBrush="{Binding Gain4xBorderBrush}" BorderThickness="2"
+                                                CornerRadius="8" Padding="9,4" Cursor="Hand">
+                                            <TextBlock Text="4.0x" Foreground="#ffffff" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                        </Button>
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="2" Text="{Binding AudioGainLabelText}"
+                                               Foreground="{StaticResource AccentBrush}" FontWeight="Bold" FontSize="12"
+                                               VerticalAlignment="Center" Margin="6,0,0,0"/>
+                                </Grid>
+
                                 <TextBlock Text="Teste de Microfone"
                                            Foreground="{StaticResource PrimaryTextBrush}" FontWeight="Bold" FontSize="12" Margin="0,2,0,0"/>
 
@@ -1074,17 +1105,21 @@
                                                HorizontalAlignment="Center"/>
 
                                     <!-- Barra de Controles em 3 Pílulas (Microfone/Câmera | Tela/Som/Mais | Desligar/Atender) -->
-                                    <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center"
+                                                IsVisible="{Binding ShowDirectCallControlPills}">
 
                                         <!-- Pílula 1: Microfone + Seta + Câmera -->
                                         <Border Background="{StaticResource RaisedSurfaceBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
                                                 CornerRadius="10" Padding="4" Height="42">
                                             <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
                                                 <Button Command="{Binding ToggleMicrophoneCommand}"
-                                                        Background="Transparent" Padding="8,4" CornerRadius="6"
+                                                        Background="{Binding StageMicButtonBackground}" Padding="8,4" CornerRadius="6"
                                                         ToolTip.Tip="{Binding MicStatusText}">
-                                                    <Path Fill="{StaticResource PrimaryTextBrush}" Width="16" Height="16" Stretch="Uniform"
-                                                          Data="M12,14 C13.66,14 15,12.66 15,11 L15,5 C15,3.34 13.66,2 12,2 C10.34,2 9,3.34 9,5 L9,11 C9,12.66 10.34,14 12,14 Z M17,11 C17,13.76 14.76,16 12,16 C9.24,16 7,13.76 7,11 L5,11 C5,14.53 7.61,17.43 11,17.92 L11,21 L13,21 L13,17.92 C16.39,17.43 19,14.53 19,11 L17,11 Z"/>
+                                                    <Grid Width="16" Height="16">
+                                                        <Path Fill="{Binding StageMicIconFill}" Width="16" Height="16" Stretch="Uniform"
+                                                              Data="M12,14 C13.66,14 15,12.66 15,11 L15,5 C15,3.34 13.66,2 12,2 C10.34,2 9,3.34 9,5 L9,11 C9,12.66 10.34,14 12,14 Z M17,11 C17,13.76 14.76,16 12,16 C9.24,16 7,13.76 7,11 L5,11 C5,14.53 7.61,17.43 11,17.92 L11,21 L13,21 L13,17.92 C16.39,17.43 19,14.53 19,11 L17,11 Z"/>
+                                                        <Path IsVisible="{Binding IsMuted}" Stroke="#ef4444" StrokeThickness="2.2" Data="M1,1 L15,15"/>
+                                                    </Grid>
                                                 </Button>
                                                 <Button Command="{Binding ToggleAudioSettingsCommand}"
                                                         Background="Transparent" Padding="4,4" CornerRadius="4"
@@ -1092,9 +1127,9 @@
                                                     <TextBlock Text="⌄" Foreground="{StaticResource PrimaryTextBrush}" FontSize="12" FontWeight="Bold" Margin="0,-3,0,0"/>
                                                 </Button>
                                                 <Button Command="{Binding ToggleCameraCommand}"
-                                                        Background="Transparent" Padding="8,4" CornerRadius="6"
+                                                        Background="{Binding StageCameraButtonBackground}" Padding="8,4" CornerRadius="6"
                                                         ToolTip.Tip="Ligar/Desligar Câmera">
-                                                    <Path Fill="{StaticResource PrimaryTextBrush}" Width="16" Height="16" Stretch="Uniform"
+                                                    <Path Fill="{Binding StageCameraIconFill}" Width="16" Height="16" Stretch="Uniform"
                                                           Data="M17,10.5 L17,7 C17,6.45 16.55,6 16,6 L4,6 C3.45,6 3,6.45 3,7 L3,17 C3,17.55 3.45,18 4,18 L16,18 C16.55,18 17,17.55 17,17 L17,13.5 L21,17.5 L21,6.5 L17,10.5 Z"/>
                                                 </Button>
                                             </StackPanel>
@@ -1107,7 +1142,7 @@
                                                 <Button Command="{Binding OpenOrStopScreenShareCommand}"
                                                         Background="{Binding StageShareButtonBackground}" Padding="8,4" CornerRadius="6"
                                                         ToolTip.Tip="{Binding ScreenShareButtonText}">
-                                                    <Path Fill="{StaticResource PrimaryTextBrush}" Width="16" Height="16" Stretch="Uniform"
+                                                    <Path Fill="{Binding StageShareIconFill}" Width="16" Height="16" Stretch="Uniform"
                                                           Data="M20,18 C21.1,18 22,17.1 22,16 L22,6 C22,4.89 21.1,4 20,4 L4,4 C2.89,4 2,4.89 2,6 L2,16 C2,17.1 2.89,18 4,18 L0,18 L0,20 L24,20 L24,18 L20,18 Z M4,6 L20,6 L20,16 L4,16 L4,6 Z"/>
                                                 </Button>
                                                 <Button Command="{Binding ChangeCaptureSourceCommand}"
@@ -1123,10 +1158,13 @@
                                                     <TextBlock Text="⛶" Foreground="{StaticResource PrimaryTextBrush}" FontSize="15" FontWeight="Bold" VerticalAlignment="Center"/>
                                                 </Button>
                                                 <Button Command="{Binding ToggleDeafenCommand}"
-                                                        Background="Transparent" Padding="8,4" CornerRadius="6"
+                                                        Background="{Binding StageDeafenButtonBackground}" Padding="8,4" CornerRadius="6"
                                                         ToolTip.Tip="Silenciar áudio / Supressão">
-                                                    <Path Fill="{StaticResource PrimaryTextBrush}" Width="16" Height="16" Stretch="Uniform"
-                                                          Data="M12,1 C7.03,1 3,5.03 3,10 L3,17 C3,18.66 4.34,20 6,20 L9,20 L9,12 L5,12 L5,10 C5,6.13 8.13,3 12,3 C15.87,3 19,6.13 19,10 L19,12 L15,12 L15,20 L18,20 C19.66,20 21,18.66 21,17 L21,10 C21,5.03 16.97,1 12,1 Z"/>
+                                                    <Grid Width="16" Height="16">
+                                                        <Path Fill="{Binding StageDeafenIconFill}" Width="16" Height="16" Stretch="Uniform"
+                                                              Data="M12,1 C7.03,1 3,5.03 3,10 L3,17 C3,18.66 4.34,20 6,20 L9,20 L9,12 L5,12 L5,10 C5,6.13 8.13,3 12,3 C15.87,3 19,6.13 19,10 L19,12 L15,12 L15,20 L18,20 C19.66,20 21,18.66 21,17 L21,10 C21,5.03 16.97,1 12,1 Z"/>
+                                                        <Path IsVisible="{Binding IsDeafened}" Stroke="#ef4444" StrokeThickness="2.2" Data="M1,1 L15,15"/>
+                                                    </Grid>
                                                 </Button>
                                                 <Button Command="{Binding ToggleAudioSettingsCommand}"
                                                         Background="Transparent" Padding="8,4" CornerRadius="6"
@@ -1351,7 +1389,8 @@
 
                                     <!-- Prévia Local do Transmissor -->
                                     <StackPanel IsVisible="{Binding IsScreenSharing}" Spacing="8">
-                                        <Grid ColumnDefinitions="*, Auto, Auto, Auto, Auto">
+                                        <Grid ColumnDefinitions="*, Auto, Auto, Auto, Auto"
+                                              IsVisible="{Binding AreCallControlsVisible}">
                                             <TextBlock Grid.Column="0" Text="{Binding ScreenShareStatusText}"
                                                        Foreground="{StaticResource PrimaryTextBrush}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"
                                                        TextTrimming="CharacterEllipsis" MaxLines="1" Margin="0,0,10,0"/>
@@ -1390,12 +1429,14 @@
                                                     <Image Source="{Binding CurrentScreenFrame}" Stretch="Uniform"/>
                                                     <Border Background="#D9450a0a" BorderBrush="{StaticResource AccentBrush}" BorderThickness="1"
                                                             CornerRadius="4" Padding="8,4"
+                                                            IsVisible="{Binding AreCallControlsVisible}"
                                                             HorizontalAlignment="Left" VerticalAlignment="Top" Margin="8">
                                                         <TextBlock Text="{Binding ScreenShareBadgeText}"
                                                                    Foreground="#ffffff" FontSize="11" FontWeight="Bold"/>
                                                     </Border>
                                                     <Border Background="#CC111214" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
                                                             CornerRadius="4" Padding="8,4"
+                                                            IsVisible="{Binding AreCallControlsVisible}"
                                                             HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="8">
                                                         <TextBlock Text="⛶ Clique para Tela Cheia"
                                                                    Foreground="#ffffff" FontSize="11" FontWeight="SemiBold"/>
@@ -1412,7 +1453,8 @@
                                     Background="{StaticResource SidebarBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
                                     CornerRadius="8" Padding="12" HorizontalAlignment="Center" Width="740">
                                 <StackPanel Spacing="8">
-                                    <Grid ColumnDefinitions="Auto, *, Auto, Auto, Auto, Auto, Auto">
+                                    <Grid ColumnDefinitions="Auto, *, Auto, Auto, Auto, Auto, Auto"
+                                          IsVisible="{Binding AreCallControlsVisible}">
                                         <Border Grid.Column="0" Background="{StaticResource AccentDeepBrush}" CornerRadius="4"
                                                 Padding="8,4" Margin="0,0,8,0" VerticalAlignment="Center">
                                             <TextBlock Text="● AO VIVO" Foreground="#ffffff" FontSize="10" FontWeight="Bold"/>
@@ -1457,6 +1499,7 @@
                                                 <Image Source="{Binding RemoteScreenFrame}" Stretch="Uniform"/>
                                                 <Border Background="#CC111214" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
                                                         CornerRadius="4" Padding="8,4"
+                                                        IsVisible="{Binding AreCallControlsVisible}"
                                                         HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="8">
                                                     <TextBlock Text="⛶ Clique para Tela Cheia"
                                                                Foreground="#ffffff" FontSize="11" FontWeight="SemiBold"/>
@@ -1695,23 +1738,25 @@
                 <Grid Grid.Row="1" IsVisible="{Binding IsVoiceChannelStageVisible}"
                       Background="{StaticResource CanvasBrush}" ColumnDefinitions="*, Auto">
                     <Grid Grid.Column="0" Margin="{Binding VoiceStageMargin}" RowDefinitions="Auto,*,Auto" RowSpacing="10">
-                        <Grid Grid.Row="0" ColumnDefinitions="*, Auto" IsVisible="{Binding !IsVoiceStageFullscreen}">
-                            <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
-                                <TextBlock Text="{Binding StageChannelTitle}" Foreground="{StaticResource PrimaryTextBrush}"
-                                           FontSize="16" FontWeight="Bold"/>
-                                <TextBlock Text="Clique em um participante para colocá-lo em destaque"
-                                           Foreground="{StaticResource SecondaryTextBrush}" FontSize="11"/>
-                            </StackPanel>
-                            <Button Grid.Column="1" Command="{Binding ToggleVoiceStageChatCommand}"
-                                    Background="{StaticResource RaisedSurfaceBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
-                                    Padding="9,6" CornerRadius="6" VerticalAlignment="Center"
-                                    ToolTip.Tip="Abrir / Fechar chat do canal de voz">
-                                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                    <Path Fill="{StaticResource PrimaryTextBrush}" Width="14" Height="14" Stretch="Uniform"
-                                          Data="M20,2 L4,2 C2.9,2 2,2.9 2,4 L2,22 L6,18 L20,18 C21.1,18 22,17.1 22,16 L22,4 C22,2.9 21.1,2 20,2 Z"/>
-                                    <TextBlock Text="Abrir Chat" Foreground="{StaticResource PrimaryTextBrush}" FontSize="11" FontWeight="SemiBold"/>
+                        <Grid Grid.Row="0" IsVisible="{Binding !IsVoiceStageFullscreen}">
+                            <Grid ColumnDefinitions="*, Auto" IsVisible="{Binding AreCallControlsVisible}">
+                                <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding StageChannelTitle}" Foreground="{StaticResource PrimaryTextBrush}"
+                                               FontSize="16" FontWeight="Bold"/>
+                                    <TextBlock Text="Clique em um participante para colocá-lo em destaque"
+                                               Foreground="{StaticResource SecondaryTextBrush}" FontSize="11"/>
                                 </StackPanel>
-                            </Button>
+                                <Button Grid.Column="1" Command="{Binding ToggleVoiceStageChatCommand}"
+                                        Background="{StaticResource RaisedSurfaceBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
+                                        Padding="9,6" CornerRadius="6" VerticalAlignment="Center"
+                                        ToolTip.Tip="Abrir / Fechar chat do canal de voz">
+                                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                        <Path Fill="{StaticResource PrimaryTextBrush}" Width="14" Height="14" Stretch="Uniform"
+                                              Data="M20,2 L4,2 C2.9,2 2,2.9 2,4 L2,22 L6,18 L20,18 C21.1,18 22,17.1 22,16 L22,4 C22,2.9 21.1,2 20,2 Z"/>
+                                        <TextBlock Text="Abrir Chat" Foreground="{StaticResource PrimaryTextBrush}" FontSize="11" FontWeight="SemiBold"/>
+                                    </StackPanel>
+                                </Button>
+                            </Grid>
                         </Grid>
 
                         <Grid Grid.Row="1" Margin="{Binding VoiceStageMediaMargin}">
@@ -1784,7 +1829,8 @@
                                                                    Foreground="White" FontWeight="SemiBold"
                                                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                                     </Border>
-                                            <Border Background="#aa111116" Padding="12,8" VerticalAlignment="Bottom">
+                                            <Border Background="#aa111116" Padding="12,8" VerticalAlignment="Bottom"
+                                                    IsVisible="{Binding AreCallControlsVisible}">
                                                 <Grid ColumnDefinitions="*,Auto">
                                                     <TextBlock Text="{Binding FocusedStageTile.DisplayTitle}"
                                                                Foreground="{StaticResource PrimaryTextBrush}" FontWeight="SemiBold"/>
@@ -1865,24 +1911,28 @@
                         </Grid>
 
                         <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8"
+                                    IsVisible="{Binding AreCallControlsVisible}"
                                     HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,10">
                             <Border Background="#1e1f22" BorderBrush="#2b2d31" BorderThickness="1"
                                     CornerRadius="12" Padding="4" Height="44">
                                 <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
-                                    <Button Command="{Binding ToggleMicrophoneCommand}" Background="Transparent"
-                                            Foreground="{Binding MicForeground}" Padding="9,6"
+                                    <Button Command="{Binding ToggleMicrophoneCommand}" Background="{Binding StageMicButtonBackground}"
+                                            CornerRadius="8" Padding="9,6"
                                             ToolTip.Tip="Silenciar/ativar microfone">
-                                        <Path Fill="#ffffff" Width="17" Height="17" Stretch="Uniform"
-                                              Data="M12,14 C13.66,14 15,12.66 15,11 L15,5 C15,3.34 13.66,2 12,2 C10.34,2 9,3.34 9,5 L9,11 C9,12.66 10.34,14 12,14 Z M17,11 C17,13.76 14.76,16 12,16 C9.24,16 7,13.76 7,11 L5,11 C5,14.53 7.61,17.43 11,17.92 L11,21 L13,21 L13,17.92 C16.39,17.43 19,14.53 19,11 L17,11 Z"/>
+                                        <Grid Width="17" Height="17">
+                                            <Path Fill="{Binding StageMicIconFill}" Width="17" Height="17" Stretch="Uniform"
+                                                  Data="M12,14 C13.66,14 15,12.66 15,11 L15,5 C15,3.34 13.66,2 12,2 C10.34,2 9,3.34 9,5 L9,11 C9,12.66 10.34,14 12,14 Z M17,11 C17,13.76 14.76,16 12,16 C9.24,16 7,13.76 7,11 L5,11 C5,14.53 7.61,17.43 11,17.92 L11,21 L13,21 L13,17.92 C16.39,17.43 19,14.53 19,11 L17,11 Z"/>
+                                            <Path IsVisible="{Binding IsMuted}" Stroke="#ef4444" StrokeThickness="2.2" Data="M1,1 L16,16"/>
+                                        </Grid>
                                     </Button>
                                     <Button Command="{Binding ToggleAudioSettingsCommand}" Background="Transparent"
                                             Foreground="#ffffff" Padding="4,6" ToolTip.Tip="Configurações de entrada">
                                         <TextBlock Text="⌄" FontWeight="Bold"/>
                                     </Button>
-                                    <Button Command="{Binding ToggleCameraCommand}" Background="Transparent"
-                                            Foreground="{Binding CameraButtonForeground}" Padding="9,6"
+                                    <Button Command="{Binding ToggleCameraCommand}" Background="{Binding StageCameraButtonBackground}"
+                                            CornerRadius="8" Padding="9,6"
                                             ToolTip.Tip="Ligar/desligar câmera">
-                                        <Path Fill="#ffffff" Width="17" Height="17" Stretch="Uniform"
+                                        <Path Fill="{Binding StageCameraIconFill}" Width="17" Height="17" Stretch="Uniform"
                                               Data="M17,10.5 L17,7 C17,6.45 16.55,6 16,6 L4,6 C3.45,6 3,6.45 3,7 L3,17 C3,17.55 3.45,18 4,18 L16,18 C16.55,18 17,17.55 17,17 L17,13.5 L21,17.5 L21,6.5 L17,10.5 Z"/>
                                     </Button>
                                 </StackPanel>
@@ -1891,10 +1941,10 @@
                                     CornerRadius="12" Padding="4" Height="44">
                                 <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
                                     <Button Command="{Binding OpenOrStopScreenShareCommand}"
-                                            IsVisible="{Binding !IsScreenSharing}" Background="Transparent"
-                                            Foreground="#ffffff" Padding="9,6"
+                                            IsVisible="{Binding !IsScreenSharing}" Background="{Binding StageShareButtonBackground}"
+                                            CornerRadius="8" Padding="9,6"
                                             ToolTip.Tip="Compartilhar tela">
-                                        <Path Fill="#ffffff" Width="18" Height="18" Stretch="Uniform"
+                                        <Path Fill="{Binding StageShareIconFill}" Width="18" Height="18" Stretch="Uniform"
                                               Data="M20,3 L4,3 C2.89,3 2,3.89 2,5 L2,15 C2,16.1 2.89,17 4,17 L10,17 L10,19 L8,19 L8,21 L16,21 L16,19 L14,19 L14,17 L20,17 C21.1,17 22,16.1 22,15 L22,5 C22,3.89 21.1,3 20,3 Z M4,5 L20,5 L20,15 L4,15 Z"/>
                                     </Button>
                                     <Button Command="{Binding ChangeCaptureSourceCommand}"
@@ -1903,11 +1953,14 @@
                                             ToolTip.Tip="Trocar janela/tela">
                                         <TextBlock Text="↻" FontSize="18" Foreground="#ffffff"/>
                                     </Button>
-                                    <Button Command="{Binding ToggleDeafenCommand}" Background="Transparent"
-                                            Foreground="{Binding DeafenForeground}" Padding="9,6"
+                                    <Button Command="{Binding ToggleDeafenCommand}" Background="{Binding StageDeafenButtonBackground}"
+                                            CornerRadius="8" Padding="9,6"
                                             ToolTip.Tip="Desativar/ativar áudio">
-                                        <Path Fill="#ffffff" Width="18" Height="18" Stretch="Uniform"
-                                              Data="M12,3 C7.03,3 3,7.03 3,12 L3,19 C3,20.1 3.9,21 5,21 L8,21 L8,13 L5,13 L5,12 C5,8.13 8.13,5 12,5 C15.87,5 19,8.13 19,12 L19,13 L16,13 L16,21 L19,21 C20.1,21 21,20.1 21,19 L21,12 C21,7.03 16.97,3 12,3 Z"/>
+                                        <Grid Width="18" Height="18">
+                                            <Path Fill="{Binding StageDeafenIconFill}" Width="18" Height="18" Stretch="Uniform"
+                                                  Data="M12,3 C7.03,3 3,7.03 3,12 L3,19 C3,20.1 3.9,21 5,21 L8,21 L8,13 L5,13 L5,12 C5,8.13 8.13,5 12,5 C15.87,5 19,8.13 19,12 L19,13 L16,13 L16,21 L19,21 C20.1,21 21,20.1 21,19 L21,12 C21,7.03 16.97,3 12,3 Z"/>
+                                            <Path IsVisible="{Binding IsDeafened}" Stroke="#ef4444" StrokeThickness="2.2" Data="M1,1 L17,17"/>
+                                        </Grid>
                                     </Button>
                                         <Button x:Name="StageMenuButton" Command="{Binding ToggleVoiceStageMenuCommand}" Background="Transparent"
                                             Foreground="#ffffff" Padding="9,6"
@@ -2844,12 +2897,35 @@
                                 </ComboBox.ItemTemplate>
                             </ComboBox>
                         </Grid>
+                    </StackPanel>
 
-                        <Grid ColumnDefinitions="80, *, 52">
-                            <TextBlock Grid.Column="0" Text="Ganho:" Foreground="#e4e4e7" VerticalAlignment="Center"/>
-                            <Slider Grid.Column="1" Minimum="1" Maximum="4" Value="{Binding AudioGain, Mode=TwoWay}"/>
-                            <TextBlock Grid.Column="2" Text="{Binding AudioGain, StringFormat='{}{0:0.0}x'}"
-                                       Foreground="{StaticResource AccentBrush}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                    <StackPanel Spacing="10" Margin="0,4,0,0">
+                        <Grid ColumnDefinitions="80, *, Auto" VerticalAlignment="Center">
+                            <TextBlock Grid.Column="0" Text="Ganho:" Foreground="#e4e4e7" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                <Button Command="{Binding SelectAudioGainPresetCommand}" CommandParameter="1"
+                                        Background="{Binding Gain1xBackground}" BorderBrush="{Binding Gain1xBorderBrush}" BorderThickness="2"
+                                        CornerRadius="8" Padding="16,6" Cursor="Hand">
+                                    <TextBlock Text="1.0x" Foreground="#ffffff" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                </Button>
+                                <Button Command="{Binding SelectAudioGainPresetCommand}" CommandParameter="2"
+                                        Background="{Binding Gain2xBackground}" BorderBrush="{Binding Gain2xBorderBrush}" BorderThickness="2"
+                                        CornerRadius="8" Padding="16,6" Cursor="Hand">
+                                    <TextBlock Text="2.0x" Foreground="#ffffff" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                </Button>
+                                <Button Command="{Binding SelectAudioGainPresetCommand}" CommandParameter="3"
+                                        Background="{Binding Gain3xBackground}" BorderBrush="{Binding Gain3xBorderBrush}" BorderThickness="2"
+                                        CornerRadius="8" Padding="16,6" Cursor="Hand">
+                                    <TextBlock Text="3.0x" Foreground="#ffffff" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                </Button>
+                                <Button Command="{Binding SelectAudioGainPresetCommand}" CommandParameter="4"
+                                        Background="{Binding Gain4xBackground}" BorderBrush="{Binding Gain4xBorderBrush}" BorderThickness="2"
+                                        CornerRadius="8" Padding="16,6" Cursor="Hand">
+                                    <TextBlock Text="4.0x" Foreground="#ffffff" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                </Button>
+                            </StackPanel>
+                            <TextBlock Grid.Column="2" Text="{Binding AudioGainLabelText}"
+                                       Foreground="{StaticResource AccentBrush}" FontWeight="Bold" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                         </Grid>
 
                         <CheckBox Content="Supressão de ruído neural (RNNoise)"
@@ -2859,6 +2935,7 @@
                         <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right" Margin="0,6,0,0">
                             <Button Content="{Binding AudioMonitorButtonText}"
                                     Command="{Binding ToggleAudioMonitorCommand}"
+                                    IsVisible="{Binding ShowDeviceSelectors}"
                                     Background="{StaticResource RaisedSurfaceBrush}" Foreground="#f4f4f5"
                                     BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
                                     Padding="14,7"/>
@@ -3032,6 +3109,7 @@
         <Grid IsVisible="{Binding IsStreamFullscreen}" Background="#000000" ZIndex="35" RowDefinitions="Auto, *">
             <!-- Barra de Controles no Topo da Tela Cheia -->
             <Border Grid.Row="0" Background="{StaticResource SidebarBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="0,0,0,1"
+                    IsVisible="{Binding AreCallControlsVisible}"
                     Padding="18,10">
                 <Grid ColumnDefinitions="Auto, *, Auto, Auto, Auto, Auto, Auto" VerticalAlignment="Center">
                     <Border Grid.Column="0" Background="{StaticResource AccentDeepBrush}" CornerRadius="4"

@@ -197,7 +197,11 @@ public partial class MainViewModel
         NotifyStageControlsChanged();
         RebuildStageTiles();
 
-        if (!HasActiveStream)
+        if (HasActiveStream)
+        {
+            NoteUserCallActivity();
+        }
+        else
         {
             IsStreamFullscreen = false;
             IsStreamFloating = false;
