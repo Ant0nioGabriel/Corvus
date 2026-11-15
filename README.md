@@ -65,3 +65,11 @@ dotnet run --project Corvus.csproj
 | `PGADMIN_DEFAULT_EMAIL` | E-mail de acesso ao pgAdmin | `admin@corvus.local` |
 | `PGADMIN_DEFAULT_PASSWORD` | Senha de acesso ao pgAdmin | `admin` |
 | `CORVUS_AUTH_SECRET` | Chave secreta de autenticação do servidor | `troque_por_uma_chave_segura` |
+
+## Deploy (Render)
+
+O servidor é implantado automaticamente via Docker utilizando o arquivo `render.yaml`:
+* **Porta padrão no container:** `10000` (definida no `Dockerfile`)
+* **Health Check:** `/health`
+* **Auto-Update (Velopack):** O build empacota `publish/CorvusSetup.exe` e os artefatos de `releases/` na rota `/updates` do servidor.
+* **Variáveis adicionais em produção:** `CORVUS_ADMIN_EMAIL`
