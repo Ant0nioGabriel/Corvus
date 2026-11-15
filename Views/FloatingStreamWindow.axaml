@@ -19,6 +19,7 @@
         <Grid RowDefinitions="Auto, *">
             <!-- Barra Superior Arrastável da Tela Flutuante (PiP) -->
             <Border Grid.Row="0" Background="#140e18" BorderBrush="#2b1e30" BorderThickness="0,0,0,1"
+                    IsVisible="{Binding AreCallControlsVisible}"
                     Padding="10,6" PointerPressed="HeaderBar_PointerPressed" Cursor="SizeAll">
                 <Grid ColumnDefinitions="Auto, *, Auto, Auto, Auto" VerticalAlignment="Center">
                     <Border Grid.Column="0" Background="#991b1b" CornerRadius="4" Padding="6,2" Margin="0,0,8,0" VerticalAlignment="Center">

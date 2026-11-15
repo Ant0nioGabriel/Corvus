@@ -34,12 +34,18 @@ public partial class MainWindow : Window
 
     private void OnWindowPointerMoved(object? sender, PointerEventArgs e)
     {
-        _lastPointerPosition = e.GetPosition(this);
+        var pos = e.GetPosition(this);
+        if (Math.Abs(pos.X - _lastPointerPosition.X) > 1.5 || Math.Abs(pos.Y - _lastPointerPosition.Y) > 1.5)
+        {
+            _lastPointerPosition = pos;
+            _boundViewModel?.NoteUserCallActivity();
+        }
     }
 
     private void OnWindowPointerPressed(object? sender, PointerPressedEventArgs e)
     {
         _lastPointerPosition = e.GetPosition(this);
+        _boundViewModel?.NoteUserCallActivity();
     }
 
     private void OnDataContextChanged(object? sender, EventArgs e)
@@ -190,6 +196,8 @@ public partial class MainWindow : Window
 
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)
     {
+        _boundViewModel?.NoteUserCallActivity();
+
         if (e.Key == Key.Escape)
         {
             if (ContextMenuOverlayLayer?.IsVisible == true)

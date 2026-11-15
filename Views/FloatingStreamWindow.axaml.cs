@@ -2,17 +2,38 @@ using System;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Corvus.ViewModels;
 
 namespace Corvus.Views;
 
 public partial class FloatingStreamWindow : Window
 {
+    private Point _lastPointerPos;
+
     public FloatingStreamWindow()
     {
         InitializeComponent();
         Opened += OnWindowOpened;
         Closed += OnWindowClosed;
+        AddHandler(PointerMovedEvent, OnFloatingPointerMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(PointerPressedEvent, OnFloatingPointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
+    }
+
+    private void OnFloatingPointerMoved(object? sender, PointerEventArgs e)
+    {
+        var pos = e.GetPosition(this);
+        if (Math.Abs(pos.X - _lastPointerPos.X) > 1.5 || Math.Abs(pos.Y - _lastPointerPos.Y) > 1.5)
+        {
+            _lastPointerPos = pos;
+            (DataContext as MainViewModel)?.NoteUserCallActivity();
+        }
+    }
+
+    private void OnFloatingPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        _lastPointerPos = e.GetPosition(this);
+        (DataContext as MainViewModel)?.NoteUserCallActivity();
     }
 
     private void OnWindowOpened(object? sender, EventArgs e)

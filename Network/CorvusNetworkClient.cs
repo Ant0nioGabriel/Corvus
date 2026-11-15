@@ -1,7 +1,12 @@
 using System;
+using System.Buffers;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Net;
 using System.Net.Http;
+using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
@@ -47,6 +52,37 @@ public sealed class CorvusNetworkClient : IDisposable
     private readonly DecodeSlot _screenDecodeSlot = new();
     private readonly DecodeSlot _cameraDecodeSlot = new();
 
+    private string _currentUsername = "";
+    private byte[] _currentUsernameBytes = Array.Empty<byte>();
+    private string? _lastReceivedMessageId;
+    private bool _lastSentSpeakingState;
+    private long _lastSpeakingSentTicks;
+    private readonly ConcurrentDictionary<string, long> _remoteSpeakingLastTicks = new(StringComparer.OrdinalIgnoreCase);
+
+    // Túnel UDP P2P direto (STUN + UDP Hole Punching com fallback automático para WebSocket)
+    private UdpClient? _p2pUdp;
+    private readonly ConcurrentDictionary<string, PeerP2PState> _p2pPeers = new(StringComparer.OrdinalIgnoreCase);
+    private int _p2pFrameSeq;
+    private readonly ConcurrentDictionary<(string Sender, ushort FrameId), P2PFrameAssembly> _p2pAssemblies = new();
+
+    private sealed class PeerP2PState
+    {
+        public IPEndPoint? PublicEndPoint;
+        public IPEndPoint? LocalEndPoint;
+        public IPEndPoint? ActiveEndPoint;
+        public long LastPongTicks;
+        public bool IsDirectActive => ActiveEndPoint is not null && Environment.TickCount64 - Interlocked.Read(ref LastPongTicks) < 8000;
+    }
+
+    private sealed class P2PFrameAssembly
+    {
+        public byte MediaType;
+        public int TotalChunks;
+        public int ReceivedChunks;
+        public byte[][] Chunks = Array.Empty<byte[]>();
+        public long CreatedTicks = Environment.TickCount64;
+    }
+
     // Fila limitada: se a rede atrasar, descarta a voz mais antiga em vez de acumular latência.
     private readonly Channel<byte[]> _voiceQueue = Channel.CreateBounded<byte[]>(
         new BoundedChannelOptions(40)
@@ -84,6 +120,8 @@ public sealed class CorvusNetworkClient : IDisposable
     {
         await DisconnectAsync();
 
+        _currentUsername = username.Trim();
+        _currentUsernameBytes = Encoding.UTF8.GetBytes(_currentUsername);
         _ws = new ClientWebSocket();
         _cts = new CancellationTokenSource();
 
@@ -111,7 +149,8 @@ public sealed class CorvusNetworkClient : IDisposable
         var scheme = useSecure ? "wss" : "ws";
         var token = SessionStore.Get(serverAddress);
         var tokenPart = string.IsNullOrWhiteSpace(token) ? "" : $"&token={Uri.EscapeDataString(token)}";
-        var uri = new Uri($"{scheme}://{cleanAddress}/ws?user={Uri.EscapeDataString(username.Trim())}{tokenPart}");
+        var deltaPart = string.IsNullOrWhiteSpace(_lastReceivedMessageId) ? "" : $"&lastMsgId={Uri.EscapeDataString(_lastReceivedMessageId)}";
+        var uri = new Uri($"{scheme}://{cleanAddress}/ws?user={Uri.EscapeDataString(_currentUsername)}{tokenPart}{deltaPart}");
         try
         {
             using var connectTimeoutCts = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
@@ -125,8 +164,10 @@ public sealed class CorvusNetworkClient : IDisposable
         }
 
         ConnectionStatusChanged?.Invoke($"Conectado a {cleanAddress}");
+        StartP2PUdpTunnel(_cts.Token);
         _ = Task.Run(() => ReceiveLoopAsync(_ws, _cts.Token));
         _ = Task.Run(() => PingLoopAsync(_cts.Token));
+        _ = Task.Run(() => SpeakingDecayLoopAsync(_cts.Token));
     }
 
     private async Task PingLoopAsync(CancellationToken ct)
@@ -289,13 +330,22 @@ public sealed class CorvusNetworkClient : IDisposable
     {
         var cts = _cts;
         var ws = _ws;
+        var udp = _p2pUdp;
         _cts = null;
         _ws = null;
+        _p2pUdp = null;
+        _p2pPeers.Clear();
+        _p2pAssemblies.Clear();
 
         if (cts is not null)
         {
             cts.Cancel();
             cts.Dispose();
+        }
+
+        if (udp is not null)
+        {
+            try { udp.Dispose(); } catch { }
         }
 
         if (ws is not null)
@@ -359,16 +409,19 @@ public sealed class CorvusNetworkClient : IDisposable
 
     public async Task JoinChannelAsync(string channelName)
     {
+        _p2pPeers.Clear();
         var payload = JsonSerializer.Serialize(new
         {
             type = "join_channel",
             channel = channelName
         });
         await SendTextAsync(payload);
+        _ = Task.Run(AnnounceP2PEndpointAsync);
     }
 
     public async Task LeaveVoiceCallAsync()
     {
+        _p2pPeers.Clear();
         var payload = JsonSerializer.Serialize(new
         {
             type = "leave_voice_call"
@@ -405,6 +458,7 @@ public sealed class CorvusNetworkClient : IDisposable
 
     public async Task EndDirectCallAsync(string callId)
     {
+        _p2pPeers.Clear();
         await SendTextAsync(JsonSerializer.Serialize(new
         {
             type = "direct_call_end",
@@ -444,6 +498,21 @@ public sealed class CorvusNetworkClient : IDisposable
 
     public async Task SetSpeakingStatusAsync(bool isSpeaking)
     {
+        var now = Environment.TickCount64;
+        if (isSpeaking == _lastSentSpeakingState && now - _lastSpeakingSentTicks < 2500)
+        {
+            return;
+        }
+
+        _lastSentSpeakingState = isSpeaking;
+        _lastSpeakingSentTicks = now;
+
+        // Se já estamos conectados em P2P direto com todos os pares da chamada, não precisamos gastar CPU do servidor com speaking_status
+        if (AreAllCallPeersP2PConnected())
+        {
+            return;
+        }
+
         var payload = JsonSerializer.Serialize(new
         {
             type = "speaking_status",
@@ -683,13 +752,38 @@ public sealed class CorvusNetworkClient : IDisposable
             return;
         }
 
-        _voiceQueue.Writer.TryWrite(voicePacket);
+        // Pré-empacota o nome do remetente no próprio PC do cliente (tipo 6->7 ou 3->5)
+        // para que o servidor encaminhe zero-copy sem alocar memória 50x/segundo!
+        var taggedPacket = TagVoicePacketForNetwork(voicePacket);
+        _voiceQueue.Writer.TryWrite(taggedPacket);
         if (Interlocked.CompareExchange(ref _isSendingVoicePacket, 1, 0) != 0)
         {
             return;
         }
 
         _ = Task.Run(DrainVoiceQueueAsync);
+    }
+
+    private byte[] TagVoicePacketForNetwork(byte[] voicePacket)
+    {
+        var nameBytes = _currentUsernameBytes;
+        if (voicePacket.Length <= 1 || nameBytes.Length is 0 or > 120)
+        {
+            return voicePacket;
+        }
+
+        if (voicePacket[0] != 6 && voicePacket[0] != 3)
+        {
+            return voicePacket;
+        }
+
+        var audioLen = voicePacket.Length - 1;
+        var tagged = new byte[2 + nameBytes.Length + audioLen];
+        tagged[0] = voicePacket[0] == 6 ? (byte)7 : (byte)5;
+        tagged[1] = (byte)nameBytes.Length;
+        Buffer.BlockCopy(nameBytes, 0, tagged, 2, nameBytes.Length);
+        Buffer.BlockCopy(voicePacket, 1, tagged, 2 + nameBytes.Length, audioLen);
+        return tagged;
     }
 
     private async Task DrainVoiceQueueAsync()
@@ -748,6 +842,13 @@ public sealed class CorvusNetworkClient : IDisposable
 
     private async Task SendBinaryAsync(byte[] payload)
     {
+        // Se todos os participantes da chamada ativa têm túnel UDP P2P direto estabelecido,
+        // envia mídia diretamente PC-a-PC (0% de CPU/RAM no servidor Render!)
+        if (await TrySendMediaOverP2PUdpAsync(payload))
+        {
+            return;
+        }
+
         var ws = _ws;
         if (ws is null || ws.State != WebSocketState.Open)
         {
@@ -799,31 +900,173 @@ public sealed class CorvusNetworkClient : IDisposable
         });
     }
 
+    private void DispatchIncomingMediaPacket(byte[] data)
+    {
+        if (data.Length <= 1)
+        {
+            return;
+        }
+
+        var kind = data[0];
+        if (kind == 1)
+        {
+            DecodeFrameInBackground(data, _screenDecodeSlot, RemoteScreenFrameReceived);
+        }
+        else if (kind is 2 or 8)
+        {
+            // 2 = PCM legado, 8 = Opus estéreo comprimido no cliente
+            RemoteStreamAudioReceived?.Invoke(data, 1, data.Length - 1);
+        }
+        else if (kind == 3)
+        {
+            RemoteVoiceReceived?.Invoke(data, 1, data.Length - 1);
+            RemoteTaggedVoiceReceived?.Invoke(null, data, 1, data.Length - 1);
+        }
+        else if (kind == 5 && data.Length > 2)
+        {
+            var nameLen = data[1];
+            var pcmStart = 2 + nameLen;
+            if (nameLen > 0 && pcmStart < data.Length)
+            {
+                var senderName = Encoding.UTF8.GetString(data, 2, nameLen);
+                NoteRemoteVoiceActivity(senderName);
+                RemoteTaggedVoiceReceived?.Invoke(senderName, data, pcmStart, data.Length - pcmStart);
+            }
+        }
+        else if (kind == 7 && data.Length > 2)
+        {
+            var nameLen = data[1];
+            var opusStart = 2 + nameLen;
+            if (nameLen > 0 && opusStart < data.Length)
+            {
+                var senderName = Encoding.UTF8.GetString(data, 2, nameLen);
+                NoteRemoteVoiceActivity(senderName);
+                RemoteTaggedOpusVoiceReceived?.Invoke(senderName, data, opusStart, data.Length - opusStart);
+            }
+        }
+        else if (kind == 4)
+        {
+            DecodeFrameInBackground(data, _cameraDecodeSlot, RemoteCameraFrameReceived);
+        }
+    }
+
+    private void NoteRemoteVoiceActivity(string senderName)
+    {
+        if (string.IsNullOrWhiteSpace(senderName))
+        {
+            return;
+        }
+
+        _remoteSpeakingLastTicks[senderName] = Environment.TickCount64;
+        var snapshot = _lastRoomMembers;
+        for (var i = 0; i < snapshot.Count; i++)
+        {
+            var m = snapshot[i];
+            if (m.Username.Equals(senderName, StringComparison.OrdinalIgnoreCase))
+            {
+                if (!m.IsSpeaking)
+                {
+                    var updated = new List<RoomMember>(snapshot);
+                    updated[i] = m with { IsSpeaking = true };
+                    _lastRoomMembers = updated;
+                    Dispatcher.UIThread.Post(() => RoomStateUpdated?.Invoke(updated));
+                }
+                break;
+            }
+        }
+    }
+
+    private async Task SpeakingDecayLoopAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested && IsConnected)
+        {
+            try
+            {
+                await Task.Delay(250, ct);
+            }
+            catch
+            {
+                break;
+            }
+
+            if (_remoteSpeakingLastTicks.IsEmpty)
+            {
+                continue;
+            }
+
+            var now = Environment.TickCount64;
+            List<RoomMember>? updated = null;
+            var snapshot = _lastRoomMembers;
+
+            foreach (var kvp in _remoteSpeakingLastTicks)
+            {
+                if (now - kvp.Value > 650)
+                {
+                    _remoteSpeakingLastTicks.TryRemove(kvp.Key, out _);
+                    for (var i = 0; i < snapshot.Count; i++)
+                    {
+                        if (snapshot[i].Username.Equals(kvp.Key, StringComparison.OrdinalIgnoreCase) &&
+                            snapshot[i].IsSpeaking)
+                        {
+                            updated ??= new List<RoomMember>(snapshot);
+                            updated[i] = updated[i] with { IsSpeaking = false };
+                        }
+                    }
+                }
+            }
+
+            if (updated is not null)
+            {
+                _lastRoomMembers = updated;
+                Dispatcher.UIThread.Post(() => RoomStateUpdated?.Invoke(updated));
+            }
+        }
+    }
+
     private async Task ReceiveLoopAsync(ClientWebSocket ws, CancellationToken token)
     {
-        var buffer = new byte[512 * 1024];
+        var rentBuffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
 
         try
         {
             while (ws.State == WebSocketState.Open && !token.IsCancellationRequested)
             {
-                using var ms = new MemoryStream();
-                WebSocketReceiveResult result;
-                do
+                var result = await ws.ReceiveAsync(new ArraySegment<byte>(rentBuffer), token);
+                if (result.MessageType == WebSocketMessageType.Close)
                 {
-                    result = await ws.ReceiveAsync(new ArraySegment<byte>(buffer), token);
-                    if (result.MessageType == WebSocketMessageType.Close)
-                    {
-                        return;
-                    }
-                    ms.Write(buffer, 0, result.Count);
+                    return;
                 }
-                while (!result.EndOfMessage);
 
-                var data = ms.ToArray();
-                if (data.Length == 0)
+                byte[] data;
+                if (result.EndOfMessage)
                 {
-                    continue;
+                    if (result.Count == 0)
+                    {
+                        continue;
+                    }
+                    data = new byte[result.Count];
+                    Buffer.BlockCopy(rentBuffer, 0, data, 0, result.Count);
+                }
+                else
+                {
+                    using var ms = new MemoryStream(result.Count * 2);
+                    ms.Write(rentBuffer, 0, result.Count);
+                    do
+                    {
+                        result = await ws.ReceiveAsync(new ArraySegment<byte>(rentBuffer), token);
+                        if (result.MessageType == WebSocketMessageType.Close)
+                        {
+                            return;
+                        }
+                        ms.Write(rentBuffer, 0, result.Count);
+                    }
+                    while (!result.EndOfMessage);
+
+                    data = ms.ToArray();
+                    if (data.Length == 0)
+                    {
+                        continue;
+                    }
                 }
 
                 if (result.MessageType == WebSocketMessageType.Text)
@@ -833,43 +1076,7 @@ public sealed class CorvusNetworkClient : IDisposable
                 }
                 else if (result.MessageType == WebSocketMessageType.Binary && data.Length > 1)
                 {
-                    if (data[0] == 1)
-                    {
-                        DecodeFrameInBackground(data, _screenDecodeSlot, RemoteScreenFrameReceived);
-                    }
-                    else if (data[0] == 2)
-                    {
-                        RemoteStreamAudioReceived?.Invoke(data, 1, data.Length - 1);
-                    }
-                    else if (data[0] == 3)
-                    {
-                        RemoteVoiceReceived?.Invoke(data, 1, data.Length - 1);
-                        RemoteTaggedVoiceReceived?.Invoke(null, data, 1, data.Length - 1);
-                    }
-                    else if (data[0] == 5 && data.Length > 2)
-                    {
-                        var nameLen = data[1];
-                        var pcmStart = 2 + nameLen;
-                        if (nameLen > 0 && pcmStart < data.Length)
-                        {
-                            var senderName = Encoding.UTF8.GetString(data, 2, nameLen);
-                            RemoteTaggedVoiceReceived?.Invoke(senderName, data, pcmStart, data.Length - pcmStart);
-                        }
-                    }
-                    else if (data[0] == 7 && data.Length > 2)
-                    {
-                        var nameLen = data[1];
-                        var opusStart = 2 + nameLen;
-                        if (nameLen > 0 && opusStart < data.Length)
-                        {
-                            var senderName = Encoding.UTF8.GetString(data, 2, nameLen);
-                            RemoteTaggedOpusVoiceReceived?.Invoke(senderName, data, opusStart, data.Length - opusStart);
-                        }
-                    }
-                    else if (data[0] == 4)
-                    {
-                        DecodeFrameInBackground(data, _cameraDecodeSlot, RemoteCameraFrameReceived);
-                    }
+                    DispatchIncomingMediaPacket(data);
                 }
             }
         }
@@ -878,6 +1085,7 @@ public sealed class CorvusNetworkClient : IDisposable
         }
         finally
         {
+            ArrayPool<byte>.Shared.Return(rentBuffer);
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
                 ConnectionStatusChanged?.Invoke("Desconectado do servidor.");
@@ -886,10 +1094,11 @@ public sealed class CorvusNetworkClient : IDisposable
         }
     }
 
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(int Length, int Hash), Bitmap> AvatarCache = new();
+    private static readonly ConcurrentDictionary<(int Length, int Hash), Bitmap> AvatarCache = new();
+    private static readonly ConcurrentDictionary<string, Bitmap> UserAvatarByNameCache = new(StringComparer.OrdinalIgnoreCase);
     private List<RoomMember> _lastRoomMembers = new();
 
-    private static Bitmap? TryDecodeAvatar(JsonElement parent, string propertyName)
+    private static Bitmap? TryDecodeAvatar(JsonElement parent, string propertyName, string? usernameKey = null)
     {
         try
         {
@@ -900,13 +1109,27 @@ public sealed class CorvusNetworkClient : IDisposable
                 if (!string.IsNullOrWhiteSpace(b64))
                 {
                     var key = (b64.Length, string.GetHashCode(b64));
-                    return AvatarCache.GetOrAdd(key, _ =>
+                    var bmp = AvatarCache.GetOrAdd(key, _ =>
                     {
                         var bytes = Convert.FromBase64String(b64);
                         using var ms = new MemoryStream(bytes);
                         return new Bitmap(ms);
                     });
+
+                    if (!string.IsNullOrWhiteSpace(usernameKey))
+                    {
+                        UserAvatarByNameCache[usernameKey] = bmp;
+                    }
+                    return bmp;
                 }
+            }
+
+            // Se o servidor omitiu avatarBase64 para economizar RAM/banda (pois o hash não mudou),
+            // reutiliza o Bitmap já decodificado na memória do próprio cliente!
+            if (!string.IsNullOrWhiteSpace(usernameKey) &&
+                UserAvatarByNameCache.TryGetValue(usernameKey, out var cachedBmp))
+            {
+                return cachedBmp;
             }
         }
         catch
@@ -929,6 +1152,37 @@ public sealed class CorvusNetworkClient : IDisposable
                 {
                     var rtt = (int)Math.Clamp(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - ts, 1, 9999);
                     Dispatcher.UIThread.Post(() => PingUpdated?.Invoke(rtt));
+                }
+                return;
+            }
+
+            if (type == "p2p_endpoint")
+            {
+                var peerUser = root.TryGetProperty("username", out var puProp) ? puProp.GetString() : null;
+                if (!string.IsNullOrWhiteSpace(peerUser) &&
+                    !peerUser.Equals(_currentUsername, StringComparison.OrdinalIgnoreCase))
+                {
+                    var pubIp = root.TryGetProperty("publicIp", out var pip) ? pip.GetString() : null;
+                    var pubPort = root.TryGetProperty("publicPort", out var pport) && pport.TryGetInt32(out var pp) ? pp : 0;
+                    var locIp = root.TryGetProperty("localIp", out var lip) ? lip.GetString() : null;
+                    var locPort = root.TryGetProperty("localPort", out var lport) && lport.TryGetInt32(out var lp) ? lp : 0;
+                    var isReply = root.TryGetProperty("isReply", out var rep) && rep.ValueKind == JsonValueKind.True;
+
+                    var state = _p2pPeers.GetOrAdd(peerUser, _ => new PeerP2PState());
+                    if (!string.IsNullOrWhiteSpace(pubIp) && pubPort is > 0 and <= 65535 && IPAddress.TryParse(pubIp, out var parsedPub))
+                    {
+                        state.PublicEndPoint = new IPEndPoint(parsedPub, pubPort);
+                    }
+                    if (!string.IsNullOrWhiteSpace(locIp) && locPort is > 0 and <= 65535 && IPAddress.TryParse(locIp, out var parsedLoc))
+                    {
+                        state.LocalEndPoint = new IPEndPoint(parsedLoc, locPort);
+                    }
+
+                    _ = Task.Run(() => SendP2PHolePunchPingAsync(state));
+                    if (!isReply)
+                    {
+                        _ = Task.Run(() => AnnounceP2PEndpointAsync(isReply: true));
+                    }
                 }
                 return;
             }
@@ -960,6 +1214,16 @@ public sealed class CorvusNetworkClient : IDisposable
                 or "direct_call_connected"
                 or "direct_call_ended")
             {
+                if (type == "direct_call_connected")
+                {
+                    _p2pPeers.Clear();
+                    _ = Task.Run(() => AnnounceP2PEndpointAsync());
+                }
+                else if (type == "direct_call_ended")
+                {
+                    _p2pPeers.Clear();
+                }
+
                 var signal = new DirectCallSignal(
                     type,
                     root.TryGetProperty("callId", out var callId) ? callId.GetString() ?? "" : "",
@@ -981,7 +1245,7 @@ public sealed class CorvusNetworkClient : IDisposable
                         var fStatus = item.TryGetProperty("statusText", out var sProp) ? sProp.GetString() ?? "Offline" : "Offline";
                         var fOnline = item.TryGetProperty("isOnline", out var oProp) && oProp.GetBoolean();
                         var fRelation = item.TryGetProperty("relationState", out var rProp) ? rProp.GetString() ?? "accepted" : "accepted";
-                        var fAvatar = TryDecodeAvatar(item, "avatarBase64");
+                        var fAvatar = TryDecodeAvatar(item, "avatarBase64", fUser);
 
                         if (!string.IsNullOrWhiteSpace(fUser))
                         {
@@ -1049,8 +1313,9 @@ public sealed class CorvusNetworkClient : IDisposable
 
             if (type == "chat_message")
             {
+                var senderName = root.GetProperty("sender").GetString() ?? "Sombra";
                 Bitmap? attachmentBmp = TryDecodeAvatar(root, "imageBase64");
-                Bitmap? senderAvatarBmp = TryDecodeAvatar(root, "senderAvatarBase64");
+                Bitmap? senderAvatarBmp = TryDecodeAvatar(root, "senderAvatarBase64", senderName);
 
                 byte[]? voiceBytes = null;
                 if (root.TryGetProperty("voiceBase64", out var vbProp) &&
@@ -1078,6 +1343,10 @@ public sealed class CorvusNetworkClient : IDisposable
                 var messageId = root.TryGetProperty("messageId", out var midProp) && midProp.ValueKind == JsonValueKind.String
                     ? midProp.GetString()
                     : null;
+                if (!string.IsNullOrWhiteSpace(messageId))
+                {
+                    _lastReceivedMessageId = messageId;
+                }
                 var isEdited = root.TryGetProperty("isEdited", out var edProp) && edProp.ValueKind == JsonValueKind.True;
                 var isPinned = root.TryGetProperty("isPinned", out var pinProp) && pinProp.ValueKind == JsonValueKind.True;
                 var replyToId = root.TryGetProperty("replyToId", out var rIdProp) && rIdProp.ValueKind == JsonValueKind.String
@@ -1095,7 +1364,7 @@ public sealed class CorvusNetworkClient : IDisposable
                     : "";
 
                 var msg = new ChatMessage(
-                    root.GetProperty("sender").GetString() ?? "Sombra",
+                    senderName,
                     root.GetProperty("role").GetString() ?? "Acólito",
                     root.GetProperty("channel").GetString() ?? "",
                     root.GetProperty("content").GetString() ?? "",
@@ -1169,16 +1438,22 @@ public sealed class CorvusNetworkClient : IDisposable
             var list = new List<RoomMember>();
             foreach (var item in root.GetProperty("members").EnumerateArray())
             {
+                var memberUsername = item.GetProperty("username").GetString() ?? "Sombra";
                 var isSpeaking = item.TryGetProperty("isSpeaking", out var spk) && spk.GetBoolean();
+                if (!isSpeaking && _remoteSpeakingLastTicks.TryGetValue(memberUsername, out var lastSpkTick) &&
+                    Environment.TickCount64 - lastSpkTick <= 650)
+                {
+                    isSpeaking = true;
+                }
                 var isCamOn = item.TryGetProperty("isCameraOn", out var cam) && cam.GetBoolean();
                 var customStatus = item.TryGetProperty("customStatus", out var cs) && cs.ValueKind == JsonValueKind.String
                     ? cs.GetString() ?? ""
                     : "";
-                var avatarBmp = TryDecodeAvatar(item, "avatarBase64");
+                var avatarBmp = TryDecodeAvatar(item, "avatarBase64", memberUsername);
 
                 list.Add(new RoomMember(
                     item.GetProperty("id").GetString() ?? "",
-                    item.GetProperty("username").GetString() ?? "Sombra",
+                    memberUsername,
                     item.GetProperty("role").GetString() ?? "Acólito",
                     item.GetProperty("channel").GetString() ?? "",
                     item.GetProperty("isStreaming").GetBoolean(),
@@ -1198,6 +1473,446 @@ public sealed class CorvusNetworkClient : IDisposable
         }
         catch
         {
+        }
+    }
+
+    // =========================================================================
+    // TÚNEL DE MÍDIA UDP P2P DIRETO (STUN + UDP HOLE PUNCHING)
+    // =========================================================================
+
+    private void StartP2PUdpTunnel(CancellationToken ct)
+    {
+        try
+        {
+            _p2pUdp = new UdpClient(0);
+            _p2pUdp.Client.SendBufferSize = 256 * 1024;
+            _p2pUdp.Client.ReceiveBufferSize = 256 * 1024;
+            _ = Task.Run(() => P2PReceiveLoopAsync(_p2pUdp, ct));
+            _ = Task.Run(() => P2PKeepAliveLoopAsync(_p2pUdp, ct));
+        }
+        catch
+        {
+            _p2pUdp = null;
+        }
+    }
+
+    private async Task AnnounceP2PEndpointAsync() => await AnnounceP2PEndpointAsync(isReply: false);
+
+    private async Task AnnounceP2PEndpointAsync(bool isReply)
+    {
+        var udp = _p2pUdp;
+        if (udp is null || !IsConnected)
+        {
+            return;
+        }
+
+        try
+        {
+            var localEp = (IPEndPoint?)udp.Client.LocalEndPoint;
+            var localIp = GetBestLocalIPv4Address();
+            var localPort = localEp?.Port ?? 0;
+
+            var publicEp = await QueryGoogleStunAsync(udp);
+            await SendTextAsync(JsonSerializer.Serialize(new
+            {
+                type = "p2p_endpoint",
+                publicIp = publicEp?.Address.ToString(),
+                publicPort = publicEp?.Port ?? 0,
+                localIp,
+                localPort,
+                isReply
+            }));
+        }
+        catch
+        {
+        }
+    }
+
+    private static string? GetBestLocalIPv4Address()
+    {
+        try
+        {
+            using var probe = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+            probe.Connect("8.8.8.8", 65530);
+            return (probe.LocalEndPoint as IPEndPoint)?.Address.ToString();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static async Task<IPEndPoint?> QueryGoogleStunAsync(UdpClient udp)
+    {
+        try
+        {
+            var addresses = await Dns.GetHostAddressesAsync("stun.l.google.com");
+            var stunIp = addresses.FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork);
+            if (stunIp is null)
+            {
+                return null;
+            }
+
+            var stunEp = new IPEndPoint(stunIp, 19302);
+            // RFC 5389 Binding Request (20 bytes)
+            var req = new byte[20];
+            req[0] = 0x00;
+            req[1] = 0x01; // Binding Request
+            req[4] = 0x21;
+            req[5] = 0x12;
+            req[6] = 0xA4;
+            req[7] = 0x42; // Magic Cookie 0x2112A442
+            Random.Shared.NextBytes(req.AsSpan(8, 12));
+
+            await udp.SendAsync(req, req.Length, stunEp);
+            return null; // A resposta STUN é lida no P2PReceiveLoopAsync
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private IPEndPoint? _discoveredStunPublicEndpoint;
+
+    private static IPEndPoint? TryParseStunBindingResponse(byte[] buf)
+    {
+        if (buf.Length < 20 || buf[0] != 0x01 || buf[1] != 0x01)
+        {
+            return null;
+        }
+
+        var idx = 20;
+        while (idx + 4 <= buf.Length)
+        {
+            var attrType = (buf[idx] << 8) | buf[idx + 1];
+            var attrLen = (buf[idx + 2] << 8) | buf[idx + 3];
+            idx += 4;
+            if (idx + attrLen > buf.Length)
+            {
+                break;
+            }
+
+            // 0x0020 = XOR-MAPPED-ADDRESS (RFC 5389)
+            if (attrType == 0x0020 && attrLen >= 8 && buf[idx + 1] == 0x01)
+            {
+                var port = ((buf[idx + 2] << 8) | buf[idx + 3]) ^ 0x2112;
+                var ipBytes = new byte[4];
+                ipBytes[0] = (byte)(buf[idx + 4] ^ 0x21);
+                ipBytes[1] = (byte)(buf[idx + 5] ^ 0x12);
+                ipBytes[2] = (byte)(buf[idx + 6] ^ 0xA4);
+                ipBytes[3] = (byte)(buf[idx + 7] ^ 0x42);
+                return new IPEndPoint(new IPAddress(ipBytes), port);
+            }
+
+            // 0x0001 = MAPPED-ADDRESS
+            if (attrType == 0x0001 && attrLen >= 8 && buf[idx + 1] == 0x01)
+            {
+                var port = (buf[idx + 2] << 8) | buf[idx + 3];
+                var ipBytes = new byte[4];
+                Buffer.BlockCopy(buf, idx + 4, ipBytes, 0, 4);
+                return new IPEndPoint(new IPAddress(ipBytes), port);
+            }
+
+            idx += (attrLen + 3) & ~3;
+        }
+
+        return null;
+    }
+
+    private async Task SendP2PHolePunchPingAsync(PeerP2PState state)
+    {
+        var udp = _p2pUdp;
+        if (udp is null || _currentUsernameBytes.Length == 0)
+        {
+            return;
+        }
+
+        var ping = new byte[4 + _currentUsernameBytes.Length];
+        ping[0] = 0xC0;
+        ping[1] = 0x56;
+        ping[2] = 0x01; // P2P Ping
+        ping[3] = (byte)_currentUsernameBytes.Length;
+        Buffer.BlockCopy(_currentUsernameBytes, 0, ping, 4, _currentUsernameBytes.Length);
+
+        try
+        {
+            if (state.LocalEndPoint is not null)
+            {
+                await udp.SendAsync(ping, ping.Length, state.LocalEndPoint);
+            }
+            if (state.PublicEndPoint is not null)
+            {
+                await udp.SendAsync(ping, ping.Length, state.PublicEndPoint);
+            }
+        }
+        catch
+        {
+        }
+    }
+
+    private async Task P2PKeepAliveLoopAsync(UdpClient udp, CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested && IsConnected)
+        {
+            try
+            {
+                await Task.Delay(2000, ct);
+            }
+            catch
+            {
+                break;
+            }
+
+            foreach (var kvp in _p2pPeers)
+            {
+                await SendP2PHolePunchPingAsync(kvp.Value);
+            }
+
+            // Limpa montagens de frames UDP antigas (> 1.5s)
+            var now = Environment.TickCount64;
+            foreach (var asm in _p2pAssemblies)
+            {
+                if (now - asm.Value.CreatedTicks > 1500)
+                {
+                    _p2pAssemblies.TryRemove(asm.Key, out _);
+                }
+            }
+        }
+    }
+
+    private async Task P2PReceiveLoopAsync(UdpClient udp, CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                var res = await udp.ReceiveAsync(ct);
+                var buf = res.Buffer;
+                if (buf.Length < 4)
+                {
+                    continue;
+                }
+
+                // Resposta STUN (0x0101)
+                if (buf[0] == 0x01 && buf[1] == 0x01)
+                {
+                    var stunEp = TryParseStunBindingResponse(buf);
+                    if (stunEp is not null)
+                    {
+                        var prev = _discoveredStunPublicEndpoint;
+                        _discoveredStunPublicEndpoint = stunEp;
+                        if (prev is null || !prev.Equals(stunEp))
+                        {
+                            var localEp = (IPEndPoint?)udp.Client.LocalEndPoint;
+                            await SendTextAsync(JsonSerializer.Serialize(new
+                            {
+                                type = "p2p_endpoint",
+                                publicIp = stunEp.Address.ToString(),
+                                publicPort = stunEp.Port,
+                                localIp = GetBestLocalIPv4Address(),
+                                localPort = localEp?.Port ?? 0,
+                                isReply = true
+                            }));
+                        }
+                    }
+                    continue;
+                }
+
+                if (buf[0] != 0xC0 || buf[1] != 0x56)
+                {
+                    continue;
+                }
+
+                var p2pKind = buf[2];
+                if (p2pKind == 0x01) // P2P Ping -> responde Pong e ativa o endpoint!
+                {
+                    var nameLen = buf[3];
+                    if (4 + nameLen <= buf.Length && nameLen > 0)
+                    {
+                        var peerName = Encoding.UTF8.GetString(buf, 4, nameLen);
+                        var state = _p2pPeers.GetOrAdd(peerName, _ => new PeerP2PState());
+                        state.ActiveEndPoint = res.RemoteEndPoint;
+                        Interlocked.Exchange(ref state.LastPongTicks, Environment.TickCount64);
+
+                        var pong = new byte[4 + _currentUsernameBytes.Length];
+                        pong[0] = 0xC0;
+                        pong[1] = 0x56;
+                        pong[2] = 0x02; // P2P Pong
+                        pong[3] = (byte)_currentUsernameBytes.Length;
+                        Buffer.BlockCopy(_currentUsernameBytes, 0, pong, 4, _currentUsernameBytes.Length);
+                        await udp.SendAsync(pong, pong.Length, res.RemoteEndPoint);
+                    }
+                }
+                else if (p2pKind == 0x02) // P2P Pong
+                {
+                    var nameLen = buf[3];
+                    if (4 + nameLen <= buf.Length && nameLen > 0)
+                    {
+                        var peerName = Encoding.UTF8.GetString(buf, 4, nameLen);
+                        var state = _p2pPeers.GetOrAdd(peerName, _ => new PeerP2PState());
+                        state.ActiveEndPoint = res.RemoteEndPoint;
+                        Interlocked.Exchange(ref state.LastPongTicks, Environment.TickCount64);
+                    }
+                }
+                else if (p2pKind == 0x10 && buf.Length > 4) // Pacote de mídia único [0xC0, 0x56, 0x10, ...mediaPayload]
+                {
+                    var media = new byte[buf.Length - 3];
+                    Buffer.BlockCopy(buf, 3, media, 0, media.Length);
+                    DispatchIncomingMediaPacket(media);
+                }
+                else if (p2pKind == 0x11 && buf.Length > 9) // Pacote de mídia fragmentado (frames de vídeo/tela)
+                {
+                    var frameId = (ushort)((buf[3] << 8) | buf[4]);
+                    var chunkIdx = buf[5];
+                    var chunkCount = buf[6];
+                    var mediaType = buf[7];
+                    if (chunkCount is > 0 and <= 64 && chunkIdx < chunkCount)
+                    {
+                        var senderKey = res.RemoteEndPoint.ToString();
+                        var asm = _p2pAssemblies.GetOrAdd((senderKey, frameId), _ => new P2PFrameAssembly
+                        {
+                            MediaType = mediaType,
+                            TotalChunks = chunkCount,
+                            Chunks = new byte[chunkCount][]
+                        });
+
+                        lock (asm)
+                        {
+                            if (asm.Chunks[chunkIdx] is null)
+                            {
+                                var chunkData = new byte[buf.Length - 8];
+                                Buffer.BlockCopy(buf, 8, chunkData, 0, chunkData.Length);
+                                asm.Chunks[chunkIdx] = chunkData;
+                                asm.ReceivedChunks++;
+
+                                if (asm.ReceivedChunks == asm.TotalChunks)
+                                {
+                                    _p2pAssemblies.TryRemove((senderKey, frameId), out _);
+                                    var totalBytes = 1;
+                                    for (var i = 0; i < asm.TotalChunks; i++)
+                                    {
+                                        totalBytes += asm.Chunks[i].Length;
+                                    }
+
+                                    var fullPacket = new byte[totalBytes];
+                                    fullPacket[0] = asm.MediaType;
+                                    var dst = 1;
+                                    for (var i = 0; i < asm.TotalChunks; i++)
+                                    {
+                                        var c = asm.Chunks[i];
+                                        Buffer.BlockCopy(c, 0, fullPacket, dst, c.Length);
+                                        dst += c.Length;
+                                    }
+
+                                    DispatchIncomingMediaPacket(fullPacket);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                if (ct.IsCancellationRequested)
+                {
+                    break;
+                }
+            }
+        }
+    }
+
+    private bool AreAllCallPeersP2PConnected()
+    {
+        if (_p2pUdp is null || _p2pPeers.IsEmpty)
+        {
+            return false;
+        }
+
+        var activeCount = 0;
+        foreach (var kvp in _p2pPeers)
+        {
+            if (!kvp.Value.IsDirectActive)
+            {
+                return false;
+            }
+            activeCount++;
+        }
+
+        return activeCount > 0;
+    }
+
+    private async Task<bool> TrySendMediaOverP2PUdpAsync(byte[] payload)
+    {
+        var udp = _p2pUdp;
+        if (udp is null || payload.Length <= 1 || !AreAllCallPeersP2PConnected())
+        {
+            return false;
+        }
+
+        try
+        {
+            if (payload.Length <= 1300)
+            {
+                var dgram = new byte[3 + payload.Length];
+                dgram[0] = 0xC0;
+                dgram[1] = 0x56;
+                dgram[2] = 0x10;
+                Buffer.BlockCopy(payload, 0, dgram, 3, payload.Length);
+
+                foreach (var kvp in _p2pPeers)
+                {
+                    var ep = kvp.Value.ActiveEndPoint;
+                    if (ep is not null && kvp.Value.IsDirectActive)
+                    {
+                        await udp.SendAsync(dgram, dgram.Length, ep);
+                    }
+                }
+                return true;
+            }
+
+            // Fragmenta quadros JPEG de câmera/tela em fatias de 1200 bytes
+            const int maxSlice = 1200;
+            var rawBodyLen = payload.Length - 1;
+            var chunkCount = (rawBodyLen + maxSlice - 1) / maxSlice;
+            if (chunkCount > 60)
+            {
+                return false;
+            }
+
+            var frameId = (ushort)Interlocked.Increment(ref _p2pFrameSeq);
+            var mediaType = payload[0];
+
+            for (var idx = 0; idx < chunkCount; idx++)
+            {
+                var srcOffset = 1 + idx * maxSlice;
+                var sliceLen = Math.Min(maxSlice, payload.Length - srcOffset);
+                var dgram = new byte[8 + sliceLen];
+                dgram[0] = 0xC0;
+                dgram[1] = 0x56;
+                dgram[2] = 0x11;
+                dgram[3] = (byte)(frameId >> 8);
+                dgram[4] = (byte)(frameId & 0xFF);
+                dgram[5] = (byte)idx;
+                dgram[6] = (byte)chunkCount;
+                dgram[7] = mediaType;
+                Buffer.BlockCopy(payload, srcOffset, dgram, 8, sliceLen);
+
+                foreach (var kvp in _p2pPeers)
+                {
+                    var ep = kvp.Value.ActiveEndPoint;
+                    if (ep is not null && kvp.Value.IsDirectActive)
+                    {
+                        await udp.SendAsync(dgram, dgram.Length, ep);
+                    }
+                }
+            }
+
+            return true;
+        }
+        catch
+        {
+            return false;
         }
     }
 
