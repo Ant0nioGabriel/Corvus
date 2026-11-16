@@ -473,11 +473,12 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private int _autoReconnectRunning;
     private string? _voiceChannelToRejoin;
 
+    private Task? _updateDownloadTask;
+
     private async Task CheckForUpdatesAsync()
     {
         try
         {
-            await Task.Delay(TimeSpan.FromSeconds(6)).ConfigureAwait(false);
             var source = new Velopack.Sources.SimpleWebSource("https://corvus-v51b.onrender.com/updates");
             var mgr = new Velopack.UpdateManager(source);
             if (!mgr.IsInstalled)
@@ -492,18 +493,25 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                     var newVersion = await mgr.CheckForUpdatesAsync().ConfigureAwait(false);
                     if (newVersion is not null)
                     {
-                        await mgr.DownloadUpdatesAsync(newVersion).ConfigureAwait(false);
                         _pendingUpdateManager = mgr;
                         _pendingUpdate = newVersion;
+                        _updateDownloadTask = mgr.DownloadUpdatesAsync(newVersion);
 
                         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
                         {
-                            UpdateTooltipText = $"Atualização v{newVersion.TargetFullRelease.Version} pronta — Clique para atualizar e reiniciar";
+                            UpdateTooltipText = $"Atualização v{newVersion.TargetFullRelease.Version} disponível — Baixando...";
                             IsUpdateAvailable = true;
                             if (!_networkClient.IsConnected && !_manualDisconnectRequested && !IsAuthScreenVisible)
                             {
                                 _ = EnsureAutoReconnectAsync();
                             }
+                        });
+
+                        await _updateDownloadTask.ConfigureAwait(false);
+
+                        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                        {
+                            UpdateTooltipText = $"Atualização v{newVersion.TargetFullRelease.Version} pronta — Clique para atualizar e reiniciar";
                         });
                         return;
                     }
@@ -512,7 +520,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 {
                 }
 
-                await Task.Delay(TimeSpan.FromMinutes(2)).ConfigureAwait(false);
+                await Task.Delay(TimeSpan.FromSeconds(15)).ConfigureAwait(false);
             }
         }
         catch
@@ -521,12 +529,27 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     }
 
     [RelayCommand]
-    private void ApplyUpdateAndRestart()
+    private async Task ApplyUpdateAndRestart()
     {
-        if (_pendingUpdateManager is not null && _pendingUpdate is not null)
+        if (_pendingUpdateManager is null || _pendingUpdate is null)
         {
-            _pendingUpdateManager.ApplyUpdatesAndRestart(_pendingUpdate);
+            return;
         }
+
+        if (_updateDownloadTask is not null && !_updateDownloadTask.IsCompleted)
+        {
+            UpdateTooltipText = $"Baixando atualização v{_pendingUpdate.TargetFullRelease.Version}...";
+            try
+            {
+                await _updateDownloadTask;
+            }
+            catch
+            {
+                return;
+            }
+        }
+
+        _pendingUpdateManager.ApplyUpdatesAndRestart(_pendingUpdate);
     }
 
     private async Task EnsureAutoReconnectAsync()

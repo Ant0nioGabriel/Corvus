@@ -721,6 +721,7 @@ public partial class MainViewModel
     [RelayCommand]
     private async Task LogoutAccount()
     {
+        _manualDisconnectRequested = true;
         IsUserProfileCardOpen = false;
         IsAudioSettingsModalOpen = false;
         if (_networkClient.IsConnected)

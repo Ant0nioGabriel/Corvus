@@ -2779,6 +2779,20 @@
                                         Foreground="#f4f4f5"
                                         FontWeight="SemiBold" FontSize="12" Padding="12,6" CornerRadius="4"/>
                             </Grid>
+
+                            <Separator Background="#3c2f42" Height="1" Margin="0,2"/>
+
+                            <Grid ColumnDefinitions="*, Auto" VerticalAlignment="Center">
+                                <TextBlock Grid.Column="0" Text="{Binding UserEmail, StringFormat='Conta: {0}'}"
+                                           Foreground="#a1a1aa" FontSize="11" VerticalAlignment="Center"
+                                           TextTrimming="CharacterEllipsis"/>
+                                <Button Grid.Column="1" Content="🚪 Deslogar da conta"
+                                        Command="{Binding LogoutAccountCommand}"
+                                        Background="#3b1419" BorderBrush="#ef4444" BorderThickness="1"
+                                        Foreground="#fca5a5"
+                                        FontWeight="SemiBold" FontSize="12" Padding="12,6" CornerRadius="4"
+                                        ToolTip.Tip="Sair da sua conta atual e voltar para a tela de login"/>
+                            </Grid>
                         </StackPanel>
                     </Border>
 
