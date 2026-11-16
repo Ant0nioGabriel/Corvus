@@ -35,10 +35,12 @@ public static class WindowEnumerationService
 
         EnumWindows((hWnd, _) =>
         {
-            if (hWnd == currentProcessMainWindow || !IsWindowVisible(hWnd) || IsIconic(hWnd))
+            if (hWnd == currentProcessMainWindow || !IsWindowVisible(hWnd))
             {
                 return true;
             }
+
+            var isMinimized = IsIconic(hWnd);
 
             var exStyle = GetWindowLongPtr(hWnd, GwlExStyle).ToInt64();
             if ((exStyle & WsExToolWindow) != 0)
@@ -46,7 +48,7 @@ public static class WindowEnumerationService
                 return true;
             }
 
-            if (DwmGetWindowAttribute(hWnd, DwmwaCloaked, out var cloaked, sizeof(int)) == 0 && cloaked != 0)
+            if (!isMinimized && DwmGetWindowAttribute(hWnd, DwmwaCloaked, out var cloaked, sizeof(int)) == 0 && cloaked != 0)
             {
                 return true;
             }
@@ -60,12 +62,28 @@ public static class WindowEnumerationService
             var builder = new StringBuilder(length + 1);
             GetWindowText(hWnd, builder, builder.Capacity);
             var title = builder.ToString().Trim();
-            if (string.IsNullOrWhiteSpace(title) || title == "Program Manager")
+            if (string.IsNullOrWhiteSpace(title) ||
+                title == "Program Manager" ||
+                title == "Windows Input Experience" ||
+                title == "Microsoft Text Input Application")
             {
                 return true;
             }
 
-            if (!GetWindowRect(hWnd, out var rect))
+            Rect rect;
+            if (isMinimized)
+            {
+                var placement = new WindowPlacement { Length = Marshal.SizeOf<WindowPlacement>() };
+                if (GetWindowPlacement(hWnd, ref placement))
+                {
+                    rect = placement.RcNormalPosition;
+                }
+                else
+                {
+                    rect = new Rect { Left = 0, Top = 0, Right = 1280, Bottom = 720 };
+                }
+            }
+            else if (!GetWindowRect(hWnd, out rect))
             {
                 return true;
             }
@@ -74,10 +92,17 @@ public static class WindowEnumerationService
             var height = rect.Bottom - rect.Top;
             if (width < 100 || height < 100)
             {
-                return true;
+                if (!isMinimized)
+                {
+                    return true;
+                }
+                width = 1280;
+                height = 720;
             }
 
-            var thumbnail = CaptureWindowThumbnail(hWnd, width, height);
+            var thumbnail = isMinimized
+                ? CaptureMinimizedThumbnail(hWnd)
+                : CaptureWindowThumbnail(hWnd, width, height);
             results.Add(new ScreenCaptureSource(
                 CaptureSourceKind.Window,
                 title,
@@ -123,6 +148,42 @@ public static class WindowEnumerationService
         }, IntPtr.Zero);
 
         return results;
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static WriteableBitmap? CaptureMinimizedThumbnail(IntPtr hWnd)
+    {
+        try
+        {
+            using var card = new GdiBitmap(ThumbnailWidth, ThumbnailHeight, GdiPixelFormat.Format32bppArgb);
+            using (var g = GdiGraphics.FromImage(card))
+            {
+                g.Clear(System.Drawing.Color.FromArgb(255, 16, 16, 22));
+                var hIcon = SendMessage(hWnd, 0x007F, (IntPtr)1, IntPtr.Zero); // WM_GETICON ICON_BIG
+                if (hIcon == IntPtr.Zero)
+                {
+                    hIcon = SendMessage(hWnd, 0x007F, IntPtr.Zero, IntPtr.Zero); // ICON_SMALL
+                }
+                if (hIcon == IntPtr.Zero)
+                {
+                    hIcon = GetClassLongPtr(hWnd, -14); // GCLP_HICON
+                }
+                if (hIcon != IntPtr.Zero)
+                {
+                    using var icon = System.Drawing.Icon.FromHandle(hIcon);
+                    var iconSize = 64;
+                    var x = (ThumbnailWidth - iconSize) / 2;
+                    var y = (ThumbnailHeight - iconSize) / 2;
+                    g.DrawIcon(icon, new GdiRectangle(x, y, iconSize, iconSize));
+                }
+            }
+
+            return ConvertResizeToAvaloniaBitmap(card, ThumbnailWidth, ThumbnailHeight);
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     [SupportedOSPlatform("windows")]
@@ -223,8 +284,35 @@ public static class WindowEnumerationService
         public int Bottom;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PointStruct
+    {
+        public int X;
+        public int Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WindowPlacement
+    {
+        public int Length;
+        public int Flags;
+        public int ShowCmd;
+        public PointStruct PtMinPosition;
+        public PointStruct PtMaxPosition;
+        public Rect RcNormalPosition;
+    }
+
     [DllImport("user32.dll")]
     private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetWindowPlacement(IntPtr hWnd, ref WindowPlacement lpwndpl);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SendMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll", EntryPoint = "GetClassLongPtr")]
+    private static extern IntPtr GetClassLongPtr(IntPtr hWnd, int nIndex);
 
     [DllImport("user32.dll")]
     private static extern bool IsWindowVisible(IntPtr hWnd);

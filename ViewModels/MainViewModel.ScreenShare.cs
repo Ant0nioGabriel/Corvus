@@ -274,7 +274,7 @@ public partial class MainViewModel
     {
         IsWatchingRemoteStream = true;
         ShowWatchStreamInvite = false;
-        await _networkClient.SetWatchingStreamAsync(true);
+        await _networkClient.SetWatchingStreamAsync(true, _remoteStreamerName);
     }
 
     [RelayCommand]
@@ -285,19 +285,30 @@ public partial class MainViewModel
             return;
         }
 
+        if (!string.Equals(_remoteStreamerName, member.Username, StringComparison.OrdinalIgnoreCase))
+        {
+            var oldFrame = RemoteScreenFrame;
+            RemoteScreenFrame = null;
+            oldFrame?.Dispose();
+        }
+
+        _remoteStreamerName = member.Username;
+        _focusedStageTileId = $"s:{member.Username}";
         await WatchRemoteStream();
+        RebuildStageTiles();
     }
 
     [RelayCommand]
     private async Task StopWatchingRemoteStream()
     {
         IsWatchingRemoteStream = false;
+        _remoteStreamerName = null;
         var oldFrame = RemoteScreenFrame;
         RemoteScreenFrame = null;
         oldFrame?.Dispose();
         _streamAudioService.StopViewerPlayback();
         ShowWatchStreamInvite = IsSomeoneStreamingInChannel && !IsScreenSharing;
-        await _networkClient.SetWatchingStreamAsync(false);
+        await _networkClient.SetWatchingStreamAsync(false, null);
     }
 
     [RelayCommand]

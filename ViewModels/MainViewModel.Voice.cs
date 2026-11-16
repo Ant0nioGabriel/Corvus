@@ -1357,16 +1357,35 @@ public partial class MainViewModel
             oldCam?.Dispose();
         }
 
-        if (activeStreamer is not null && !IsScreenSharing)
+        var selectedStreamer = !string.IsNullOrWhiteSpace(_remoteStreamerName)
+            ? members.FirstOrDefault(m =>
+                m.Username.Equals(_remoteStreamerName, StringComparison.OrdinalIgnoreCase) &&
+                m.IsStreaming &&
+                (m.Channel == _activeChannelName ||
+                 (IsInDirectCall && m.Channel.StartsWith("direct-call:", StringComparison.Ordinal))))
+            : activeStreamer;
+
+        if (IsWatchingRemoteStream && selectedStreamer is null)
+        {
+            IsWatchingRemoteStream = false;
+            _remoteStreamerName = null;
+            var oldFrame = RemoteScreenFrame;
+            RemoteScreenFrame = null;
+            oldFrame?.Dispose();
+            _streamAudioService.StopViewerPlayback();
+        }
+
+        if (activeStreamer is not null)
         {
             IsSomeoneStreamingInChannel = true;
-            RemoteStreamerLabel = $"{activeStreamer.Username} está transmitindo";
-            ShowWatchStreamInvite = !IsWatchingRemoteStream;
+            RemoteStreamerLabel = $"{(selectedStreamer ?? activeStreamer).Username} está transmitindo";
+            ShowWatchStreamInvite = !IsWatchingRemoteStream && !IsScreenSharing;
         }
         else
         {
             IsSomeoneStreamingInChannel = false;
             ShowWatchStreamInvite = false;
+            _remoteStreamerName = null;
             if (IsWatchingRemoteStream)
             {
                 IsWatchingRemoteStream = false;

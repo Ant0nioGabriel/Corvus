@@ -476,12 +476,13 @@ public sealed class CorvusNetworkClient : IDisposable
         await SendTextAsync(payload);
     }
 
-    public async Task SetWatchingStreamAsync(bool watching)
+    public async Task SetWatchingStreamAsync(bool watching, string? streamerUsername = null)
     {
         var payload = JsonSerializer.Serialize(new
         {
             type = "watch_stream",
-            watching
+            watching,
+            streamer = streamerUsername
         });
         await SendTextAsync(payload);
     }

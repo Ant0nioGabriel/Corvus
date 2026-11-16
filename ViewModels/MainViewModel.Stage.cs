@@ -474,13 +474,23 @@ public partial class MainViewModel
             return;
         }
 
-        if (tile.IsStream && !tile.IsLocal && !IsWatchingRemoteStream)
+        if (tile.IsStream && !tile.IsLocal)
         {
-            _remoteStreamerName = tile.Username;
-            _focusedStageTileId = tile.Id;
-            await WatchRemoteStream();
-            RebuildStageTiles();
-            return;
+            var switchingStreamer = !IsWatchingRemoteStream ||
+                                    !string.Equals(_remoteStreamerName, tile.Username, StringComparison.OrdinalIgnoreCase);
+            if (switchingStreamer)
+            {
+                var oldFrame = RemoteScreenFrame;
+                RemoteScreenFrame = null;
+                oldFrame?.Dispose();
+
+                _remoteStreamerName = tile.Username;
+                _forceStageGridView = false;
+                _focusedStageTileId = tile.Id;
+                await WatchRemoteStream();
+                RebuildStageTiles();
+                return;
+            }
         }
 
         if (FocusedStageTile is not null && ReferenceEquals(FocusedStageTile, tile))

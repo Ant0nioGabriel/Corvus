@@ -1101,9 +1101,11 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
                 {
                     foreach (var c in clients.Values.Where(c => c.Channel == sender.Channel))
                     {
-                        if (!clients.Values.Any(other => other.Channel == sender.Channel && other.IsStreaming))
+                        if (string.Equals(c.WatchingStreamerUsername, sender.Username, StringComparison.OrdinalIgnoreCase) ||
+                            !clients.Values.Any(other => other.Channel == sender.Channel && other.IsStreaming))
                         {
                             c.IsWatchingStream = false;
+                            c.WatchingStreamerUsername = null;
                         }
                     }
                 }
@@ -1113,6 +1115,7 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
                     foreach (var c in clients.Values.Where(c => c.Channel == sender.Channel && c.Id != sender.Id))
                     {
                         c.IsWatchingStream = true;
+                        c.WatchingStreamerUsername = sender.Username;
                     }
                 }
                 Console.WriteLine($"[🖥️] {sender.Username} transmissão ativa = {sender.IsStreaming}");
@@ -1121,7 +1124,12 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
 
             case "watch_stream":
                 sender.IsWatchingStream = root.GetProperty("watching").GetBoolean();
-                Console.WriteLine($"[👁️] {sender.Username} assistindo transmissão = {sender.IsWatchingStream}");
+                sender.WatchingStreamerUsername = sender.IsWatchingStream &&
+                                                  root.TryGetProperty("streamer", out var streamerProp) &&
+                                                  streamerProp.ValueKind == JsonValueKind.String
+                    ? streamerProp.GetString()
+                    : null;
+                Console.WriteLine($"[👁️] {sender.Username} assistindo transmissão = {sender.IsWatchingStream} (streamer={sender.WatchingStreamerUsername ?? "qualquer"})");
                 break;
 
             case "camera_status":
@@ -1593,11 +1601,21 @@ void ForwardMediaToChannelAsync(ConnectedClient sender, byte[] payload)
             continue;
         }
 
-        // Vídeo da tela (1) e Áudio da tela (2 ou 8) vão para quem está assistindo (ou para o amigo na ligação direta);
+        // Vídeo da tela (1) e Áudio da tela (2 ou 8) vão apenas para quem está assistindo aquele transmissor específico (ou para o amigo na ligação direta);
         // Voz (3/5/6/7) e Câmera (4) vão para todos na mesma sala/ligação!
-        if (!isVoiceOrCamera && !other.IsWatchingStream && !isDirectCallChannel)
+        if (!isVoiceOrCamera)
         {
-            continue;
+            if (!other.IsWatchingStream && !isDirectCallChannel)
+            {
+                continue;
+            }
+
+            if (other.IsWatchingStream &&
+                !string.IsNullOrWhiteSpace(other.WatchingStreamerUsername) &&
+                !other.WatchingStreamerUsername.Equals(sender.Username, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
         }
 
         // Se for quadro de vídeo (1 ou 4) e o socket do destinatário já estiver ocupado enviando algo (ex: voz),
@@ -2731,6 +2749,7 @@ sealed class ConnectedClient
     public string? ActiveCallId { get; set; }
     public bool IsStreaming { get; set; }
     public bool IsWatchingStream { get; set; }
+    public string? WatchingStreamerUsername { get; set; }
     public bool IsSpeaking { get; set; }
     public bool IsCameraOn { get; set; }
     public HashSet<string> JoinedServers { get; } = new(StringComparer.OrdinalIgnoreCase) { "CORVUS" };
