@@ -54,8 +54,26 @@ public partial class MainViewModel
             if (SetProperty(ref _remoteStreamVolumePercent, clamped))
             {
                 _streamAudioService.ViewerVolume = (float)(clamped / 100.0);
+                if (clamped > 0.5 && IsRemoteStreamMuted)
+                {
+                    IsRemoteStreamMuted = false;
+                    _streamAudioService.ViewerMuted = false;
+                    RemoteStreamMuteButtonText = "🔊 Som ativo";
+                    RemoteStreamMuteBackground = "#232428";
+                }
+                OnPropertyChanged(nameof(IsRemoteStreamAudioSilenced));
+                OnPropertyChanged(nameof(StreamVolumeIconFill));
             }
         }
+    }
+
+    public bool IsRemoteStreamAudioSilenced => IsRemoteStreamMuted || RemoteStreamVolumePercent <= 0.5;
+    public string StreamVolumeIconFill => IsRemoteStreamAudioSilenced ? "#ef4444" : "#d4d4d8";
+
+    partial void OnIsRemoteStreamMutedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsRemoteStreamAudioSilenced));
+        OnPropertyChanged(nameof(StreamVolumeIconFill));
     }
 
     public ObservableCollection<ScreenResolutionOption> ResolutionOptions { get; } = new()

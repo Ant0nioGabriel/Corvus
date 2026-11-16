@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
@@ -140,19 +141,36 @@ public sealed class ScreenShareService : IDisposable
         {
             var isWindowCapture = source is { Kind: CaptureSourceKind.Window } &&
                                   source.WindowHandle != IntPtr.Zero;
+            var activeWindowHandle = source?.WindowHandle ?? IntPtr.Zero;
+            var initialWindowTitle = source?.Title ?? string.Empty;
+            var initialProcessName = isWindowCapture ? TryGetProcessName(activeWindowHandle) : string.Empty;
+            var isLeagueOfLegends = isWindowCapture && (
+                initialWindowTitle.Contains("League of Legends", StringComparison.OrdinalIgnoreCase) ||
+                initialProcessName.Contains("LeagueClient", StringComparison.OrdinalIgnoreCase) ||
+                initialProcessName.Equals("League of Legends", StringComparison.OrdinalIgnoreCase));
+
             var sourceX = source?.BoundsX ?? 0;
             var sourceY = source?.BoundsY ?? 0;
             var sourceWidth = source is { BoundsWidth: > 0 } ? source.BoundsWidth : GetSystemMetrics(0);
             var sourceHeight = source is { BoundsHeight: > 0 } ? source.BoundsHeight : GetSystemMetrics(1);
 
-            if (isWindowCapture && GetWindowRect(source!.WindowHandle, out var winRect))
+            if (isWindowCapture)
             {
-                var w = winRect.Right - winRect.Left;
-                var h = winRect.Bottom - winRect.Top;
-                if (w > 0 && h > 0)
+                activeWindowHandle = ResolveTargetWindowHandle(
+                    activeWindowHandle,
+                    initialWindowTitle,
+                    initialProcessName,
+                    isLeagueOfLegends);
+
+                if (GetWindowRect(activeWindowHandle, out var winRect))
                 {
-                    sourceWidth = w;
-                    sourceHeight = h;
+                    var w = winRect.Right - winRect.Left;
+                    var h = winRect.Bottom - winRect.Top;
+                    if (w > 0 && h > 0)
+                    {
+                        sourceWidth = w;
+                        sourceHeight = h;
+                    }
                 }
             }
 
@@ -173,75 +191,118 @@ public sealed class ScreenShareService : IDisposable
             var useDxgi = dxgiCapturer is not null &&
                           dxgiCapturer.TryInitialize(sourceX, sourceY, sourceWidth, sourceHeight);
 
-            using var screenBitmap = new GdiBitmap(
+            var screenBitmap = new GdiBitmap(
                 sourceWidth, sourceHeight, GdiPixelFormat.Format32bppArgb);
-            using var resizedBitmap = needsResize
+            var resizedBitmap = needsResize
                 ? new GdiBitmap(captureWidth, captureHeight, GdiPixelFormat.Format32bppArgb)
                 : null;
-            using var screenGraphics = GdiGraphics.FromImage(screenBitmap);
-            using var resizeGraphics = resizedBitmap is not null
+            var screenGraphics = GdiGraphics.FromImage(screenBitmap);
+            var resizeGraphics = resizedBitmap is not null
                 ? GdiGraphics.FromImage(resizedBitmap)
                 : null;
 
-            if (resizeGraphics is not null)
+            try
             {
-                resizeGraphics.CompositingMode = GdiCompositingMode.SourceCopy;
-                resizeGraphics.CompositingQuality = GdiCompositingQuality.HighSpeed;
-                resizeGraphics.InterpolationMode = GdiInterpolationMode.Bilinear;
-                resizeGraphics.SmoothingMode = GdiSmoothingMode.None;
-                resizeGraphics.PixelOffsetMode = GdiPixelOffsetMode.HighSpeed;
-            }
-
-            var jpegEncoder = ImageCodecInfo.GetImageEncoders()
-                .FirstOrDefault(c => c.FormatID == ImageFormat.Jpeg.Guid);
-            using var jpegParams = new EncoderParameters(1);
-            // Em 1080p/1440p usa qualidade 48L para manter pacotes leves (~35KB) e não atrasar o áudio no WebSocket
-            var quality = captureWidth >= 1920 ? 48L : 58L;
-            jpegParams.Param[0] = new EncoderParameter(Encoder.Quality, quality);
-
-            var outputBitmaps = new[]
-            {
-                new WriteableBitmap(
-                    new PixelSize(captureWidth, captureHeight),
-                    new Vector(96, 96),
-                    Avalonia.Platform.PixelFormat.Bgra8888,
-                    AlphaFormat.Opaque),
-                new WriteableBitmap(
-                    new PixelSize(captureWidth, captureHeight),
-                    new Vector(96, 96),
-                    Avalonia.Platform.PixelFormat.Bgra8888,
-                    AlphaFormat.Opaque)
-            };
-
-            var bufferIndex = 0;
-            var rowBytes = captureWidth * 4;
-            var frameBuffer = new byte[rowBytes * captureHeight];
-
-            var fpsMeasureStopwatch = Stopwatch.StartNew();
-            var framesInWindow = 0;
-            double currentMeasuredFps = targetFps;
-            ulong lastEncodedHash = 0;
-            var lastEncodedTicks = 0L;
-            var keyframeIntervalTicks = Stopwatch.Frequency * 2L;
-
-            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1.0 / targetFps));
-
-            while (await timer.WaitForNextTickAsync(token))
-            {
-                var frameChanged = true;
-
-                if (isWindowCapture)
+                if (resizeGraphics is not null)
                 {
-                    var hdc = screenGraphics.GetHdc();
-                    try
-                    {
-                        PrintWindow(source!.WindowHandle, hdc, PwRenderFullContent);
-                    }
-                    finally
-                    {
-                        screenGraphics.ReleaseHdc(hdc);
-                    }
+                    resizeGraphics.CompositingMode = GdiCompositingMode.SourceCopy;
+                    resizeGraphics.CompositingQuality = GdiCompositingQuality.HighSpeed;
+                    resizeGraphics.InterpolationMode = GdiInterpolationMode.Bilinear;
+                    resizeGraphics.SmoothingMode = GdiSmoothingMode.None;
+                    resizeGraphics.PixelOffsetMode = GdiPixelOffsetMode.HighSpeed;
                 }
+
+                var jpegEncoder = ImageCodecInfo.GetImageEncoders()
+                    .FirstOrDefault(c => c.FormatID == ImageFormat.Jpeg.Guid);
+                using var jpegParams = new EncoderParameters(1);
+                // Em 1080p/1440p usa qualidade 48L para manter pacotes leves (~35KB) e não atrasar o áudio no WebSocket
+                var quality = captureWidth >= 1920 ? 48L : 58L;
+                jpegParams.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, quality);
+
+                var outputBitmaps = new[]
+                {
+                    new WriteableBitmap(
+                        new PixelSize(captureWidth, captureHeight),
+                        new Vector(96, 96),
+                        Avalonia.Platform.PixelFormat.Bgra8888,
+                        AlphaFormat.Opaque),
+                    new WriteableBitmap(
+                        new PixelSize(captureWidth, captureHeight),
+                        new Vector(96, 96),
+                        Avalonia.Platform.PixelFormat.Bgra8888,
+                        AlphaFormat.Opaque)
+                };
+
+                var bufferIndex = 0;
+                var rowBytes = captureWidth * 4;
+                var frameBuffer = new byte[rowBytes * captureHeight];
+
+                var fpsMeasureStopwatch = Stopwatch.StartNew();
+                var framesInWindow = 0;
+                double currentMeasuredFps = targetFps;
+                ulong lastEncodedHash = 0;
+                var lastEncodedTicks = 0L;
+                var lastWindowResolveTicks = 0L;
+                var windowResolveIntervalTicks = Stopwatch.Frequency / 2L;
+                var keyframeIntervalTicks = Stopwatch.Frequency * 2L;
+
+                using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1.0 / targetFps));
+
+                while (await timer.WaitForNextTickAsync(token))
+                {
+                    var frameChanged = true;
+
+                    if (isWindowCapture)
+                    {
+                        var nowResolveTicks = Stopwatch.GetTimestamp();
+                        if (nowResolveTicks - lastWindowResolveTicks >= windowResolveIntervalTicks)
+                        {
+                            lastWindowResolveTicks = nowResolveTicks;
+                            activeWindowHandle = ResolveTargetWindowHandle(
+                                activeWindowHandle,
+                                initialWindowTitle,
+                                initialProcessName,
+                                isLeagueOfLegends);
+
+                            if (activeWindowHandle != IntPtr.Zero &&
+                                GetWindowRect(activeWindowHandle, out var curWinRect))
+                            {
+                                var curW = curWinRect.Right - curWinRect.Left;
+                                var curH = curWinRect.Bottom - curWinRect.Top;
+                                if (curW >= 100 && curH >= 100 && (curW != sourceWidth || curH != sourceHeight))
+                                {
+                                    sourceWidth = curW;
+                                    sourceHeight = curH;
+                                    screenGraphics.Dispose();
+                                    screenBitmap.Dispose();
+                                    screenBitmap = new GdiBitmap(sourceWidth, sourceHeight, GdiPixelFormat.Format32bppArgb);
+                                    screenGraphics = GdiGraphics.FromImage(screenBitmap);
+
+                                    needsResize = sourceWidth != captureWidth || sourceHeight != captureHeight;
+                                    if (needsResize && resizedBitmap is null)
+                                    {
+                                        resizedBitmap = new GdiBitmap(captureWidth, captureHeight, GdiPixelFormat.Format32bppArgb);
+                                        resizeGraphics = GdiGraphics.FromImage(resizedBitmap);
+                                        resizeGraphics.CompositingMode = GdiCompositingMode.SourceCopy;
+                                        resizeGraphics.CompositingQuality = GdiCompositingQuality.HighSpeed;
+                                        resizeGraphics.InterpolationMode = GdiInterpolationMode.Bilinear;
+                                        resizeGraphics.SmoothingMode = GdiSmoothingMode.None;
+                                        resizeGraphics.PixelOffsetMode = GdiPixelOffsetMode.HighSpeed;
+                                    }
+                                }
+                            }
+                        }
+
+                        var hdc = screenGraphics.GetHdc();
+                        try
+                        {
+                            PrintWindow(activeWindowHandle, hdc, PwRenderFullContent);
+                        }
+                        finally
+                        {
+                            screenGraphics.ReleaseHdc(hdc);
+                        }
+                    }
                 else if (useDxgi && dxgiCapturer is not null)
                 {
                     var dxgiStatus = dxgiCapturer.TryCaptureFrame(screenBitmap);
@@ -394,6 +455,14 @@ public sealed class ScreenShareService : IDisposable
 
                     FrameCaptured?.Invoke(targetBitmap, metrics);
                 });
+                }
+            }
+            finally
+            {
+                resizeGraphics?.Dispose();
+                resizedBitmap?.Dispose();
+                screenGraphics.Dispose();
+                screenBitmap.Dispose();
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -438,6 +507,135 @@ public sealed class ScreenShareService : IDisposable
         public int Right;
         public int Bottom;
     }
+
+    [SupportedOSPlatform("windows")]
+    private static string TryGetProcessName(IntPtr hWnd)
+    {
+        try
+        {
+            if (hWnd == IntPtr.Zero) return string.Empty;
+            GetWindowThreadProcessId(hWnd, out var pid);
+            if (pid == 0) return string.Empty;
+            using var proc = Process.GetProcessById((int)pid);
+            return proc.ProcessName ?? string.Empty;
+        }
+        catch
+        {
+            return string.Empty;
+        }
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static IntPtr ResolveTargetWindowHandle(
+        IntPtr currentHwnd,
+        string initialTitle,
+        string initialProcessName,
+        bool isLeagueOfLegends)
+    {
+        if (isLeagueOfLegends)
+        {
+            var gameClientHwnd = IntPtr.Zero;
+            var lobbyClientHwnd = IntPtr.Zero;
+
+            EnumWindows((hWnd, _) =>
+            {
+                if (!IsWindowVisible(hWnd) || IsIconic(hWnd))
+                    return true;
+
+                var len = GetWindowTextLength(hWnd);
+                if (len <= 0)
+                    return true;
+
+                var sb = new StringBuilder(len + 1);
+                GetWindowText(hWnd, sb, sb.Capacity);
+                var title = sb.ToString().Trim();
+
+                if (!GetWindowRect(hWnd, out var rect))
+                    return true;
+
+                var w = rect.Right - rect.Left;
+                var h = rect.Bottom - rect.Top;
+                if (w < 200 || h < 200)
+                    return true;
+
+                var procName = TryGetProcessName(hWnd);
+
+                if (title.Contains("League of Legends (TM) Client", StringComparison.OrdinalIgnoreCase) ||
+                    procName.Equals("League of Legends", StringComparison.OrdinalIgnoreCase))
+                {
+                    gameClientHwnd = hWnd;
+                    return false; // Encontrou a janela da partida; para imediatamente
+                }
+
+                if (lobbyClientHwnd == IntPtr.Zero &&
+                    (title.Equals("League of Legends", StringComparison.OrdinalIgnoreCase) ||
+                     procName.StartsWith("LeagueClient", StringComparison.OrdinalIgnoreCase)))
+                {
+                    lobbyClientHwnd = hWnd;
+                }
+
+                return true;
+            }, IntPtr.Zero);
+
+            if (gameClientHwnd != IntPtr.Zero)
+                return gameClientHwnd;
+
+            if (lobbyClientHwnd != IntPtr.Zero)
+                return lobbyClientHwnd;
+        }
+        else if (!IsWindow(currentHwnd) || !IsWindowVisible(currentHwnd) || IsIconic(currentHwnd))
+        {
+            if (!string.IsNullOrWhiteSpace(initialProcessName))
+            {
+                var fallbackHwnd = IntPtr.Zero;
+                EnumWindows((hWnd, _) =>
+                {
+                    if (!IsWindowVisible(hWnd) || IsIconic(hWnd))
+                        return true;
+                    if (!GetWindowRect(hWnd, out var rect))
+                        return true;
+                    if (rect.Right - rect.Left < 200 || rect.Bottom - rect.Top < 200)
+                        return true;
+
+                    var procName = TryGetProcessName(hWnd);
+                    if (procName.Equals(initialProcessName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        fallbackHwnd = hWnd;
+                        return false;
+                    }
+                    return true;
+                }, IntPtr.Zero);
+
+                if (fallbackHwnd != IntPtr.Zero)
+                    return fallbackHwnd;
+            }
+        }
+
+        return currentHwnd;
+    }
+
+    private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsIconic(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern int GetWindowTextLength(IntPtr hWnd);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
 
     [DllImport("user32.dll")]
     private static extern int GetSystemMetrics(int index);

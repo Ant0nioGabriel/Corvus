@@ -634,37 +634,6 @@
                                 <TextBlock Text="Filtro neural RNNoise ativo para eliminar ruídos de fundo do seu microfone."
                                            Foreground="{StaticResource SecondaryTextBrush}" FontSize="12" TextWrapping="Wrap" LineHeight="17"/>
 
-                                <Grid ColumnDefinitions="Auto, *, Auto" VerticalAlignment="Center" Margin="0,4,0,2">
-                                    <TextBlock Grid.Column="0" Text="Ganho:"
-                                               Foreground="{StaticResource PrimaryTextBrush}" FontWeight="Bold" FontSize="12"
-                                               VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                        <Button Command="{Binding SelectAudioGainPresetCommand}" CommandParameter="1"
-                                                Background="{Binding Gain1xBackground}" BorderBrush="{Binding Gain1xBorderBrush}" BorderThickness="2"
-                                                CornerRadius="8" Padding="9,4" Cursor="Hand">
-                                            <TextBlock Text="1.0x" Foreground="#ffffff" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center"/>
-                                        </Button>
-                                        <Button Command="{Binding SelectAudioGainPresetCommand}" CommandParameter="2"
-                                                Background="{Binding Gain2xBackground}" BorderBrush="{Binding Gain2xBorderBrush}" BorderThickness="2"
-                                                CornerRadius="8" Padding="9,4" Cursor="Hand">
-                                            <TextBlock Text="2.0x" Foreground="#ffffff" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center"/>
-                                        </Button>
-                                        <Button Command="{Binding SelectAudioGainPresetCommand}" CommandParameter="3"
-                                                Background="{Binding Gain3xBackground}" BorderBrush="{Binding Gain3xBorderBrush}" BorderThickness="2"
-                                                CornerRadius="8" Padding="9,4" Cursor="Hand">
-                                            <TextBlock Text="3.0x" Foreground="#ffffff" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center"/>
-                                        </Button>
-                                        <Button Command="{Binding SelectAudioGainPresetCommand}" CommandParameter="4"
-                                                Background="{Binding Gain4xBackground}" BorderBrush="{Binding Gain4xBorderBrush}" BorderThickness="2"
-                                                CornerRadius="8" Padding="9,4" Cursor="Hand">
-                                            <TextBlock Text="4.0x" Foreground="#ffffff" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center"/>
-                                        </Button>
-                                    </StackPanel>
-                                    <TextBlock Grid.Column="2" Text="{Binding AudioGainLabelText}"
-                                               Foreground="{StaticResource AccentBrush}" FontWeight="Bold" FontSize="12"
-                                               VerticalAlignment="Center" Margin="6,0,0,0"/>
-                                </Grid>
-
                                 <TextBlock Text="Teste de Microfone"
                                            Foreground="{StaticResource PrimaryTextBrush}" FontWeight="Bold" FontSize="12" Margin="0,2,0,0"/>
 
@@ -673,11 +642,10 @@
                                             Command="{Binding ToggleMicTestCommand}"
                                             Background="{StaticResource RaisedSurfaceBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
                                             Foreground="{StaticResource PrimaryTextBrush}" FontWeight="SemiBold" FontSize="12"
-                                            Padding="12,6" CornerRadius="4" Margin="0,0,10,0"/>
+                                            Padding="10,6" CornerRadius="4" Margin="0,0,8,0"/>
 
-                                    <Grid Grid.Column="1" Width="136" Height="18" HorizontalAlignment="Left" VerticalAlignment="Center">
-                                        <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-                                            <Border Width="3" Height="14" CornerRadius="1.5" Background="#27272a"/>
+                                    <Grid Grid.Column="1" Height="18" HorizontalAlignment="Stretch" ClipToBounds="True" VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                                             <Border Width="3" Height="14" CornerRadius="1.5" Background="#27272a"/>
                                             <Border Width="3" Height="14" CornerRadius="1.5" Background="#27272a"/>
                                             <Border Width="3" Height="14" CornerRadius="1.5" Background="#27272a"/>
@@ -697,8 +665,7 @@
                                         </StackPanel>
 
                                         <Border Width="{Binding MicTestMeterWidth}" ClipToBounds="True" HorizontalAlignment="Left">
-                                            <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-                                                <Border Width="3" Height="14" CornerRadius="1.5" Background="{StaticResource AccentBrush}"/>
+                                            <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                                                 <Border Width="3" Height="14" CornerRadius="1.5" Background="{StaticResource AccentBrush}"/>
                                                 <Border Width="3" Height="14" CornerRadius="1.5" Background="{StaticResource AccentBrush}"/>
                                                 <Border Width="3" Height="14" CornerRadius="1.5" Background="{StaticResource AccentBrush}"/>
@@ -720,9 +687,10 @@
                                     </Grid>
                                 </Grid>
 
-                                <Grid ColumnDefinitions="*, Auto">
+                                <Grid ColumnDefinitions="*, Auto" ColumnSpacing="8">
                                     <TextBlock Grid.Column="0" Text="Motor Neural: RNNoise"
                                                Foreground="#a1a1aa" FontWeight="SemiBold" FontSize="11"
+                                               TextTrimming="CharacterEllipsis" MaxLines="1"
                                                VerticalAlignment="Center"/>
                                     <TextBlock Grid.Column="1" Text="Corvus Audio"
                                                Foreground="{StaticResource AccentBrush}" FontSize="11" FontWeight="SemiBold"
@@ -1785,62 +1753,132 @@
                             </Border>
 
                             <Grid IsVisible="{Binding IsStageFocusView}" RowDefinitions="*,Auto" RowSpacing="10">
-                                <Button Grid.Row="0" Command="{Binding FocusStageTileCommand}"
-                                        CommandParameter="{Binding FocusedStageTile}"
-                                        ContextRequested="UserItem_ContextRequested"
-                                        Background="Transparent" BorderThickness="0" Padding="0"
-                                        HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
-                                    <Border Background="{StaticResource RaisedSurfaceBrush}"
-                                            BorderBrush="{Binding FocusedStageTile.IsFocusedBorderBrush}"
-                                            BorderThickness="{Binding StageTileBorderThickness}"
-                                            CornerRadius="{Binding StageTileCornerRadius}" ClipToBounds="True">
-                                        <Grid>
-                                                    <Image Source="{Binding CurrentScreenFrame}"
-                                                           IsVisible="{Binding FocusedStageTile.ShowLocalScreen}"
-                                                           Stretch="Uniform"/>
-                                                    <Image Source="{Binding RemoteScreenFrame}"
-                                                           IsVisible="{Binding FocusedStageTile.ShowRemoteScreen}"
-                                                           Stretch="Uniform"/>
-                                                    <Image Source="{Binding CurrentCameraFrame}"
-                                                           IsVisible="{Binding FocusedStageTile.ShowLocalCamera}"
-                                                           Stretch="UniformToFill"/>
-                                                    <Image Source="{Binding RemoteCameraFrame}"
-                                                           IsVisible="{Binding FocusedStageTile.ShowRemoteCamera}"
-                                                           Stretch="UniformToFill"/>
-                                                    <Border IsVisible="{Binding FocusedStageTile.ShowAvatar}"
-                                                            Width="96" Height="96" CornerRadius="48"
-                                                            Background="{StaticResource SidebarBrush}"
-                                                            HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                            ClipToBounds="True">
-                                                        <Grid>
-                                                            <Image Source="{Binding FocusedStageTile.AvatarBitmap}"
-                                                                   IsVisible="{Binding FocusedStageTile.HasCustomAvatar}"
-                                                                   Stretch="UniformToFill"/>
-                                                            <TextBlock Text="{Binding FocusedStageTile.Username}"
-                                                                       IsVisible="{Binding !FocusedStageTile.HasCustomAvatar}"
-                                                                       Foreground="{StaticResource PrimaryTextBrush}"
-                                                                       FontWeight="Bold" HorizontalAlignment="Center"
-                                                                       VerticalAlignment="Center"/>
-                                                        </Grid>
-                                                    </Border>
-                                                    <Border IsVisible="{Binding FocusedStageTile.ShowWatchOverlay}"
-                                                            Background="#99000000">
-                                                        <TextBlock Text="▶ Clique para assistir à transmissão"
-                                                                   Foreground="White" FontWeight="SemiBold"
-                                                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                                    </Border>
-                                            <Border Background="#aa111116" Padding="12,8" VerticalAlignment="Bottom"
-                                                    IsVisible="{Binding AreCallControlsVisible}">
-                                                <Grid ColumnDefinitions="*,Auto">
-                                                    <TextBlock Text="{Binding FocusedStageTile.DisplayTitle}"
-                                                               Foreground="{StaticResource PrimaryTextBrush}" FontWeight="SemiBold"/>
-                                                    <TextBlock Grid.Column="1" Text="{Binding FocusedStageTile.RoleBadge}"
-                                                               Foreground="{StaticResource SecondaryTextBrush}" FontSize="11"/>
-                                                </Grid>
-                                            </Border>
+                                <Grid Grid.Row="0">
+                                    <Button Command="{Binding FocusStageTileCommand}"
+                                            CommandParameter="{Binding FocusedStageTile}"
+                                            ContextRequested="UserItem_ContextRequested"
+                                            Background="Transparent" BorderThickness="0" Padding="0"
+                                            HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
+                                        <Border Background="{StaticResource RaisedSurfaceBrush}"
+                                                BorderBrush="{Binding FocusedStageTile.IsFocusedBorderBrush}"
+                                                BorderThickness="{Binding StageTileBorderThickness}"
+                                                CornerRadius="{Binding StageTileCornerRadius}" ClipToBounds="True">
+                                            <Grid>
+                                                <Image Source="{Binding CurrentScreenFrame}"
+                                                       IsVisible="{Binding FocusedStageTile.ShowLocalScreen}"
+                                                       Stretch="Uniform"/>
+                                                <Image Source="{Binding RemoteScreenFrame}"
+                                                       IsVisible="{Binding FocusedStageTile.ShowRemoteScreen}"
+                                                       Stretch="Uniform"/>
+                                                <Image Source="{Binding CurrentCameraFrame}"
+                                                       IsVisible="{Binding FocusedStageTile.ShowLocalCamera}"
+                                                       Stretch="UniformToFill"/>
+                                                <Image Source="{Binding RemoteCameraFrame}"
+                                                       IsVisible="{Binding FocusedStageTile.ShowRemoteCamera}"
+                                                       Stretch="UniformToFill"/>
+                                                <Border IsVisible="{Binding FocusedStageTile.ShowAvatar}"
+                                                        Width="96" Height="96" CornerRadius="48"
+                                                        Background="{StaticResource SidebarBrush}"
+                                                        HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                        ClipToBounds="True">
+                                                    <Grid>
+                                                        <Image Source="{Binding FocusedStageTile.AvatarBitmap}"
+                                                               IsVisible="{Binding FocusedStageTile.HasCustomAvatar}"
+                                                               Stretch="UniformToFill"/>
+                                                        <TextBlock Text="{Binding FocusedStageTile.Username}"
+                                                                   IsVisible="{Binding !FocusedStageTile.HasCustomAvatar}"
+                                                                   Foreground="{StaticResource PrimaryTextBrush}"
+                                                                   FontWeight="Bold" HorizontalAlignment="Center"
+                                                                   VerticalAlignment="Center"/>
+                                                    </Grid>
+                                                </Border>
+                                                <Border IsVisible="{Binding FocusedStageTile.ShowWatchOverlay}"
+                                                        Background="#99000000">
+                                                    <TextBlock Text="▶ Clique para assistir à transmissão"
+                                                               Foreground="White" FontWeight="SemiBold"
+                                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Border>
+                                            </Grid>
+                                        </Border>
+                                    </Button>
+
+                                    <!-- Barra inferior da transmissão / tile em destaque (estilo Discord) -->
+                                    <Border Background="#aa111116" Padding="12,8" VerticalAlignment="Bottom"
+                                            CornerRadius="0,0,10,10"
+                                            IsVisible="{Binding AreCallControlsVisible}">
+                                        <Grid ColumnDefinitions="*, Auto">
+                                            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding FocusedStageTile.DisplayTitle}"
+                                                           Foreground="{StaticResource PrimaryTextBrush}" FontWeight="SemiBold"
+                                                           VerticalAlignment="Center"/>
+                                                <TextBlock Text="{Binding FocusedStageTile.RoleBadge}"
+                                                           Foreground="{StaticResource SecondaryTextBrush}" FontSize="11"
+                                                           VerticalAlignment="Center"/>
+                                            </StackPanel>
+
+                                            <!-- Espaço reservado para os botões flutuantes à direita -->
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6"
+                                                        IsVisible="{Binding IsFocusedTileStream}"
+                                                        VerticalAlignment="Center">
+                                                <!-- Espaçador equivalente ao botão de volume (o botão real fica no overlay acima para o slider vertical poder abrir para cima sem esticar a barra) -->
+                                                <Border Width="34" Height="28" IsVisible="{Binding IsWatchingRemoteStream}"/>
+
+                                                <Button Command="{Binding ToggleStagePopOutCommand}"
+                                                        Background="Transparent" Padding="6,4" CornerRadius="6"
+                                                        ToolTip.Tip="Janela flutuante (Picture-in-Picture)">
+                                                    <Path Stroke="#d4d4d8" StrokeThickness="1.8" Width="17" Height="17" Stretch="Uniform"
+                                                          Data="M14,3 L21,3 L21,10 M21,3 L11,13 M19,14 L19,19 C19,20.1 18.1,21 17,21 L5,21 C3.9,21 3,20.1 3,19 L3,7 C3,5.9 3.9,5 5,5 L10,5"/>
+                                                </Button>
+
+                                                <Button Command="{Binding ToggleVoiceStageFullscreenCommand}"
+                                                        Background="Transparent" Padding="6,4" CornerRadius="6"
+                                                        ToolTip.Tip="Tela cheia">
+                                                    <Path Fill="#d4d4d8" Width="17" Height="17" Stretch="Uniform"
+                                                          Data="M7,14 L5,14 L5,19 L10,19 L10,17 L7,17 L7,14 Z M5,10 L7,10 L7,7 L10,7 L10,5 L5,5 L5,10 Z M17,17 L14,17 L14,19 L19,19 L19,14 L17,14 L17,17 Z M14,5 L14,7 L17,7 L17,10 L19,10 L19,5 L14,5 Z"/>
+                                                </Button>
+                                            </StackPanel>
                                         </Grid>
                                     </Border>
-                                </Button>
+
+                                    <!-- Controle de Volume da Transmissão com Slider Vertical (abre apenas ao passar o mouse) -->
+                                    <Border x:Name="StreamVolumeHoverArea"
+                                            Background="Transparent"
+                                            HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                            Margin="0,0,76,8"
+                                            IsVisible="{Binding AreCallControlsVisible}">
+                                        <Border IsVisible="{Binding IsFocusedTileStream}" Background="Transparent">
+                                            <StackPanel IsVisible="{Binding IsWatchingRemoteStream}"
+                                                        HorizontalAlignment="Center" Spacing="6">
+                                                <Border IsVisible="{Binding #StreamVolumeHoverArea.IsPointerOver}"
+                                                        Background="#ee18191c" BorderBrush="#2f3136" BorderThickness="1"
+                                                        CornerRadius="8" Padding="6,10" HorizontalAlignment="Center">
+                                                    <StackPanel Spacing="6" HorizontalAlignment="Center">
+                                                        <Slider Orientation="Vertical"
+                                                                Minimum="0" Maximum="200"
+                                                                Value="{Binding RemoteStreamVolumePercent, Mode=TwoWay}"
+                                                                Height="104" Width="22"
+                                                                HorizontalAlignment="Center"/>
+                                                        <TextBlock Text="{Binding RemoteStreamVolumePercent, StringFormat='{}{0:0}%'}"
+                                                                   Foreground="#e4e4e7" FontSize="10" FontWeight="SemiBold"
+                                                                   HorizontalAlignment="Center"/>
+                                                    </StackPanel>
+                                                </Border>
+
+                                                <Button Command="{Binding ToggleRemoteStreamMuteCommand}"
+                                                        Background="Transparent" Padding="6,4" CornerRadius="6"
+                                                        HorizontalAlignment="Center"
+                                                        ToolTip.Tip="Silenciar / Ajustar volume da transmissão">
+                                                    <Grid Width="18" Height="18">
+                                                        <Path Fill="{Binding StreamVolumeIconFill}" Width="18" Height="18" Stretch="Uniform"
+                                                              Data="M3,9 L3,15 L7,15 L12,20 L12,4 L7,9 L3,9 Z M16.5,12 C16.5,10.23 15.48,8.71 14,7.97 L14,16.02 C15.48,15.29 16.5,13.77 16.5,12 Z M14,3.23 L14,5.29 C16.89,6.15 19,8.83 19,12 C19,15.17 16.89,17.85 14,18.71 L14,20.77 C18.01,19.86 21,16.28 21,12 C21,7.72 18.01,4.14 14,3.23 Z"/>
+                                                        <Path IsVisible="{Binding IsRemoteStreamAudioSilenced}"
+                                                              Stroke="#ef4444" StrokeThickness="2.2" Data="M2,2 L16,16"/>
+                                                    </Grid>
+                                                </Button>
+                                            </StackPanel>
+                                        </Border>
+                                    </Border>
+                                </Grid>
 
                                 <ScrollViewer Grid.Row="1" IsVisible="{Binding ShowStageSecondaryStrip}"
                                               HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
@@ -2932,13 +2970,73 @@
                                   IsChecked="{Binding IsNoiseSuppressionEnabled, Mode=TwoWay}"
                                   Foreground="#e4e4e7"/>
 
+                        <StackPanel Spacing="8" Margin="0,4,0,0">
+                            <TextBlock Text="Teste de Microfone"
+                                       Foreground="{StaticResource PrimaryTextBrush}" FontWeight="Bold" FontSize="13"/>
+
+                            <Grid ColumnDefinitions="Auto, *" VerticalAlignment="Center">
+                                <Button Grid.Column="0" Content="{Binding MicTestButtonText}"
+                                        Command="{Binding ToggleMicTestCommand}"
+                                        Background="{StaticResource RaisedSurfaceBrush}" BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
+                                        Foreground="{StaticResource PrimaryTextBrush}" FontWeight="SemiBold" FontSize="12"
+                                        Padding="14,7" CornerRadius="4" Margin="0,0,12,0"/>
+
+                                <Grid Grid.Column="1" Height="18" HorizontalAlignment="Stretch" ClipToBounds="True" VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                        <Border Width="3" Height="14" CornerRadius="1.5" Background="#27272a"/>
+                                        <Border Width="3" Height="14" CornerRadius="1.5" Background="#27272a"/>
+                                        <Border Width="3" Height="14" CornerRadius="1.5" Background="#27272a"/>
+                                        <Border Width="3" Height="14" CornerRadius="1.5" Background="#27272a"/>
+                                        <Border Width="3" Height="14" CornerRadius="1.5" Background="#27272a"/>
+                                        <Border Width="3" Height="14" CornerRadius="1.5" Background="#27272a"/>
+                                        <Border Width="3" Height="14" CornerRadius="1.5" Background="#27272a"/>
+                                        <Border Width="3" Height="14" CornerRadius="1.5" Background="#27272a"/>
+                                        <Border Width="3" Height="14" CornerRadius="1.5" Background="#27272a"/>
+                                        <Border Width="3" Height="14" CornerRadius="1.5" Background="#27272a"/>
+                                        <Border Width="3" Height="14" CornerRadius="1.5" Background="#27272a"/>
+                                        <Border Width="3" Height="14" CornerRadius="1.5" Background="#27272a"/>
+                                        <Border Width="3" Height="14" CornerRadius="1.5" Background="#27272a"/>
+                                        <Border Width="3" Height="14" CornerRadius="1.5" Background="#27272a"/>
+                                        <Border Width="3" Height="14" CornerRadius="1.5" Background="#27272a"/>
+                                        <Border Width="3" Height="14" CornerRadius="1.5" Background="#27272a"/>
+                                        <Border Width="3" Height="14" CornerRadius="1.5" Background="#27272a"/>
+                                    </StackPanel>
+
+                                    <Border Width="{Binding MicTestMeterWidth}" ClipToBounds="True" HorizontalAlignment="Left">
+                                        <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                            <Border Width="3" Height="14" CornerRadius="1.5" Background="{StaticResource AccentBrush}"/>
+                                            <Border Width="3" Height="14" CornerRadius="1.5" Background="{StaticResource AccentBrush}"/>
+                                            <Border Width="3" Height="14" CornerRadius="1.5" Background="{StaticResource AccentBrush}"/>
+                                            <Border Width="3" Height="14" CornerRadius="1.5" Background="{StaticResource AccentBrush}"/>
+                                            <Border Width="3" Height="14" CornerRadius="1.5" Background="{StaticResource AccentBrush}"/>
+                                            <Border Width="3" Height="14" CornerRadius="1.5" Background="{StaticResource AccentBrush}"/>
+                                            <Border Width="3" Height="14" CornerRadius="1.5" Background="{StaticResource AccentBrush}"/>
+                                            <Border Width="3" Height="14" CornerRadius="1.5" Background="{StaticResource AccentBrush}"/>
+                                            <Border Width="3" Height="14" CornerRadius="1.5" Background="{StaticResource AccentBrush}"/>
+                                            <Border Width="3" Height="14" CornerRadius="1.5" Background="{StaticResource AccentBrush}"/>
+                                            <Border Width="3" Height="14" CornerRadius="1.5" Background="{StaticResource AccentBrush}"/>
+                                            <Border Width="3" Height="14" CornerRadius="1.5" Background="{StaticResource AccentBrush}"/>
+                                            <Border Width="3" Height="14" CornerRadius="1.5" Background="{StaticResource AccentBrush}"/>
+                                            <Border Width="3" Height="14" CornerRadius="1.5" Background="{StaticResource AccentBrush}"/>
+                                            <Border Width="3" Height="14" CornerRadius="1.5" Background="{StaticResource AccentBrush}"/>
+                                            <Border Width="3" Height="14" CornerRadius="1.5" Background="{StaticResource AccentBrush}"/>
+                                            <Border Width="3" Height="14" CornerRadius="1.5" Background="{StaticResource AccentBrush}"/>
+                                        </StackPanel>
+                                    </Border>
+                                </Grid>
+                            </Grid>
+
+                            <Grid ColumnDefinitions="*, Auto">
+                                <TextBlock Grid.Column="0" Text="Motor Neural: RNNoise"
+                                           Foreground="#a1a1aa" FontWeight="SemiBold" FontSize="11"
+                                           VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="1" Text="Corvus Audio"
+                                           Foreground="{StaticResource AccentBrush}" FontSize="11" FontWeight="SemiBold"
+                                           VerticalAlignment="Center"/>
+                            </Grid>
+                        </StackPanel>
+
                         <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right" Margin="0,6,0,0">
-                            <Button Content="{Binding AudioMonitorButtonText}"
-                                    Command="{Binding ToggleAudioMonitorCommand}"
-                                    IsVisible="{Binding ShowDeviceSelectors}"
-                                    Background="{StaticResource RaisedSurfaceBrush}" Foreground="#f4f4f5"
-                                    BorderBrush="{StaticResource PanelBorderBrush}" BorderThickness="1"
-                                    Padding="14,7"/>
                             <Button Content="Fechar"
                                     Command="{Binding CloseAudioSettingsModalCommand}"
                                     Background="{StaticResource AccentDeepBrush}" BorderBrush="{StaticResource AccentBrush}" BorderThickness="1"
