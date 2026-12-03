@@ -98,6 +98,7 @@ public partial class MainViewModel
     private ScreenResolutionOption _selectedResolution = null!;
     private int _selectedFps = 30;
     private bool _showingAppsTab = true;
+    private bool _suppressConfigRestart;
     private string _screenShareStatusText = "Captura de tela desativada.";
 
     public ScreenResolutionOption SelectedResolution
@@ -108,7 +109,7 @@ public partial class MainViewModel
             if (SetProperty(ref _selectedResolution, value))
             {
                 UpdateStreamPresetSummary();
-                if (IsScreenSharing)
+                if (!_suppressConfigRestart && IsScreenSharing)
                 {
                     _ = RestartScreenShareForConfigChangeAsync();
                 }
@@ -124,7 +125,7 @@ public partial class MainViewModel
             if (SetProperty(ref _selectedFps, value))
             {
                 UpdateStreamPresetSummary();
-                if (IsScreenSharing)
+                if (!_suppressConfigRestart && IsScreenSharing)
                 {
                     _ = RestartScreenShareForConfigChangeAsync();
                 }
@@ -272,6 +273,18 @@ public partial class MainViewModel
     [RelayCommand]
     private async Task WatchRemoteStream()
     {
+        if (IsScreenSharing)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_remoteStreamerName))
+        {
+            _remoteStreamerName = ActiveVoiceChannelMembers
+                .FirstOrDefault(m => !m.Username.Equals(Username, StringComparison.OrdinalIgnoreCase) && m.IsStreaming)
+                ?.Username;
+        }
+
         IsWatchingRemoteStream = true;
         ShowWatchStreamInvite = false;
         await _networkClient.SetWatchingStreamAsync(true, _remoteStreamerName);
@@ -289,7 +302,8 @@ public partial class MainViewModel
         {
             var oldFrame = RemoteScreenFrame;
             RemoteScreenFrame = null;
-            oldFrame?.Dispose();
+            DisposeBitmapDeferred(oldFrame);
+            _streamAudioService.StopViewerPlayback();
         }
 
         _remoteStreamerName = member.Username;
@@ -305,7 +319,7 @@ public partial class MainViewModel
         _remoteStreamerName = null;
         var oldFrame = RemoteScreenFrame;
         RemoteScreenFrame = null;
-        oldFrame?.Dispose();
+        DisposeBitmapDeferred(oldFrame);
         _streamAudioService.StopViewerPlayback();
         ShowWatchStreamInvite = IsSomeoneStreamingInChannel && !IsScreenSharing;
         await _networkClient.SetWatchingStreamAsync(false, null);
@@ -333,13 +347,13 @@ public partial class MainViewModel
     {
         if (!IsWatchingRemoteStream)
         {
-            frame.Dispose();
+            DisposeBitmapDeferred(frame);
             return;
         }
 
         var previous = RemoteScreenFrame;
         RemoteScreenFrame = frame;
-        previous?.Dispose();
+        DisposeBitmapDeferred(previous);
     }
 
     private void OnRemoteAudioReceived(byte[] data, int offset, int count)
@@ -398,29 +412,55 @@ public partial class MainViewModel
     [RelayCommand]
     private void SelectGamesPreset()
     {
-        IsGamesPreset = true;
-        IsClearTextPreset = false;
-        IsCustomStreamPreset = false;
-        StreamPresetTitle = "Jogos";
-        SelectedResolution = ResolutionOptions[0]; // 720p
-        SelectedFps = 30;
-        SdButtonBackground = "#24070a";
-        HdButtonBackground = "Transparent";
-        UpdateStreamPresetSummary();
+        _suppressConfigRestart = true;
+        try
+        {
+            IsGamesPreset = true;
+            IsClearTextPreset = false;
+            IsCustomStreamPreset = false;
+            StreamPresetTitle = "Jogos";
+            SelectedResolution = ResolutionOptions[0]; // 720p
+            SelectedFps = 30;
+            SdButtonBackground = "#24070a";
+            HdButtonBackground = "Transparent";
+            UpdateStreamPresetSummary();
+        }
+        finally
+        {
+            _suppressConfigRestart = false;
+        }
+
+        if (_screenShareService.IsSharing)
+        {
+            _ = RestartScreenShareForConfigChangeAsync();
+        }
     }
 
     [RelayCommand]
     private void SelectClearTextPreset()
     {
-        IsGamesPreset = false;
-        IsClearTextPreset = true;
-        IsCustomStreamPreset = false;
-        StreamPresetTitle = "Compartilhamento de tela";
-        SelectedResolution = ResolutionOptions[3]; // Fonte (Nativa)
-        SelectedFps = 15;
-        SdButtonBackground = "Transparent";
-        HdButtonBackground = "#24070a";
-        UpdateStreamPresetSummary();
+        _suppressConfigRestart = true;
+        try
+        {
+            IsGamesPreset = false;
+            IsClearTextPreset = true;
+            IsCustomStreamPreset = false;
+            StreamPresetTitle = "Compartilhamento de tela";
+            SelectedResolution = ResolutionOptions[3]; // Fonte (Nativa)
+            SelectedFps = 15;
+            SdButtonBackground = "Transparent";
+            HdButtonBackground = "#24070a";
+            UpdateStreamPresetSummary();
+        }
+        finally
+        {
+            _suppressConfigRestart = false;
+        }
+
+        if (_screenShareService.IsSharing)
+        {
+            _ = RestartScreenShareForConfigChangeAsync();
+        }
     }
 
     [RelayCommand]
@@ -439,15 +479,28 @@ public partial class MainViewModel
     [RelayCommand]
     private void SelectHdPreset()
     {
-        IsGamesPreset = false;
-        IsClearTextPreset = false;
-        IsCustomStreamPreset = true;
-        StreamPresetTitle = "Personalizada (HD)";
-        SelectedResolution = ResolutionOptions[1]; // 1080p
-        SelectedFps = 60;
-        SdButtonBackground = "Transparent";
-        HdButtonBackground = "#24070a";
-        UpdateStreamPresetSummary();
+        _suppressConfigRestart = true;
+        try
+        {
+            IsGamesPreset = false;
+            IsClearTextPreset = false;
+            IsCustomStreamPreset = true;
+            StreamPresetTitle = "Personalizada (HD)";
+            SelectedResolution = ResolutionOptions[1]; // 1080p
+            SelectedFps = 60;
+            SdButtonBackground = "Transparent";
+            HdButtonBackground = "#24070a";
+            UpdateStreamPresetSummary();
+        }
+        finally
+        {
+            _suppressConfigRestart = false;
+        }
+
+        if (_screenShareService.IsSharing)
+        {
+            _ = RestartScreenShareForConfigChangeAsync();
+        }
     }
 
     private void UpdateStreamPresetSummary()
@@ -497,6 +550,7 @@ public partial class MainViewModel
         CurrentScreenFrame = null;
         ScreenShareBackground = "#121214";
         ScreenShareForeground = "#a1a1aa";
+        ScreenShareButtonText = "🖥️ Iniciar transmissão";
         _ = _networkClient.SetStreamingStatusAsync(false);
         RefreshCaptureSources();
         IsScreenSharePanelVisible = true;
@@ -596,7 +650,7 @@ public partial class MainViewModel
             CurrentScreenFrame = null;
             ScreenShareBackground = "#121214";
             ScreenShareForeground = "#ef4444";
-            ScreenShareButtonText = "🖥️ Capturar tela";
+            ScreenShareButtonText = "🖥️ Iniciar transmissão";
             ScreenShareStatusText = $"Falha ao aplicar configuração: {exception.Message}";
         }
         finally
@@ -607,6 +661,11 @@ public partial class MainViewModel
 
     private void StartScreenShareInternal()
     {
+        if (IsWatchingRemoteStream)
+        {
+            _ = StopWatchingRemoteStream();
+        }
+
         _screenShareService.Start(
             targetFps: SelectedFps,
             captureWidth: SelectedResolution.Width,
@@ -631,6 +690,22 @@ public partial class MainViewModel
         _ = _networkClient.SetStreamingStatusAsync(true);
     }
 
+    private void OnScreenShareEnded()
+    {
+        if (_isRestartingScreenShare || !IsScreenSharing)
+        {
+            return;
+        }
+
+        _streamAudioService.StopLoopbackCapture();
+        IsScreenSharing = false;
+        CurrentScreenFrame = null;
+        RefreshMediaButtonsForTheme();
+        ScreenShareButtonText = "🖥️ Iniciar transmissão";
+        ScreenShareStatusText = "Transmissão encerrada.";
+        _ = _networkClient.SetStreamingStatusAsync(false);
+    }
+
     private void OnScreenShareFailed(Exception exception)
     {
         _streamAudioService.StopLoopbackCapture();
@@ -638,7 +713,7 @@ public partial class MainViewModel
         CurrentScreenFrame = null;
         ScreenShareBackground = "#121214";
         ScreenShareForeground = "#ef4444";
-        ScreenShareButtonText = "🖥️ Capturar tela";
+        ScreenShareButtonText = "🖥️ Iniciar transmissão";
         ScreenShareStatusText = $"Falha na captura: {exception.Message}";
         _ = _networkClient.SetStreamingStatusAsync(false);
     }

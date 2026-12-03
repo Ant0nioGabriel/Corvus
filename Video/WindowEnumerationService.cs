@@ -159,10 +159,11 @@ public static class WindowEnumerationService
             using (var g = GdiGraphics.FromImage(card))
             {
                 g.Clear(System.Drawing.Color.FromArgb(255, 16, 16, 22));
-                var hIcon = SendMessage(hWnd, 0x007F, (IntPtr)1, IntPtr.Zero); // WM_GETICON ICON_BIG
+                var hIcon = IntPtr.Zero;
+                SendMessageTimeout(hWnd, 0x007F, (IntPtr)1, IntPtr.Zero, 0x0002, 150, out hIcon); // WM_GETICON ICON_BIG
                 if (hIcon == IntPtr.Zero)
                 {
-                    hIcon = SendMessage(hWnd, 0x007F, IntPtr.Zero, IntPtr.Zero); // ICON_SMALL
+                    SendMessageTimeout(hWnd, 0x007F, IntPtr.Zero, IntPtr.Zero, 0x0002, 150, out hIcon); // ICON_SMALL
                 }
                 if (hIcon == IntPtr.Zero)
                 {
@@ -308,8 +309,15 @@ public static class WindowEnumerationService
     [DllImport("user32.dll")]
     private static extern bool GetWindowPlacement(IntPtr hWnd, ref WindowPlacement lpwndpl);
 
-    [DllImport("user32.dll")]
-    private static extern IntPtr SendMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+    private static extern IntPtr SendMessageTimeout(
+        IntPtr hWnd,
+        uint msg,
+        IntPtr wParam,
+        IntPtr lParam,
+        uint fuFlags,
+        uint uTimeout,
+        out IntPtr lpdwResult);
 
     [DllImport("user32.dll", EntryPoint = "GetClassLongPtr")]
     private static extern IntPtr GetClassLongPtr(IntPtr hWnd, int nIndex);

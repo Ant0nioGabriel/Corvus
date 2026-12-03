@@ -232,6 +232,8 @@ public partial class MainWindow : Window
             _floatingStreamWindow = null;
             win.Close();
         }
+
+        (_boundViewModel ?? DataContext as MainViewModel)?.Dispose();
     }
 
     private void ChatInputTextBox_KeyDown(object? sender, KeyEventArgs e)
@@ -309,6 +311,28 @@ public partial class MainWindow : Window
 
         var ext = Path.GetExtension(file.Name).ToLowerInvariant();
         var isImage = ext is ".png" or ".jpg" or ".jpeg" or ".bmp" or ".webp" or ".gif";
+
+        const int maxAttachmentBytes = 8 * 1024 * 1024;
+        if (bytes.Length == 0 || bytes.Length > maxAttachmentBytes)
+        {
+            vm.ServerConnectionStatus = bytes.Length == 0
+                ? "O arquivo selecionado está vazio."
+                : "Arquivo muito grande (limite de 8 MB para envio no chat).";
+            return;
+        }
+
+        if (isImage)
+        {
+            try
+            {
+                using var checkMs = new MemoryStream(bytes);
+                using var _ = new Bitmap(checkMs);
+            }
+            catch
+            {
+                isImage = false;
+            }
+        }
 
         await vm.SendAttachmentAsync(file.Name, bytes, isImage);
     }

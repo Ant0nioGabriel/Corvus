@@ -38,7 +38,7 @@ public partial class MainViewModel
             var bmp = new Bitmap(ms);
             var old = UserAvatarBitmap;
             UserAvatarBitmap = bmp;
-            old?.Dispose();
+            DisposeBitmapDeferred(old);
             _userAvatarBase64 = Convert.ToBase64String(imageBytes);
 
             var settings = CorvusSettingsService.Load();
@@ -159,6 +159,8 @@ public partial class MainViewModel
         {
             if (SetProperty(ref _selectedOutputDevice, value))
             {
+                _voiceChatService.SetOutputDevice(value?.Index);
+                _streamAudioService.SetOutputDevice(value?.Index);
                 RestartMonitorForDeviceChange();
             }
         }
@@ -524,10 +526,7 @@ public partial class MainViewModel
         OnPropertyChanged(nameof(DarkThemeBorderBrush));
         OnPropertyChanged(nameof(LightThemeBorderBrush));
         RefreshMediaButtonsForTheme();
-        if (!string.IsNullOrWhiteSpace(ActiveTextChannel))
-        {
-            SelectTextChannel(ActiveTextChannel);
-        }
+        RefreshTextChannelBrushes();
     }
 
     private void ApplyAndSaveTheme(string mode)
@@ -627,27 +626,39 @@ public partial class MainViewModel
 
         try
         {
-            AuthResult result;
-            if (IsRegisterMode)
-            {
-                result = await _networkClient.RegisterAccountAsync(ServerAddress, email, username, password);
-            }
-            else
-            {
-                result = await _networkClient.LoginAccountAsync(ServerAddress, email, password);
-            }
+            var candidates = await CorvusSettingsService.GetCandidateServersAsync(ServerAddress);
+            AuthResult result = new(false, "Não foi possível falar com o servidor.", "", "", "", null, null);
+            string? workingServer = null;
 
-            if (!result.Ok)
+            foreach (var candidate in candidates)
             {
-                if (ServerAddress.StartsWith("localhost", StringComparison.OrdinalIgnoreCase) ||
-                    ServerAddress.StartsWith("127.0.0.1", StringComparison.OrdinalIgnoreCase))
+                result = IsRegisterMode
+                    ? await _networkClient.RegisterAccountAsync(candidate, email, username, password)
+                    : await _networkClient.LoginAccountAsync(candidate, email, password);
+
+                if (!result.Ok &&
+                    (candidate.StartsWith("localhost", StringComparison.OrdinalIgnoreCase) ||
+                     candidate.StartsWith("127.0.0.1", StringComparison.OrdinalIgnoreCase)))
                 {
                     TryStartLocalServerInBackground();
                     await Task.Delay(1500);
                     result = IsRegisterMode
-                        ? await _networkClient.RegisterAccountAsync(ServerAddress, email, username, password)
-                        : await _networkClient.LoginAccountAsync(ServerAddress, email, password);
+                        ? await _networkClient.RegisterAccountAsync(candidate, email, username, password)
+                        : await _networkClient.LoginAccountAsync(candidate, email, password);
                 }
+
+                // Se respondeu Ok, ou se o servidor respondeu erro definitivo de credenciais/validação (não transitório), achamos o servidor ativo.
+                if (result.Ok || !result.IsTransientError)
+                {
+                    workingServer = candidate;
+                    break;
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(workingServer) &&
+                !string.Equals(ServerAddress, workingServer, StringComparison.OrdinalIgnoreCase))
+            {
+                ServerAddress = workingServer;
             }
 
             if (!result.Ok)
@@ -657,7 +668,14 @@ public partial class MainViewModel
                 return;
             }
 
-            Username = string.IsNullOrWhiteSpace(result.Username) ? username : result.Username;
+            var resolvedUsername = string.IsNullOrWhiteSpace(result.Username) ? username : result.Username;
+            if (!string.IsNullOrWhiteSpace(Username) &&
+                !Username.Equals(resolvedUsername, StringComparison.OrdinalIgnoreCase))
+            {
+                ResetAccountState();
+            }
+
+            Username = resolvedUsername;
             UserEmail = string.IsNullOrWhiteSpace(result.Email) ? email : result.Email;
             if (!string.IsNullOrWhiteSpace(result.CustomStatus))
             {
@@ -671,7 +689,9 @@ public partial class MainViewModel
                 {
                     var bytes = Convert.FromBase64String(_userAvatarBase64);
                     using var ms = new System.IO.MemoryStream(bytes);
+                    var oldAvatar = UserAvatarBitmap;
                     UserAvatarBitmap = new Bitmap(ms);
+                    DisposeBitmapDeferred(oldAvatar);
                 }
                 catch
                 {
@@ -697,7 +717,10 @@ public partial class MainViewModel
             settings.IsAuthenticated = true;
             settings.CustomStatus = CustomStatusText;
             settings.AvatarBase64 = _userAvatarBase64;
-            settings.ServerAddress = ServerAddress;
+            if (!ServerAddress.Contains("trycloudflare.com", StringComparison.OrdinalIgnoreCase))
+            {
+                settings.ServerAddress = ServerAddress;
+            }
             settings.ThemeMode = SelectedThemeMode;
             CorvusSettingsService.Save(settings);
 
@@ -722,20 +745,46 @@ public partial class MainViewModel
     private async Task LogoutAccount()
     {
         _manualDisconnectRequested = true;
+        _voiceChannelToRejoin = null;
         IsUserProfileCardOpen = false;
         IsAudioSettingsModalOpen = false;
+        IsVoiceChannelStageVisible = false;
+        IsVoiceStageFullscreen = false;
+
+        if (_screenShareService.IsSharing)
+        {
+            await _screenShareService.StopAsync();
+        }
+        if (IsCameraEnabled)
+        {
+            await _cameraService.StopAsync();
+            IsCameraEnabled = false;
+            CurrentCameraFrame = null;
+            RefreshMediaButtonsForTheme();
+        }
+        await StopWatchingRemoteStream();
+        _streamAudioService.StopLoopbackCapture();
+        _voiceChatService.StopCapture();
+        _voiceChatService.StopPlayback();
+        FinishDirectCallLocally();
+
         if (_networkClient.IsConnected)
         {
             await _networkClient.DisconnectAsync();
         }
 
+        var prevEmail = UserEmail;
+        var prevUsername = Username;
+        ResetAccountState();
+
         var settings = CorvusSettingsService.Load();
         settings.IsAuthenticated = false;
+        settings.AvatarBase64 = null;
         CorvusSettingsService.Save(settings);
         _networkClient.ClearSessions();
 
-        AuthEmailInput = UserEmail;
-        AuthUsernameInput = Username;
+        AuthEmailInput = prevEmail;
+        AuthUsernameInput = prevUsername;
         AuthPasswordInput = "";
         AuthStatusMessage = "";
         IsRegisterMode = false;

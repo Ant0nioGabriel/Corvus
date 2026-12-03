@@ -25,6 +25,7 @@ public sealed class SoundEffectsService
     private const uint SoundPurge = 0x0040;
     private const uint SoundFilename = 0x00020000;
 
+    private static readonly object ExtractLock = new();
     private readonly object _directCallRingLock = new();
     private volatile bool _isDirectCallRinging;
     private readonly byte[] _joinWav;
@@ -72,16 +73,34 @@ public sealed class SoundEffectsService
         try
         {
             var tempDir = Path.Combine(Path.GetTempPath(), "CorvusAudioAssets");
-            Directory.CreateDirectory(tempDir);
             var extractedPath = Path.Combine(tempDir, fileName);
-            if (!File.Exists(extractedPath))
+            lock (ExtractLock)
             {
-                var uri = new Uri($"avares://Corvus/Assets/Sounds/{fileName}");
-                if (Avalonia.Platform.AssetLoader.Exists(uri))
+                Directory.CreateDirectory(tempDir);
+                if (!File.Exists(extractedPath))
                 {
-                    using var assetStream = Avalonia.Platform.AssetLoader.Open(uri);
-                    using var fileStream = File.Create(extractedPath);
-                    assetStream.CopyTo(fileStream);
+                    var uri = new Uri($"avares://Corvus/Assets/Sounds/{fileName}");
+                    if (Avalonia.Platform.AssetLoader.Exists(uri))
+                    {
+                        var tmpPath = Path.Combine(tempDir, $"{fileName}.{Guid.NewGuid():N}.tmp");
+                        try
+                        {
+                            using (var assetStream = Avalonia.Platform.AssetLoader.Open(uri))
+                            using (var fileStream = File.Create(tmpPath))
+                            {
+                                assetStream.CopyTo(fileStream);
+                            }
+
+                            File.Move(tmpPath, extractedPath, overwrite: true);
+                        }
+                        finally
+                        {
+                            if (File.Exists(tmpPath))
+                            {
+                                try { File.Delete(tmpPath); } catch { }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -149,9 +168,12 @@ public sealed class SoundEffectsService
         {
             try
             {
-                if (_isDirectCallRinging && soundType == UiSoundType.LeaveCall)
+                lock (_directCallRingLock)
                 {
-                    return;
+                    if (_isDirectCallRinging && soundType == UiSoundType.LeaveCall)
+                    {
+                        return;
+                    }
                 }
 
                 var fileName = soundType switch
@@ -194,9 +216,16 @@ public sealed class SoundEffectsService
                     PlayWavBytes(wavData);
                 }
 
-                if (_isDirectCallRinging)
+                lock (_directCallRingLock)
                 {
-                    StartDirectCallRinging();
+                    if (_isDirectCallRinging)
+                    {
+                        var ringPath = ResolveSoundFilePath("direct-call.wav");
+                        if (ringPath is not null && RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+                        {
+                            PlaySoundFile(ringPath, IntPtr.Zero, SoundAsync | SoundLoop | SoundFilename | SoundNoDefault);
+                        }
+                    }
                 }
             }
             catch (Exception ex)
@@ -210,7 +239,7 @@ public sealed class SoundEffectsService
     {
         if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
         {
-            if (!PlaySoundFile(filePath, IntPtr.Zero, SoundSync | SoundFilename))
+            if (!PlaySoundFile(filePath, IntPtr.Zero, SoundSync | SoundFilename | SoundNoDefault))
             {
                 throw new Win32Exception(Marshal.GetLastWin32Error());
             }
@@ -221,7 +250,7 @@ public sealed class SoundEffectsService
     {
         if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
         {
-            if (!PlaySoundData(wavBytes, IntPtr.Zero, SoundSync | SoundMemory))
+            if (!PlaySoundData(wavBytes, IntPtr.Zero, SoundSync | SoundMemory | SoundNoDefault))
             {
                 throw new Win32Exception(Marshal.GetLastWin32Error());
             }

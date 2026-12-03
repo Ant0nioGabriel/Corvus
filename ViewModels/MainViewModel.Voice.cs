@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia.Input.Platform;
 using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -631,11 +632,26 @@ public partial class MainViewModel
                 await ToggleScreenShare();
             }
 
+            if (IsCameraEnabled)
+            {
+                await _cameraService.StopAsync();
+                IsCameraEnabled = false;
+                CurrentCameraFrame = null;
+                RefreshMediaButtonsForTheme();
+                _ = _networkClient.SetCameraStatusAsync(false);
+            }
+
+            var oldCam = RemoteCameraFrame;
+            RemoteCameraFrame = null;
+            DisposeBitmapDeferred(oldCam);
+
+            _streamAudioService.StopLoopbackCapture();
             _voiceChatService.StopCapture();
             _voiceChatService.StopPlayback();
             IsInVoiceCall = false;
             IsVoiceChannelStageVisible = false;
             ActiveVoiceChannelMembers.Clear();
+            _activeChannelName = "Catacumba Geral";
             CurrentVoiceChannel = "Sem chamada";
             UserStatusText = "Online";
             IsSomeoneStreamingInChannel = false;
@@ -655,6 +671,12 @@ public partial class MainViewModel
         var targetUser = ActiveDmTargetUser?.Trim();
         if (string.IsNullOrEmpty(targetUser) || IsDirectCallOverlayVisible || IsInDirectCall)
         {
+            return;
+        }
+
+        if (!_networkClient.IsConnected)
+        {
+            ServerConnectionStatus = "Conecte-se ao servidor antes de iniciar uma ligação.";
             return;
         }
 
@@ -739,7 +761,7 @@ public partial class MainViewModel
             }
         }
 
-        FinishDirectCallLocally();
+        ClearPendingDirectCallOnly();
     }
 
     [RelayCommand]
@@ -771,7 +793,7 @@ public partial class MainViewModel
             _cancelDirectCallRequested = true;
         }
 
-        FinishDirectCallLocally();
+        ClearPendingDirectCallOnly();
     }
 
     private void HandleDirectCallSignal(DirectCallSignal signal)
@@ -808,7 +830,7 @@ public partial class MainViewModel
                 {
                     RememberCancelledDirectCall(signal.CallId);
                     _ = _networkClient.CancelDirectCallAsync(signal.CallId);
-                    FinishDirectCallLocally();
+                    ClearPendingDirectCallOnly();
                     return;
                 }
 
@@ -830,6 +852,14 @@ public partial class MainViewModel
                 }
 
                 ServerConnectionStatus = signal.Message;
+                if (IsInDirectCall)
+                {
+                    FinishDirectCallLocally();
+                }
+                else
+                {
+                    ClearPendingDirectCallOnly();
+                }
                 break;
 
             case "direct_call_declined":
@@ -842,7 +872,14 @@ public partial class MainViewModel
                 ServerConnectionStatus = signal.Type == "direct_call_declined"
                     ? $"{signal.Username} recusou a ligação."
                     : "Ligação cancelada.";
-                FinishDirectCallLocally();
+                if (IsInDirectCall)
+                {
+                    FinishDirectCallLocally();
+                }
+                else
+                {
+                    ClearPendingDirectCallOnly();
+                }
                 break;
 
             case "direct_call_connected":
@@ -897,7 +934,7 @@ public partial class MainViewModel
         try
         {
             await Task.Delay(TimeSpan.FromMinutes(1), cancellationToken);
-            if (_directCallId != callId || !IsDirectCallOverlayVisible || IsInVoiceCall)
+            if (_directCallId != callId || !IsDirectCallOverlayVisible || IsInDirectCall)
             {
                 return;
             }
@@ -908,7 +945,7 @@ public partial class MainViewModel
                 await _networkClient.CancelDirectCallAsync(callId);
             }
             ServerConnectionStatus = "Ninguém atendeu à ligação.";
-            FinishDirectCallLocally();
+            ClearPendingDirectCallOnly();
         }
         catch (OperationCanceledException)
         {
@@ -935,6 +972,23 @@ public partial class MainViewModel
         }
     }
 
+    private void ClearPendingDirectCallOnly()
+    {
+        _sfx.StopDirectCallRinging();
+        CancelDirectCallTimeout();
+        _directCallId = null;
+        _directCallPeer = null;
+        _cancelDirectCallRequested = false;
+        IsDirectCallOverlayVisible = false;
+        IsIncomingDirectCall = false;
+        if (!IsInVoiceCall)
+        {
+            UserStatusText = "Online";
+            CurrentVoiceChannel = "Sem chamada";
+        }
+        OnPropertyChanged(nameof(DirectCallPeerName));
+    }
+
     private void FinishDirectCallLocally()
     {
         if (IsScreenSharing)
@@ -945,6 +999,20 @@ public partial class MainViewModel
         {
             _ = StopWatchingRemoteStream();
         }
+        if (IsCameraEnabled)
+        {
+            _ = _cameraService.StopAsync();
+            IsCameraEnabled = false;
+            CurrentCameraFrame = null;
+            RefreshMediaButtonsForTheme();
+            _ = _networkClient.SetCameraStatusAsync(false);
+        }
+
+        var oldCam = RemoteCameraFrame;
+        RemoteCameraFrame = null;
+        DisposeBitmapDeferred(oldCam);
+
+        _streamAudioService.StopLoopbackCapture();
         _sfx.StopDirectCallRinging();
         CancelDirectCallTimeout();
         _voiceChatService.StopCapture();
@@ -956,6 +1024,7 @@ public partial class MainViewModel
         IsIncomingDirectCall = false;
         IsInDirectCall = false;
         IsInVoiceCall = false;
+        _activeChannelName = "Catacumba Geral";
         UserStatusText = "Online";
         CurrentVoiceChannel = "Sem chamada";
         OnPropertyChanged(nameof(DirectCallPeerName));
@@ -1024,6 +1093,11 @@ public partial class MainViewModel
             }
         }
 
+        if (IsInDirectCall || IsDirectCallOverlayVisible)
+        {
+            await CancelDirectCall();
+        }
+
         var alreadyInThisChannel = IsInVoiceCall &&
                                    string.Equals(_activeChannelName, channelName, StringComparison.OrdinalIgnoreCase);
 
@@ -1051,9 +1125,12 @@ public partial class MainViewModel
         }
 
         ActiveDmTargetUser = null;
+        EditingMessage = null;
         IsFriendsViewVisible = false;
         IsVoiceChannelStageVisible = true;
         ChatHeaderTitle = channelName;
+        RefreshTextChannelBrushes();
+        RefreshVisibleChatMessages();
         RefreshActiveVoiceChannelMembers();
     }
 
@@ -1078,6 +1155,17 @@ public partial class MainViewModel
     [RelayCommand]
     private async Task CopyVoiceInvite()
     {
+        if (Avalonia.Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime { MainWindow.Clipboard: { } clipboard })
+        {
+            try
+            {
+                await clipboard.SetTextAsync(CurrentServerInviteLink);
+            }
+            catch
+            {
+            }
+        }
+
         VoiceInviteButtonText = "✓ Convite copiado!";
         await Task.Delay(2200);
         VoiceInviteButtonText = "Convidar para voz";
@@ -1354,7 +1442,7 @@ public partial class MainViewModel
             IsRemoteCameraActive = false;
             var oldCam = RemoteCameraFrame;
             RemoteCameraFrame = null;
-            oldCam?.Dispose();
+            DisposeBitmapDeferred(oldCam);
         }
 
         var selectedStreamer = !string.IsNullOrWhiteSpace(_remoteStreamerName)
@@ -1371,7 +1459,7 @@ public partial class MainViewModel
             _remoteStreamerName = null;
             var oldFrame = RemoteScreenFrame;
             RemoteScreenFrame = null;
-            oldFrame?.Dispose();
+            DisposeBitmapDeferred(oldFrame);
             _streamAudioService.StopViewerPlayback();
         }
 
@@ -1391,7 +1479,7 @@ public partial class MainViewModel
                 IsWatchingRemoteStream = false;
                 var oldFrame = RemoteScreenFrame;
                 RemoteScreenFrame = null;
-                oldFrame?.Dispose();
+                DisposeBitmapDeferred(oldFrame);
                 _streamAudioService.StopViewerPlayback();
             }
         }

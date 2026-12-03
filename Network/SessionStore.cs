@@ -30,28 +30,50 @@ internal static class SessionStore
         return raw.TrimEnd('/').ToLowerInvariant();
     }
 
-    private static Dictionary<string, string> Load()
+    private static bool TryLoad(out Dictionary<string, string> data)
     {
-        try
+        data = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (!File.Exists(FilePath))
         {
-            if (File.Exists(FilePath))
-            {
-                return JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(FilePath)) ?? new();
-            }
-        }
-        catch
-        {
+            return true;
         }
 
-        return new();
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            try
+            {
+                var json = File.ReadAllText(FilePath);
+                if (string.IsNullOrWhiteSpace(json))
+                {
+                    return true;
+                }
+
+                data = JsonSerializer.Deserialize<Dictionary<string, string>>(json)
+                       ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                return true;
+            }
+            catch (IOException) when (attempt < 2)
+            {
+                System.Threading.Thread.Sleep(25);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        return false;
     }
 
     private static void Write(Dictionary<string, string> data)
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(data));
+            var dir = Path.GetDirectoryName(FilePath)!;
+            Directory.CreateDirectory(dir);
+            var tempPath = Path.Combine(dir, $"sessions.{Guid.NewGuid():N}.tmp");
+            File.WriteAllText(tempPath, JsonSerializer.Serialize(data));
+            File.Move(tempPath, FilePath, overwrite: true);
         }
         catch
         {
@@ -62,7 +84,9 @@ internal static class SessionStore
     {
         lock (Gate)
         {
-            return Load().TryGetValue(Key(serverAddress), out var token) ? token : null;
+            return TryLoad(out var data) && data.TryGetValue(Key(serverAddress), out var token)
+                ? token
+                : null;
         }
     }
 
@@ -70,7 +94,12 @@ internal static class SessionStore
     {
         lock (Gate)
         {
-            var data = Load();
+            if (!TryLoad(out var data))
+            {
+                // Se o arquivo existente estiver temporariamente ilegível/corrompido, não apaga outras sessões à força,
+                // mas cria mapa limpo apenas se não existir conteúdo recuperável.
+                data = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            }
             data[Key(serverAddress)] = token;
             Write(data);
         }
@@ -80,7 +109,11 @@ internal static class SessionStore
     {
         lock (Gate)
         {
-            var data = Load();
+            if (!TryLoad(out var data))
+            {
+                return;
+            }
+
             if (data.Remove(Key(serverAddress)))
             {
                 Write(data);

@@ -5,6 +5,7 @@ using System.Net.WebSockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Threading.Channels;
 
 var builder = WebApplication.CreateBuilder(args);
 var port = Environment.GetEnvironmentVariable("PORT") ?? "5050";
@@ -40,6 +41,22 @@ app.UseWebSockets(new WebSocketOptions
 var startedAtUtc = DateTime.UtcNow;
 var stateFilePath = Path.Combine(AppContext.BaseDirectory, "corvus-server-state.json");
 var stateLock = new object();
+var stateFileLock = new object();
+var dbWriteChannel = Channel.CreateUnbounded<Func<Task>>(new UnboundedChannelOptions { SingleReader = true });
+_ = Task.Run(async () =>
+{
+    await foreach (var op in dbWriteChannel.Reader.ReadAllAsync())
+    {
+        try
+        {
+            await op();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[!] Falha ao gravar no banco: {ex.Message}");
+        }
+    }
+});
 
 var clients = new ConcurrentDictionary<string, ConnectedClient>();
 var directCalls = new Dictionary<string, DirectCallSession>();
@@ -151,42 +168,123 @@ bool IsAdminAccount(string username)
     return username.Equals(adminUser, StringComparison.OrdinalIgnoreCase);
 }
 
-bool IsLoginBlocked(string key) =>
-    failedLogins.TryGetValue(key, out var entry) &&
-    entry.Count >= 8 &&
-    DateTime.UtcNow - entry.Since < TimeSpan.FromMinutes(10);
+bool IsLoginBlocked(string key)
+{
+    if (!failedLogins.TryGetValue(key, out var entry))
+    {
+        return false;
+    }
 
-void RegisterLoginFailure(string key) =>
+    if (DateTime.UtcNow - entry.Since >= TimeSpan.FromMinutes(10))
+    {
+        failedLogins.TryRemove(key, out _);
+        return false;
+    }
+
+    return entry.Count >= 8;
+}
+
+void RegisterLoginFailure(string key)
+{
+    if (failedLogins.Count > 200)
+    {
+        var cutoff = DateTime.UtcNow - TimeSpan.FromMinutes(10);
+        foreach (var kvp in failedLogins)
+        {
+            if (kvp.Value.Since < cutoff)
+            {
+                failedLogins.TryRemove(kvp.Key, out _);
+            }
+        }
+    }
+
     failedLogins.AddOrUpdate(
         key,
         (1, DateTime.UtcNow),
         (_, old) => DateTime.UtcNow - old.Since > TimeSpan.FromMinutes(10)
             ? (1, DateTime.UtcNow)
             : (old.Count + 1, old.Since));
+}
 
-app.MapGet("/", () => Results.Ok(new
+static string GenerateUniqueUserTagLocked(Dictionary<string, StoredUserProfile> profiles)
 {
-    server = "Corvus.Server (SFU WebSocket 24/7)",
-    status = "online",
-    port,
-    uptimeMinutes = Math.Round((DateTime.UtcNow - startedAtUtc).TotalMinutes, 1),
-    onlineUsers = clients.Count,
-    textChannels,
-    voiceChannels,
-    storedMessages = chatHistory.Count,
-    storedFriendships = friendships.Count,
-    storedProfiles = userProfiles.Count
-}));
+    var usedTags = profiles.Values
+        .Where(p => !string.IsNullOrWhiteSpace(p.UserTag))
+        .Select(p => p.UserTag)
+        .ToHashSet(StringComparer.Ordinal);
 
-app.MapGet("/health", () => Results.Ok(new
+    for (var attempt = 0; attempt < 250; attempt++)
+    {
+        var candidate = Random.Shared.Next(1000, 10000).ToString("D4");
+        if (candidate != "0143" && !usedTags.Contains(candidate))
+        {
+            return candidate;
+        }
+    }
+
+    for (var n = 1000; n <= 9999; n++)
+    {
+        var candidate = n.ToString("D4");
+        if (candidate != "0143" && !usedTags.Contains(candidate))
+        {
+            return candidate;
+        }
+    }
+
+    return Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
+}
+
+app.MapGet("/", () =>
 {
-    status = "online",
-    service = "Corvus.Server",
-    onlineUsers = clients.Count,
-    channelsCount = textChannels.Count + voiceChannels.Count
-}));
+    string[] textSnap;
+    string[] voiceSnap;
+    lock (channelsLock)
+    {
+        textSnap = textChannels.ToArray();
+        voiceSnap = voiceChannels.ToArray();
+    }
 
-app.MapGet("/baixar", () => Results.Content("""
+    int msgCount, friendCount, profileCount;
+    lock (stateLock)
+    {
+        msgCount = chatHistory.Count;
+        friendCount = friendships.Count;
+        profileCount = userProfiles.Count;
+    }
+
+    return Results.Ok(new
+    {
+        server = "Corvus.Server (SFU WebSocket 24/7)",
+        status = "online",
+        port,
+        uptimeMinutes = Math.Round((DateTime.UtcNow - startedAtUtc).TotalMinutes, 1),
+        onlineUsers = clients.Count,
+        textChannels = textSnap,
+        voiceChannels = voiceSnap,
+        storedMessages = msgCount,
+        storedFriendships = friendCount,
+        storedProfiles = profileCount
+    });
+});
+
+app.MapGet("/health", () =>
+{
+    int channelsCount;
+    lock (channelsLock)
+    {
+        channelsCount = textChannels.Count + voiceChannels.Count;
+    }
+
+    return Results.Ok(new
+    {
+        status = "online",
+        service = "Corvus.Server",
+        onlineUsers = clients.Count,
+        channelsCount
+    });
+});
+
+app.MapMethods("/baixar", new[] { "GET", "HEAD" }, () => Results.Content("""
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
@@ -242,29 +340,100 @@ app.MapGet("/baixar", () => Results.Content("""
 </html>
 """, "text/html; charset=utf-8"));
 
-app.MapGet("/baixar/CorvusSetup.exe", () =>
+const string GitHubRepoRawBase = "https://github.com/Ant0nioGabriel/Corvus/raw/main";
+const string GitHubRawContentBase = "https://raw.githubusercontent.com/Ant0nioGabriel/Corvus/main";
+
+static bool ShouldServeLocalAssets(HttpContext ctx)
 {
-    var installerPath = Path.Combine(AppContext.BaseDirectory, "CorvusSetup.exe");
-    return Results.File(installerPath, "application/vnd.microsoft.portable-executable", "CorvusSetup.exe");
+    if (ctx.Request.Query.ContainsKey("local"))
+    {
+        return true;
+    }
+
+    var env = Environment.GetEnvironmentVariable("CORVUS_SERVE_LOCAL_ASSETS");
+    return string.Equals(env, "1", StringComparison.OrdinalIgnoreCase) ||
+           string.Equals(env, "true", StringComparison.OrdinalIgnoreCase);
+}
+
+static string? ResolveLocalAssetPath(params string[] relativeCandidates)
+{
+    var roots = new[]
+    {
+        AppContext.BaseDirectory,
+        Directory.GetCurrentDirectory(),
+        Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."))
+    };
+
+    foreach (var root in roots)
+    {
+        foreach (var rel in relativeCandidates)
+        {
+            var full = Path.Combine(root, rel);
+            if (File.Exists(full))
+            {
+                return full;
+            }
+        }
+    }
+
+    return null;
+}
+
+app.MapMethods("/baixar/CorvusSetup.exe", new[] { "GET", "HEAD" }, (HttpContext ctx) =>
+{
+    if (ShouldServeLocalAssets(ctx))
+    {
+        var installerPath = ResolveLocalAssetPath(
+            "CorvusSetup.exe",
+            Path.Combine("publish", "CorvusSetup.exe"),
+            Path.Combine("Releases", "Corvus-win-Setup.exe"),
+            Path.Combine("releases", "Corvus-win-Setup.exe"));
+        if (installerPath is not null)
+        {
+            return Results.File(
+                installerPath,
+                "application/vnd.microsoft.portable-executable",
+                "CorvusSetup.exe",
+                enableRangeProcessing: true);
+        }
+    }
+
+    // Fallback para o CDN do GitHub em hospedagens com franquia de banda limitada (ex: Render/Railway)
+    return Results.Redirect($"{GitHubRepoRawBase}/publish/CorvusSetup.exe");
 });
 
 // Mantém links antigos funcionando.
-app.MapGet("/baixar/Corvus.exe", () => Results.Redirect("/baixar/CorvusSetup.exe"));
+app.MapMethods("/baixar/Corvus.exe", new[] { "GET", "HEAD" }, () => Results.Redirect("/baixar/CorvusSetup.exe"));
 
-// Feed de atualização automática (Velopack) servido direto pelo servidor.
-app.MapGet("/updates/{fileName}", (string fileName) =>
+// Feed de atualização automática (Velopack): serve local no túnel quando CORVUS_SERVE_LOCAL_ASSETS=1, ou redireciona ao GitHub
+app.MapMethods("/updates/{fileName}", new[] { "GET", "HEAD" }, (string fileName, HttpContext ctx) =>
 {
     var safeName = Path.GetFileName(fileName);
-    var filePath = Path.Combine(AppContext.BaseDirectory, "updates", safeName);
-    if (!File.Exists(filePath))
+    if (string.IsNullOrWhiteSpace(safeName))
     {
         return Results.NotFound();
     }
 
-    var contentType = safeName.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
-        ? "application/json"
-        : "application/octet-stream";
-    return Results.File(filePath, contentType, safeName);
+    if (ShouldServeLocalAssets(ctx))
+    {
+        var filePath = ResolveLocalAssetPath(
+            Path.Combine("updates", safeName),
+            Path.Combine("Releases", safeName),
+            Path.Combine("releases", safeName));
+        if (filePath is not null)
+        {
+            var contentType = safeName.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
+                ? "application/json"
+                : "application/octet-stream";
+            return Results.File(filePath, contentType, safeName, enableRangeProcessing: true);
+        }
+    }
+
+    var targetUrl = safeName.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ||
+                    safeName.Equals("RELEASES", StringComparison.OrdinalIgnoreCase)
+        ? $"{GitHubRawContentBase}/releases/{Uri.EscapeDataString(safeName)}"
+        : $"{GitHubRepoRawBase}/releases/{Uri.EscapeDataString(safeName)}";
+    return Results.Redirect(targetUrl);
 });
 
 const int PasswordIterations = 100_000;
@@ -367,16 +536,7 @@ app.MapPost("/auth/register", async (HttpContext ctx) =>
                 return Results.Json(new { ok = false, message = "Este nome de usuário já está em uso." });
             }
 
-            var usedTags = userProfiles.Values
-                .Where(p => !string.IsNullOrWhiteSpace(p.UserTag))
-                .Select(p => p.UserTag)
-                .ToHashSet(StringComparer.Ordinal);
-            string generatedTag;
-            do
-            {
-                generatedTag = Random.Shared.Next(1000, 10000).ToString("D4");
-            }
-            while (generatedTag == "0143" || usedTags.Contains(generatedTag));
+            var generatedTag = GenerateUniqueUserTagLocked(userProfiles);
 
             previousProfile = existingUser;
             createdProfile = new StoredUserProfile
@@ -485,32 +645,47 @@ app.MapPost("/auth/login", async (HttpContext ctx) =>
 
         if (needsRehash || string.IsNullOrWhiteSpace(matchedProfile.UserId) || string.IsNullOrWhiteSpace(matchedProfile.UserTag))
         {
-            if (needsRehash)
+            var newHash = needsRehash ? HashPassword(password) : matchedProfile.PasswordHash;
+            string updatedUsername, updatedHash, updatedUserId, updatedUserTag;
+            lock (stateLock)
             {
-                matchedProfile.PasswordHash = HashPassword(password);
-            }
-            if (string.IsNullOrWhiteSpace(matchedProfile.UserId))
-            {
-                matchedProfile.UserId = Guid.NewGuid().ToString("N");
-            }
-            if (string.IsNullOrWhiteSpace(matchedProfile.UserTag))
-            {
-                lock (stateLock)
+                if (needsRehash)
                 {
-                    var usedTags = userProfiles.Values
-                        .Where(p => !string.IsNullOrWhiteSpace(p.UserTag))
-                        .Select(p => p.UserTag)
-                        .ToHashSet(StringComparer.Ordinal);
-                    string tag;
-                    do
-                    {
-                        tag = Random.Shared.Next(1000, 10000).ToString("D4");
-                    }
-                    while (tag == "0143" || usedTags.Contains(tag));
-                    matchedProfile.UserTag = tag;
+                    matchedProfile.PasswordHash = newHash;
                 }
+                if (string.IsNullOrWhiteSpace(matchedProfile.UserId))
+                {
+                    matchedProfile.UserId = Guid.NewGuid().ToString("N");
+                }
+                if (string.IsNullOrWhiteSpace(matchedProfile.UserTag))
+                {
+                    matchedProfile.UserTag = GenerateUniqueUserTagLocked(userProfiles);
+                }
+
+                // Sincroniza também se outro objeto de perfil foi substituído durante o hashing PBKDF2
+                if (userProfiles.TryGetValue(matchedProfile.Username, out var currentProfile) &&
+                    !ReferenceEquals(currentProfile, matchedProfile))
+                {
+                    currentProfile.PasswordHash = matchedProfile.PasswordHash;
+                    if (string.IsNullOrWhiteSpace(currentProfile.UserId)) currentProfile.UserId = matchedProfile.UserId;
+                    if (string.IsNullOrWhiteSpace(currentProfile.UserTag)) currentProfile.UserTag = matchedProfile.UserTag;
+                    matchedProfile = currentProfile;
+                }
+
+                updatedUsername = matchedProfile.Username;
+                updatedHash = matchedProfile.PasswordHash;
+                updatedUserId = matchedProfile.UserId;
+                updatedUserTag = matchedProfile.UserTag;
             }
-            PersistUser(matchedProfile);
+
+            if (database is not null)
+            {
+                RunDatabaseWrite("credenciais", () => database.UpdateAuthCredentialsAsync(updatedUsername, updatedHash, updatedUserId, updatedUserTag));
+            }
+            else
+            {
+                SaveServerState();
+            }
         }
 
         return Results.Json(new
@@ -604,6 +779,7 @@ app.Map("/ws", async context =>
     await SendJoinedServersToClientAsync(client);
     await SendChatHistoryToClientAsync(client, lastMsgId: lastMsgId);
 
+    const int MaxWsMessageBytes = 12 * 1024 * 1024;
     var rentBuffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
 
     try
@@ -628,8 +804,9 @@ app.Map("/ws", async context =>
             }
             else
             {
-                using var ms = new MemoryStream(result.Count * 2);
+                using var ms = new MemoryStream(Math.Min(result.Count * 2, 256 * 1024));
                 ms.Write(rentBuffer, 0, result.Count);
+                var tooBig = false;
                 do
                 {
                     result = await ws.ReceiveAsync(new ArraySegment<byte>(rentBuffer), CancellationToken.None);
@@ -637,9 +814,24 @@ app.Map("/ws", async context =>
                     {
                         break;
                     }
+                    if (ms.Length + result.Count > MaxWsMessageBytes)
+                    {
+                        tooBig = true;
+                        break;
+                    }
                     ms.Write(rentBuffer, 0, result.Count);
                 }
                 while (!result.EndOfMessage);
+
+                if (tooBig)
+                {
+                    try
+                    {
+                        await ws.CloseAsync(WebSocketCloseStatus.MessageTooBig, "Payload excede o limite permitido.", CancellationToken.None);
+                    }
+                    catch { }
+                    break;
+                }
 
                 if (result.MessageType == WebSocketMessageType.Close)
                 {
@@ -697,15 +889,20 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
                 var customStatus = root.TryGetProperty("customStatus", out var csProp) && csProp.ValueKind == JsonValueKind.String
                     ? csProp.GetString()?.Trim() ?? ""
                     : sender.CustomStatus;
-                var avatarBase64 = root.TryGetProperty("avatarBase64", out var avProp) && avProp.ValueKind == JsonValueKind.String
-                    ? avProp.GetString()
-                    : sender.AvatarBase64;
+                if (root.TryGetProperty("avatarBase64", out var avProp))
+                {
+                    if (avProp.ValueKind == JsonValueKind.String)
+                    {
+                        var avStr = avProp.GetString();
+                        sender.AvatarBase64 = string.IsNullOrWhiteSpace(avStr) ? null : avStr;
+                    }
+                    else if (avProp.ValueKind == JsonValueKind.Null)
+                    {
+                        sender.AvatarBase64 = null;
+                    }
+                }
 
                 sender.CustomStatus = customStatus;
-                if (!string.IsNullOrEmpty(avatarBase64))
-                {
-                    sender.AvatarBase64 = avatarBase64;
-                }
 
                 lock (stateLock)
                 {
@@ -844,11 +1041,12 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
 
                     if (existing is not null)
                     {
-                        if (accept)
+                        // Somente o destinatário pode aceitar um pedido pendente; o remetente só pode cancelar
+                        if (accept && existing.Addressee.Equals(sender.Username, StringComparison.OrdinalIgnoreCase))
                         {
                             existing.Status = "accepted";
                         }
-                        else
+                        else if (!accept)
                         {
                             friendships.Remove(existing);
                         }
@@ -1069,40 +1267,75 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
             }
 
             case "join_channel":
+            {
                 var joinChannel = root.GetProperty("channel").GetString()?.Trim();
-                if (string.IsNullOrEmpty(joinChannel))
+                if (string.IsNullOrEmpty(joinChannel) ||
+                    joinChannel.StartsWith("direct-call:", StringComparison.OrdinalIgnoreCase))
                 {
                     break;
                 }
 
-                sender.Channel = joinChannel;
+                string? canonicalChannel = null;
+                lock (channelsLock)
+                {
+                    canonicalChannel = voiceChannels.FirstOrDefault(
+                        c => c.Equals(joinChannel, StringComparison.OrdinalIgnoreCase));
+                }
+
+                if (string.IsNullOrEmpty(canonicalChannel))
+                {
+                    break;
+                }
+
+                // Se estava em chamada direta, encerra a sessão antes de entrar na sala de voz
+                if (!string.IsNullOrWhiteSpace(sender.ActiveCallId) ||
+                    !string.IsNullOrWhiteSpace(sender.PendingCallId) ||
+                    sender.Channel.StartsWith("direct-call:", StringComparison.Ordinal))
+                {
+                    await CleanupDirectCallsAsync(sender);
+                }
+
+                sender.Channel = canonicalChannel;
                 sender.IsStreaming = false;
                 sender.IsWatchingStream = false;
+                sender.WatchingStreamerUsername = null;
                 sender.IsSpeaking = false;
+                sender.IsCameraOn = false;
                 Console.WriteLine($"[>] {sender.Username} mudou para '{sender.Channel}'");
                 await BroadcastRoomStateAsync();
                 await BroadcastFriendsStateToAllAsync();
                 break;
+            }
 
             case "leave_voice_call":
+            {
+                if (!string.IsNullOrWhiteSpace(sender.ActiveCallId) ||
+                    !string.IsNullOrWhiteSpace(sender.PendingCallId) ||
+                    sender.Channel.StartsWith("direct-call:", StringComparison.Ordinal))
+                {
+                    await CleanupDirectCallsAsync(sender);
+                }
+
                 sender.Channel = "";
                 sender.IsStreaming = false;
                 sender.IsWatchingStream = false;
+                sender.WatchingStreamerUsername = null;
                 sender.IsSpeaking = false;
                 sender.IsCameraOn = false;
                 Console.WriteLine($"[<] {sender.Username} saiu da chamada.");
                 await BroadcastRoomStateAsync();
                 await BroadcastFriendsStateToAllAsync();
                 break;
+            }
 
             case "stream_status":
                 sender.IsStreaming = root.GetProperty("isStreaming").GetBoolean();
                 if (!sender.IsStreaming)
                 {
-                    foreach (var c in clients.Values.Where(c => c.Channel == sender.Channel))
+                    foreach (var c in clients.Values.Where(c => c.Channel.Equals(sender.Channel, StringComparison.OrdinalIgnoreCase)))
                     {
                         if (string.Equals(c.WatchingStreamerUsername, sender.Username, StringComparison.OrdinalIgnoreCase) ||
-                            !clients.Values.Any(other => other.Channel == sender.Channel && other.IsStreaming))
+                            !clients.Values.Any(other => other.Channel.Equals(sender.Channel, StringComparison.OrdinalIgnoreCase) && other.IsStreaming))
                         {
                             c.IsWatchingStream = false;
                             c.WatchingStreamerUsername = null;
@@ -1112,7 +1345,7 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
                 else if (sender.Channel.StartsWith("direct-call:", StringComparison.Ordinal))
                 {
                     // Em chamadas diretas entre amigos, habilita automaticamente a recepção de tela para o par!
-                    foreach (var c in clients.Values.Where(c => c.Channel == sender.Channel && c.Id != sender.Id))
+                    foreach (var c in clients.Values.Where(c => c.Channel.Equals(sender.Channel, StringComparison.OrdinalIgnoreCase) && c.Id != sender.Id))
                     {
                         c.IsWatchingStream = true;
                         c.WatchingStreamerUsername = sender.Username;
@@ -1150,16 +1383,7 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
             {
                 var ts = root.TryGetProperty("ts", out var tsProp) ? tsProp.GetInt64() : DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                 var pongBytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { type = "pong", ts }));
-                await sender.SendLock.WaitAsync();
-                try
-                {
-                    if (sender.Socket.State == WebSocketState.Open)
-                    {
-                        await sender.Socket.SendAsync(new ArraySegment<byte>(pongBytes), WebSocketMessageType.Text, true, CancellationToken.None);
-                    }
-                }
-                catch { }
-                finally { sender.SendLock.Release(); }
+                await SendTextBytesSafeAsync(sender, pongBytes);
                 break;
             }
 
@@ -1193,7 +1417,8 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
                 var fileSizeText = root.TryGetProperty("fileSizeText", out var fsProp) ? fnSizeText(fsProp) : null;
                 var voiceBase64 = root.TryGetProperty("voiceBase64", out var vbProp) ? vbProp.GetString() : null;
                 var voiceDuration = root.TryGetProperty("voiceDuration", out var vdProp) ? vdProp.GetString() : null;
-                var targetUser = root.TryGetProperty("targetUser", out var tuProp) ? tuProp.GetString() : null;
+                var targetUserRaw = root.TryGetProperty("targetUser", out var tuProp) ? tuProp.GetString() : null;
+                var targetUser = string.IsNullOrWhiteSpace(targetUserRaw) ? null : targetUserRaw.Trim();
                 var requestedTextChannel = root.TryGetProperty("channel", out var tcProp) ? tcProp.GetString() : null;
                 var clientMessageId = root.TryGetProperty("messageId", out var midProp) ? midProp.GetString() : null;
                 var replyToId = root.TryGetProperty("replyToId", out var rIdProp) ? rIdProp.GetString() : null;
@@ -1208,8 +1433,24 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
                     !string.IsNullOrEmpty(fileName) ||
                     !string.IsNullOrEmpty(voiceBase64))
                 {
-                    var textChannel = string.IsNullOrWhiteSpace(targetUser) ? ResolveTextChannel(requestedTextChannel) : $"dm:{targetUser.Trim()}";
-                    Console.WriteLine($"[💬 {(string.IsNullOrEmpty(textChannel) ? $"DM:{targetUser}" : textChannel)}] {sender.Username}: {content} {(fileName is not null ? $"[Anexo: {fileName}]" : "")} {(voiceBase64 is not null ? $"[Áudio: {voiceDuration}]" : "")}");
+                    var textChannel = targetUser is null ? ResolveTextChannel(requestedTextChannel) : $"dm:{targetUser}";
+                    // Exige participação no servidor caso envie para canal com escopo "<serverId>:#<canal>"
+                    var srvSep = targetUser is null ? textChannel.IndexOf(":#", StringComparison.Ordinal) : -1;
+                    if (srvSep > 0)
+                    {
+                        var srvId = textChannel[..srvSep];
+                        bool isMember;
+                        lock (sender.JoinedServers)
+                        {
+                            isMember = sender.JoinedServers.Contains(srvId);
+                        }
+                        if (!isMember)
+                        {
+                            break;
+                        }
+                    }
+
+                    Console.WriteLine($"[💬 {(targetUser is not null ? $"DM:{targetUser}" : textChannel)}] {sender.Username}: {content} {(fileName is not null ? $"[Anexo: {fileName}]" : "")} {(voiceBase64 is not null ? $"[Áudio: {voiceDuration}]" : "")}");
                     await BroadcastChatMessageAsync(
                         sender,
                         textChannel,
@@ -1234,7 +1475,7 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
                 var newText = root.TryGetProperty("content", out var ncProp) ? ncProp.GetString()?.Trim() ?? "" : "";
                 if (!string.IsNullOrWhiteSpace(msgId) && !string.IsNullOrWhiteSpace(newText))
                 {
-                    var edited = false;
+                    StoredChatMessage? editedMsg = null;
                     lock (stateLock)
                     {
                         var targetMsg = chatHistory.FirstOrDefault(m =>
@@ -1244,11 +1485,11 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
                         {
                             targetMsg.Content = newText;
                             targetMsg.IsEdited = true;
-                            edited = true;
+                            editedMsg = targetMsg;
                         }
                     }
 
-                    if (edited)
+                    if (editedMsg is not null)
                     {
                         if (database is not null)
                         {
@@ -1259,7 +1500,7 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
                             SaveServerState();
                         }
 
-                        await BroadcastJsonToAllAsync(new
+                        await BroadcastMessageMutationAsync(editedMsg, new
                         {
                             type = "message_edited",
                             messageId = msgId,
@@ -1275,21 +1516,22 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
                 var msgId = root.TryGetProperty("messageId", out var mProp) ? mProp.GetString()?.Trim() : null;
                 if (!string.IsNullOrWhiteSpace(msgId))
                 {
-                    var deleted = false;
+                    StoredChatMessage? deletedMsg = null;
                     var isAdmin = sender.Role == "Mestre (Admin)";
                     lock (stateLock)
                     {
                         var targetMsg = chatHistory.FirstOrDefault(m =>
                             m.MessageId.Equals(msgId, StringComparison.OrdinalIgnoreCase) &&
-                            (isAdmin || m.Sender.Equals(sender.Username, StringComparison.OrdinalIgnoreCase)));
+                            (m.Sender.Equals(sender.Username, StringComparison.OrdinalIgnoreCase) ||
+                             (isAdmin && CanClientAccessMessage(sender, m))));
                         if (targetMsg is not null)
                         {
                             chatHistory.Remove(targetMsg);
-                            deleted = true;
+                            deletedMsg = targetMsg;
                         }
                     }
 
-                    if (deleted)
+                    if (deletedMsg is not null)
                     {
                         if (database is not null)
                         {
@@ -1300,7 +1542,7 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
                             SaveServerState();
                         }
 
-                        await BroadcastJsonToAllAsync(new
+                        await BroadcastMessageMutationAsync(deletedMsg, new
                         {
                             type = "message_deleted",
                             messageId = msgId
@@ -1316,19 +1558,19 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
                 var isPinned = root.TryGetProperty("isPinned", out var pProp) && pProp.ValueKind == JsonValueKind.True;
                 if (!string.IsNullOrWhiteSpace(msgId))
                 {
-                    var found = false;
+                    StoredChatMessage? pinnedMsg = null;
                     lock (stateLock)
                     {
                         var targetMsg = chatHistory.FirstOrDefault(m =>
                             m.MessageId.Equals(msgId, StringComparison.OrdinalIgnoreCase));
-                        if (targetMsg is not null)
+                        if (targetMsg is not null && CanClientAccessMessage(sender, targetMsg))
                         {
                             targetMsg.IsPinned = isPinned;
-                            found = true;
+                            pinnedMsg = targetMsg;
                         }
                     }
 
-                    if (found)
+                    if (pinnedMsg is not null)
                     {
                         if (database is not null)
                         {
@@ -1339,7 +1581,7 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
                             SaveServerState();
                         }
 
-                        await BroadcastJsonToAllAsync(new
+                        await BroadcastMessageMutationAsync(pinnedMsg, new
                         {
                             type = "message_pinned",
                             messageId = msgId,
@@ -1356,19 +1598,21 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
                 var emoji = root.TryGetProperty("emoji", out var eProp) ? eProp.GetString()?.Trim() : null;
                 if (!string.IsNullOrWhiteSpace(msgId) && !string.IsNullOrWhiteSpace(emoji))
                 {
+                    StoredChatMessage? reactedMsg = null;
                     string? updatedReactions = null;
                     lock (stateLock)
                     {
                         var targetMsg = chatHistory.FirstOrDefault(m =>
                             m.MessageId.Equals(msgId, StringComparison.OrdinalIgnoreCase));
-                        if (targetMsg is not null)
+                        if (targetMsg is not null && CanClientAccessMessage(sender, targetMsg))
                         {
                             updatedReactions = ToggleReactionString(targetMsg.ReactionsText, emoji, sender.Username);
                             targetMsg.ReactionsText = updatedReactions;
+                            reactedMsg = targetMsg;
                         }
                     }
 
-                    if (updatedReactions is not null)
+                    if (reactedMsg is not null && updatedReactions is not null)
                     {
                         if (database is not null)
                         {
@@ -1379,7 +1623,7 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
                             SaveServerState();
                         }
 
-                        await BroadcastJsonToAllAsync(new
+                        await BroadcastMessageMutationAsync(reactedMsg, new
                         {
                             type = "message_reactions",
                             messageId = msgId,
@@ -1530,15 +1774,12 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
                         isReply
                     };
 
-                    foreach (var other in clients.Values)
-                    {
-                        if (other.Id != sender.Id &&
-                            other.Channel == sender.Channel &&
-                            other.Socket.State == WebSocketState.Open)
-                        {
-                            await SendJsonAsync(other, p2pMsg);
-                        }
-                    }
+                    var sendTasks = clients.Values
+                        .Where(other => other.Id != sender.Id &&
+                                        other.Channel.Equals(sender.Channel, StringComparison.OrdinalIgnoreCase) &&
+                                        other.Socket.State == WebSocketState.Open)
+                        .Select(other => SendJsonAsync(other, p2pMsg));
+                    await Task.WhenAll(sendTasks);
                 }
                 break;
 
@@ -1551,10 +1792,29 @@ async Task HandleControlMessageAsync(ConnectedClient sender, string json)
                         clients.TryGetValue(targetId, out var target))
                     {
                         Console.WriteLine($"[⚡] {sender.Username} desconectou {target.Username}");
-                        await target.Socket.CloseAsync(
-                            WebSocketCloseStatus.PolicyViolation,
-                            "Removido pelo Mestre (Admin)",
-                            CancellationToken.None);
+                        var acquired = await target.SendLock.WaitAsync(1000);
+                        try
+                        {
+                            if (target.Socket.State == WebSocketState.Open)
+                            {
+                                using var closeCts = new CancellationTokenSource(1500);
+                                await target.Socket.CloseAsync(
+                                    WebSocketCloseStatus.PolicyViolation,
+                                    "Removido pelo Mestre (Admin)",
+                                    closeCts.Token);
+                            }
+                        }
+                        catch
+                        {
+                            try { target.Socket.Abort(); } catch { }
+                        }
+                        finally
+                        {
+                            if (acquired)
+                            {
+                                target.SendLock.Release();
+                            }
+                        }
                     }
                 }
                 break;
@@ -1578,8 +1838,7 @@ void ForwardMediaToChannelAsync(ConnectedClient sender, byte[] payload)
     var isVoiceOrCamera = packetType is 3 or 4 or 5 or 6 or 7;
     var isDirectCallChannel = sender.Channel.StartsWith("direct-call:", StringComparison.Ordinal);
 
-    // Se o cliente já enviou o pacote de voz pré-etiquetado (5 ou 7), encaminha zero-copy sem alocar memória!
-    // Mantém fallback para clientes antigos que ainda enviem 3 ou 6 sem etiqueta.
+    // Garante que pacotes de voz pré-etiquetados (5 ou 7) realmente carregam o username autenticado do remetente
     byte[] outgoingPayload = payload;
     if ((packetType == 3 || packetType == 6) && payload.Length > 1)
     {
@@ -1591,11 +1850,30 @@ void ForwardMediaToChannelAsync(ConnectedClient sender, byte[] payload)
         Buffer.BlockCopy(nameBytes, 0, outgoingPayload, 2, nameLen);
         Buffer.BlockCopy(payload, 1, outgoingPayload, 2 + nameLen, payload.Length - 1);
     }
+    else if (packetType is 5 or 7)
+    {
+        if (payload.Length <= 2) return;
+        var claimedLen = payload[1];
+        if (claimedLen == 0 || 2 + claimedLen >= payload.Length) return;
+        var claimedName = Encoding.UTF8.GetString(payload, 2, claimedLen);
+        if (!claimedName.Equals(sender.Username, StringComparison.OrdinalIgnoreCase))
+        {
+            var audioOffset = 2 + claimedLen;
+            var audioLen = payload.Length - audioOffset;
+            var realNameBytes = Encoding.UTF8.GetBytes(sender.Username);
+            var realNameLen = Math.Min(realNameBytes.Length, 255);
+            outgoingPayload = new byte[2 + realNameLen + audioLen];
+            outgoingPayload[0] = packetType;
+            outgoingPayload[1] = (byte)realNameLen;
+            Buffer.BlockCopy(realNameBytes, 0, outgoingPayload, 2, realNameLen);
+            Buffer.BlockCopy(payload, audioOffset, outgoingPayload, 2 + realNameLen, audioLen);
+        }
+    }
 
     foreach (var other in clients.Values)
     {
         if (other.Id == sender.Id ||
-            other.Channel != sender.Channel ||
+            !other.Channel.Equals(sender.Channel, StringComparison.OrdinalIgnoreCase) ||
             other.Socket.State != WebSocketState.Open)
         {
             continue;
@@ -1618,8 +1896,7 @@ void ForwardMediaToChannelAsync(ConnectedClient sender, byte[] payload)
             }
         }
 
-        // Se for quadro de vídeo (1 ou 4) e o socket do destinatário já estiver ocupado enviando algo (ex: voz),
-        // descarta o quadro de vídeo imediatamente para dar prioridade total ao áudio!
+        // Se o socket do destinatário já estiver ocupado, descarta quadros de vídeo imediatamente e limita enfileiramento de áudio
         if ((packetType is 1 or 4) && other.SendLock.CurrentCount == 0)
         {
             continue;
@@ -1638,38 +1915,13 @@ async Task SendDirectCallSignalAsync(
     string username = "",
     string message = "")
 {
-    if (target.Socket.State != WebSocketState.Open)
-    {
-        return;
-    }
-
-    var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
+    await SendJsonAsync(target, new
     {
         type,
         callId,
         username,
         message
-    }));
-
-    await target.SendLock.WaitAsync();
-    try
-    {
-        if (target.Socket.State == WebSocketState.Open)
-        {
-            await target.Socket.SendAsync(
-                new ArraySegment<byte>(bytes),
-                WebSocketMessageType.Text,
-                true,
-                CancellationToken.None);
-        }
-    }
-    catch
-    {
-    }
-    finally
-    {
-        target.SendLock.Release();
-    }
+    });
 }
 
 void ClearDirectCallState(DirectCallSession session)
@@ -1684,6 +1936,8 @@ void ClearDirectCallState(DirectCallSession session)
     session.Callee.IsStreaming = false;
     session.Caller.IsWatchingStream = false;
     session.Callee.IsWatchingStream = false;
+    session.Caller.WatchingStreamerUsername = null;
+    session.Callee.WatchingStreamerUsername = null;
     session.Caller.IsSpeaking = false;
     session.Callee.IsSpeaking = false;
     session.Caller.IsCameraOn = false;
@@ -1723,19 +1977,29 @@ async Task CleanupDirectCallsAsync(ConnectedClient client)
     }
 }
 
-async Task SendJsonAsync(ConnectedClient target, object payload)
+async Task SendTextBytesSafeAsync(ConnectedClient target, byte[] bytes, int timeoutMs = 1500)
 {
-    var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(payload));
-    await target.SendLock.WaitAsync();
+    if (target.Socket.State != WebSocketState.Open)
+    {
+        return;
+    }
+
+    var acquired = await target.SendLock.WaitAsync(timeoutMs);
+    if (!acquired)
+    {
+        return;
+    }
+
     try
     {
         if (target.Socket.State == WebSocketState.Open)
         {
+            using var cts = new CancellationTokenSource(timeoutMs);
             await target.Socket.SendAsync(
                 new ArraySegment<byte>(bytes),
                 WebSocketMessageType.Text,
                 true,
-                CancellationToken.None);
+                cts.Token);
         }
     }
     catch
@@ -1747,18 +2011,35 @@ async Task SendJsonAsync(ConnectedClient target, object payload)
     }
 }
 
+async Task SendJsonAsync(ConnectedClient target, object payload)
+{
+    var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(payload));
+    await SendTextBytesSafeAsync(target, bytes);
+}
+
 async Task SendBinarySafeAsync(ConnectedClient target, byte[] payload)
 {
-    await target.SendLock.WaitAsync();
+    if (target.Socket.State != WebSocketState.Open)
+    {
+        return;
+    }
+
+    var acquired = await target.SendLock.WaitAsync(500);
+    if (!acquired)
+    {
+        return;
+    }
+
     try
     {
         if (target.Socket.State == WebSocketState.Open)
         {
+            using var cts = new CancellationTokenSource(1200);
             await target.Socket.SendAsync(
                 new ArraySegment<byte>(payload),
                 WebSocketMessageType.Binary,
                 true,
-                CancellationToken.None);
+                cts.Token);
         }
     }
     catch
@@ -1768,6 +2049,36 @@ async Task SendBinarySafeAsync(ConnectedClient target, byte[] payload)
     {
         target.SendLock.Release();
     }
+}
+
+bool CanClientAccessMessage(ConnectedClient client, StoredChatMessage msg)
+{
+    if (!string.IsNullOrWhiteSpace(msg.TargetUser))
+    {
+        return msg.Sender.Equals(client.Username, StringComparison.OrdinalIgnoreCase) ||
+               msg.TargetUser.Trim().Equals(client.Username, StringComparison.OrdinalIgnoreCase);
+    }
+
+    var sepIdx = msg.Channel.IndexOf(":#", StringComparison.Ordinal);
+    if (sepIdx > 0)
+    {
+        var srvId = msg.Channel[..sepIdx];
+        lock (client.JoinedServers)
+        {
+            return client.JoinedServers.Contains(srvId);
+        }
+    }
+
+    return true;
+}
+
+async Task BroadcastMessageMutationAsync(StoredChatMessage msg, object payload)
+{
+    var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(payload));
+    var tasks = clients.Values
+        .Where(c => c.Socket.State == WebSocketState.Open && CanClientAccessMessage(c, msg))
+        .Select(c => SendTextBytesSafeAsync(c, bytes));
+    await Task.WhenAll(tasks);
 }
 
 static string ToggleReactionString(string? current, string emoji, string username)
@@ -1814,33 +2125,6 @@ static string ToggleReactionString(string? current, string emoji, string usernam
     return string.Join("|", map.Select(kvp => $"{kvp.Key}={string.Join(",", kvp.Value)}"));
 }
 
-async Task BroadcastJsonToAllAsync(object payload)
-{
-    var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(payload));
-    foreach (var client in clients.Values)
-    {
-        if (client.Socket.State == WebSocketState.Open)
-        {
-            await client.SendLock.WaitAsync();
-            try
-            {
-                await client.Socket.SendAsync(
-                    new ArraySegment<byte>(bytes),
-                    WebSocketMessageType.Text,
-                    true,
-                    CancellationToken.None);
-            }
-            catch
-            {
-            }
-            finally
-            {
-                client.SendLock.Release();
-            }
-        }
-    }
-}
-
 async Task BroadcastChatMessageAsync(
     ConnectedClient sender,
     string textChannel,
@@ -1858,33 +2142,42 @@ async Task BroadcastChatMessageAsync(
     bool isForwarded = false)
 {
     var timestamp = DateTime.Now.ToString("HH:mm");
-    var messageId = string.IsNullOrWhiteSpace(clientMessageId)
-        ? $"msg-{Guid.NewGuid():N}"[..16]
-        : clientMessageId.Trim();
-    var storedMessage = new StoredChatMessage
-    {
-        MessageId = messageId,
-        Sender = sender.Username,
-        Role = sender.Role,
-        Channel = textChannel,
-        Content = content,
-        ImageBase64 = imageBase64,
-        FileName = fileName,
-        FileSizeText = fileSizeText,
-        VoiceBase64 = voiceBase64,
-        VoiceDuration = voiceDuration,
-        TargetUser = targetUser,
-        SenderAvatarBase64 = sender.AvatarBase64,
-        Timestamp = timestamp,
-        ReplyToId = replyToId,
-        ReplyToSender = replyToSender,
-        ReplyToContent = replyToContent,
-        IsForwarded = isForwarded
-    };
+    var cleanTargetUser = string.IsNullOrWhiteSpace(targetUser) ? null : targetUser.Trim();
 
-    // Salva no histórico persistente do servidor (tanto mensagens de canais quanto DMs entre amigos)
+    string messageId;
+    StoredChatMessage storedMessage;
+
     lock (stateLock)
     {
+        var candidateId = string.IsNullOrWhiteSpace(clientMessageId) ? "" : clientMessageId.Trim();
+        var isInvalidClientId = string.IsNullOrEmpty(candidateId) ||
+                                candidateId.StartsWith("db-", StringComparison.OrdinalIgnoreCase) ||
+                                chatHistory.Any(m => m.MessageId.Equals(candidateId, StringComparison.OrdinalIgnoreCase));
+        messageId = isInvalidClientId
+            ? $"msg-{Guid.NewGuid():N}"[..16]
+            : candidateId;
+
+        storedMessage = new StoredChatMessage
+        {
+            MessageId = messageId,
+            Sender = sender.Username,
+            Role = sender.Role,
+            Channel = textChannel,
+            Content = content,
+            ImageBase64 = imageBase64,
+            FileName = fileName,
+            FileSizeText = fileSizeText,
+            VoiceBase64 = voiceBase64,
+            VoiceDuration = voiceDuration,
+            TargetUser = cleanTargetUser,
+            SenderAvatarBase64 = sender.AvatarBase64,
+            Timestamp = timestamp,
+            ReplyToId = replyToId,
+            ReplyToSender = replyToSender,
+            ReplyToContent = replyToContent,
+            IsForwarded = isForwarded
+        };
+
         chatHistory.Add(storedMessage);
 
         if (chatHistory.Count > 200)
@@ -1907,7 +2200,7 @@ async Task BroadcastChatMessageAsync(
         fileSizeText,
         voiceBase64,
         voiceDuration,
-        targetUser,
+        targetUser = cleanTargetUser,
         senderAvatarBase64 = sender.AvatarBase64,
         timestamp,
         isEdited = false,
@@ -1924,23 +2217,20 @@ async Task BroadcastChatMessageAsync(
     if (sepIdx > 0)
     {
         messageServerId = textChannel[..sepIdx];
-        lock (sender.JoinedServers)
-        {
-            sender.JoinedServers.Add(messageServerId);
-        }
     }
 
     var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(msgObj));
+    var sendTasks = new List<Task>();
     foreach (var client in clients.Values)
     {
-        if (!string.IsNullOrEmpty(targetUser) &&
-            !client.Username.Equals(targetUser, StringComparison.OrdinalIgnoreCase) &&
+        if (cleanTargetUser is not null &&
+            !client.Username.Equals(cleanTargetUser, StringComparison.OrdinalIgnoreCase) &&
             client.Id != sender.Id)
         {
             continue;
         }
 
-        if (string.IsNullOrEmpty(targetUser) && !string.IsNullOrEmpty(messageServerId))
+        if (cleanTargetUser is null && !string.IsNullOrEmpty(messageServerId))
         {
             bool isMember;
             lock (client.JoinedServers)
@@ -1956,31 +2246,23 @@ async Task BroadcastChatMessageAsync(
 
         if (client.Socket.State == WebSocketState.Open)
         {
-            await client.SendLock.WaitAsync();
-            try
-            {
-                await client.Socket.SendAsync(
-                    new ArraySegment<byte>(bytes),
-                    WebSocketMessageType.Text,
-                    true,
-                    CancellationToken.None);
-            }
-            catch
-            {
-            }
-            finally
-            {
-                client.SendLock.Release();
-            }
+            sendTasks.Add(SendTextBytesSafeAsync(client, bytes));
         }
     }
+    await Task.WhenAll(sendTasks);
 }
 
 static string? GetAvatarForClient(ConnectedClient recipient, string ownerUsername, string? avatarBase64)
 {
-    if (string.IsNullOrWhiteSpace(avatarBase64) || string.IsNullOrWhiteSpace(ownerUsername))
+    if (string.IsNullOrWhiteSpace(ownerUsername))
     {
         return null;
+    }
+
+    if (string.IsNullOrWhiteSpace(avatarBase64))
+    {
+        // Se antes tinha avatar e agora foi removido, envia "" para o cliente limpar o cache local
+        return recipient.SentAvatarHashes.TryRemove(ownerUsername, out _) ? "" : null;
     }
 
     var hash = string.GetHashCode(avatarBase64);
@@ -1999,7 +2281,7 @@ async Task SendChatHistoryToClientAsync(ConnectedClient target, string? onlyServ
     StoredChatMessage[] snapshot;
     lock (stateLock)
     {
-        var filtered = chatHistory
+        var allMatching = chatHistory
             .Where(m =>
             {
                 if (!string.IsNullOrWhiteSpace(onlyServerId))
@@ -2017,7 +2299,7 @@ async Task SendChatHistoryToClientAsync(ConnectedClient target, string? onlyServ
                 if (!string.IsNullOrEmpty(m.TargetUser))
                 {
                     return m.Sender.Equals(target.Username, StringComparison.OrdinalIgnoreCase) ||
-                           m.TargetUser.Equals(target.Username, StringComparison.OrdinalIgnoreCase);
+                           m.TargetUser.Trim().Equals(target.Username, StringComparison.OrdinalIgnoreCase);
                 }
 
                 var idx = m.Channel.IndexOf(":#", StringComparison.Ordinal);
@@ -2032,21 +2314,20 @@ async Task SendChatHistoryToClientAsync(ConnectedClient target, string? onlyServ
 
                 return true;
             })
-            .TakeLast(80)
             .ToList();
 
-        // Sincronização Delta: se o cliente reconectou informando o último messageId que já possui em cache,
-        // envia apenas as mensagens posteriores a ele!
+        // Procura o cursor delta em TODA a lista antes de recortar para 80, evitando duplicatas após mensagens ocultas/removidas
         if (!string.IsNullOrWhiteSpace(lastMsgId))
         {
-            var lastIdx = filtered.FindLastIndex(m => m.MessageId.Equals(lastMsgId, StringComparison.OrdinalIgnoreCase));
-            if (lastIdx >= 0)
-            {
-                filtered = filtered.Skip(lastIdx + 1).ToList();
-            }
+            var lastIdx = allMatching.FindLastIndex(m => m.MessageId.Equals(lastMsgId, StringComparison.OrdinalIgnoreCase));
+            snapshot = lastIdx >= 0
+                ? allMatching.Skip(lastIdx + 1).TakeLast(80).ToArray()
+                : allMatching.TakeLast(80).ToArray();
         }
-
-        snapshot = filtered.ToArray();
+        else
+        {
+            snapshot = allMatching.TakeLast(80).ToArray();
+        }
     }
 
     foreach (var item in snapshot)
@@ -2082,31 +2363,14 @@ async Task SendChatHistoryToClientAsync(ConnectedClient target, string? onlyServ
         };
 
         var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(msgObj));
-        await target.SendLock.WaitAsync();
-        try
-        {
-            await target.Socket.SendAsync(
-                new ArraySegment<byte>(bytes),
-                WebSocketMessageType.Text,
-                true,
-                CancellationToken.None);
-        }
-        catch
-        {
-        }
-        finally
-        {
-            target.SendLock.Release();
-        }
+        await SendTextBytesSafeAsync(target, bytes);
     }
 }
 
 async Task BroadcastFriendsStateToAllAsync()
 {
-    foreach (var client in clients.Values)
-    {
-        await SendFriendsStateToClientAsync(client);
-    }
+    var tasks = clients.Values.Select(SendFriendsStateToClientAsync);
+    await Task.WhenAll(tasks);
 }
 
 async Task SendFriendsStateToClientAsync(ConnectedClient target)
@@ -2215,25 +2479,7 @@ async Task SendFriendsStateToClientAsync(ConnectedClient target)
         friends = friendsPayload
     }));
 
-    await target.SendLock.WaitAsync();
-    try
-    {
-        if (target.Socket.State == WebSocketState.Open)
-        {
-            await target.Socket.SendAsync(
-                new ArraySegment<byte>(payloadBytes),
-                WebSocketMessageType.Text,
-                true,
-                CancellationToken.None);
-        }
-    }
-    catch
-    {
-    }
-    finally
-    {
-        target.SendLock.Release();
-    }
+    await SendTextBytesSafeAsync(target, payloadBytes);
 }
 
 async Task BroadcastSpeakingStateAsync(string username, bool isSpeaking)
@@ -2245,28 +2491,10 @@ async Task BroadcastSpeakingStateAsync(string username, bool isSpeaking)
         isSpeaking
     }));
 
-    foreach (var client in clients.Values)
-    {
-        if (client.Socket.State == WebSocketState.Open)
-        {
-            await client.SendLock.WaitAsync();
-            try
-            {
-                await client.Socket.SendAsync(
-                    new ArraySegment<byte>(bytes),
-                    WebSocketMessageType.Text,
-                    true,
-                    CancellationToken.None);
-            }
-            catch
-            {
-            }
-            finally
-            {
-                client.SendLock.Release();
-            }
-        }
-    }
+    var tasks = clients.Values
+        .Where(c => c.Socket.State == WebSocketState.Open)
+        .Select(c => SendTextBytesSafeAsync(c, bytes));
+    await Task.WhenAll(tasks);
 }
 
 async Task BroadcastRoomStateAsync()
@@ -2281,53 +2509,53 @@ async Task BroadcastRoomStateAsync()
 
     var allClients = clients.Values.ToArray();
 
+    var tasks = new List<Task>();
     foreach (var client in allClients)
     {
-        if (client.Socket.State == WebSocketState.Open)
+        if (client.Socket.State != WebSocketState.Open)
         {
-            var membersForRecipient = allClients.Select(c => new
+            continue;
+        }
+
+        var membersForRecipient = allClients.Select(c =>
+        {
+            var visibleChannel = c.Channel;
+            // Oculta IDs de chamadas diretas privadas de quem não faz parte da ligação
+            if (visibleChannel.StartsWith("direct-call:", StringComparison.Ordinal) &&
+                !visibleChannel.Equals(client.Channel, StringComparison.Ordinal))
+            {
+                visibleChannel = "";
+            }
+
+            return new
             {
                 id = c.Id,
                 username = c.Username,
                 role = c.Role,
-                channel = c.Channel,
+                channel = visibleChannel,
                 isStreaming = c.IsStreaming,
                 isSpeaking = c.IsSpeaking,
                 isCameraOn = c.IsCameraOn,
                 customStatus = c.CustomStatus,
                 avatarBase64 = GetAvatarForClient(client, c.Username, c.AvatarBase64)
-            }).ToArray();
-
-            var stateObj = new
-            {
-                type = "room_state",
-                selfId = client.Id,
-                selfRole = client.Role,
-                channels = currentVoiceChannels,
-                textChannels = currentTextChannels,
-                voiceChannels = currentVoiceChannels,
-                members = membersForRecipient
             };
+        }).ToArray();
 
-            var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(stateObj));
-            await client.SendLock.WaitAsync();
-            try
-            {
-                await client.Socket.SendAsync(
-                    new ArraySegment<byte>(bytes),
-                    WebSocketMessageType.Text,
-                    true,
-                    CancellationToken.None);
-            }
-            catch
-            {
-            }
-            finally
-            {
-                client.SendLock.Release();
-            }
-        }
+        var stateObj = new
+        {
+            type = "room_state",
+            selfId = client.Id,
+            selfRole = client.Role,
+            channels = currentVoiceChannels,
+            textChannels = currentTextChannels,
+            voiceChannels = currentVoiceChannels,
+            members = membersForRecipient
+        };
+
+        var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(stateObj));
+        tasks.Add(SendTextBytesSafeAsync(client, bytes));
     }
+    await Task.WhenAll(tasks);
 }
 
 async Task InitializePersistenceAsync()
@@ -2370,17 +2598,6 @@ async Task InitializePersistenceAsync()
 
     // Prefere falhar a rodar sem persistência e perder contas silenciosamente.
     throw new InvalidOperationException("Não foi possível conectar ao banco de dados.", lastError);
-}
-
-void PersistUser(StoredUserProfile profile)
-{
-    if (database is null)
-    {
-        SaveServerState();
-        return;
-    }
-
-    RunDatabaseWrite("conta", () => database.UpsertUserAsync(profile));
 }
 
 void PersistProfile(string username, string customStatus, string? avatarBase64)
@@ -2442,7 +2659,8 @@ void PersistChannels()
 string ResolveTextChannel(string? requested)
 {
     var clean = (requested ?? "").Trim();
-    if (string.IsNullOrEmpty(clean))
+    if (string.IsNullOrEmpty(clean) ||
+        clean.StartsWith("dm:", StringComparison.OrdinalIgnoreCase))
     {
         return DefaultTextChannel;
     }
@@ -2520,7 +2738,10 @@ void PersistServerMembership(string serverId, string serverName, string username
                 OwnerUsername = username
             };
         }
-        else if (!string.IsNullOrWhiteSpace(serverName) && !serverName.Equals(serverId, StringComparison.OrdinalIgnoreCase))
+        else if (!string.IsNullOrWhiteSpace(serverName) &&
+                 !serverName.Equals(serverId, StringComparison.OrdinalIgnoreCase) &&
+                 (persistedServers[serverId].OwnerUsername.Equals(username, StringComparison.OrdinalIgnoreCase) ||
+                  persistedServers[serverId].Name.Equals(serverId, StringComparison.OrdinalIgnoreCase)))
         {
             persistedServers[serverId].Name = serverName;
         }
@@ -2563,31 +2784,25 @@ async Task SendJoinedServersToClientAsync(ConnectedClient target)
         servers = serverList
     }));
 
-    await target.SendLock.WaitAsync();
-    try
-    {
-        if (target.Socket.State == WebSocketState.Open)
-        {
-            await target.Socket.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, CancellationToken.None);
-        }
-    }
-    catch { }
-    finally { target.SendLock.Release(); }
+    await SendTextBytesSafeAsync(target, bytes);
 }
 
 void RunDatabaseWrite(string what, Func<Task> write)
 {
-    _ = Task.Run(async () =>
+    if (!dbWriteChannel.Writer.TryWrite(async () =>
+        {
+            try
+            {
+                await write();
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[!] Falha ao gravar {what} no banco: {ex.Message}");
+            }
+        }))
     {
-        try
-        {
-            await write();
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"[!] Falha ao gravar {what} no banco: {ex.Message}");
-        }
-    });
+        Console.WriteLine($"[!] Fila do banco cheia ao gravar {what}.");
+    }
 }
 
 void LoadServerState()
@@ -2695,13 +2910,22 @@ void SaveServerState()
                     TextChannels = textChannels.ToList(),
                     ChatHistory = chatHistory.TakeLast(200).ToList(),
                     Friendships = friendships.ToList(),
-                    UserProfiles = userProfiles.Values.ToList()
+                    UserProfiles = userProfiles.Values.ToList(),
+                    Servers = persistedServers.Values.ToList(),
+                    ServerMembers = persistedServerMembers.ToList()
                 };
             }
         }
 
         var json = JsonSerializer.Serialize(snapshot, new JsonSerializerOptions { WriteIndented = true });
-        File.WriteAllText(stateFilePath, json);
+        lock (stateFileLock)
+        {
+            var dir = Path.GetDirectoryName(stateFilePath)!;
+            Directory.CreateDirectory(dir);
+            var tempPath = Path.Combine(dir, $"corvus-server-state.{Guid.NewGuid():N}.tmp");
+            File.WriteAllText(tempPath, json);
+            File.Move(tempPath, stateFilePath, overwrite: true);
+        }
     }
     catch
     {
@@ -2711,8 +2935,7 @@ void SaveServerState()
 void StartCloudKeepAliveIfConfigured()
 {
     var externalUrl = Environment.GetEnvironmentVariable("RENDER_EXTERNAL_URL")
-                      ?? Environment.GetEnvironmentVariable("CORVUS_PUBLIC_URL")
-                      ?? "https://corvus-v51b.onrender.com";
+                      ?? Environment.GetEnvironmentVariable("CORVUS_PUBLIC_URL");
     if (string.IsNullOrWhiteSpace(externalUrl))
     {
         return;

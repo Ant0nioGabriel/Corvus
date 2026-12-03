@@ -35,6 +35,9 @@ internal sealed class DxgiScreenCapturer : IDisposable
     private int _height;
     private bool _hasLastFrame;
 
+    public int Width => _width;
+    public int Height => _height;
+
     public bool TryInitialize(int targetX, int targetY, int targetWidth, int targetHeight)
     {
         Dispose();
@@ -441,16 +444,38 @@ internal sealed class DxgiScreenCapturer : IDisposable
         [PreserveSig] int GetPrivateData(ref Guid name, ref uint pDataSize, IntPtr pData);
         [PreserveSig] int GetParent(ref Guid riid, out IntPtr ppParent);
         [PreserveSig] int GetDesc(out DxgiOutputDesc pDesc);
+        [PreserveSig] int GetDisplayModeList(uint enumFormat, uint flags, ref uint pNumModes, IntPtr pDesc);
+        [PreserveSig] int FindClosestMatchingMode(IntPtr pModeToMatch, IntPtr pClosestMatch, IntPtr pConcernedDevice);
+        [PreserveSig] int WaitForVBlank();
+        [PreserveSig] int TakeOwnership([MarshalAs(UnmanagedType.IUnknown)] object pDevice, [MarshalAs(UnmanagedType.Bool)] bool exclusive);
+        void ReleaseOwnership();
+        [PreserveSig] int GetGammaControlCapabilities(IntPtr pGammaCaps);
+        [PreserveSig] int SetGammaControl(IntPtr pArray);
+        [PreserveSig] int GetGammaControl(IntPtr pArray);
+        [PreserveSig] int SetDisplaySurface(IntPtr pScanoutSurface);
+        [PreserveSig] int GetDisplaySurfaceData(IntPtr pDestination);
+        [PreserveSig] int GetFrameStatistics(IntPtr pStats);
     }
 
     [ComImport, Guid("00cddea8-939b-4b83-a340-a685226666cc"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IDXGIOutput1 : IDXGIOutput
+    private interface IDXGIOutput1
     {
-        [PreserveSig] new int SetPrivateData(ref Guid name, uint dataSize, IntPtr pData);
-        [PreserveSig] new int SetPrivateDataInterface(ref Guid name, IntPtr pUnknown);
-        [PreserveSig] new int GetPrivateData(ref Guid name, ref uint pDataSize, IntPtr pData);
-        [PreserveSig] new int GetParent(ref Guid riid, out IntPtr ppParent);
-        [PreserveSig] new int GetDesc(out DxgiOutputDesc pDesc);
+        [PreserveSig] int SetPrivateData(ref Guid name, uint dataSize, IntPtr pData);
+        [PreserveSig] int SetPrivateDataInterface(ref Guid name, IntPtr pUnknown);
+        [PreserveSig] int GetPrivateData(ref Guid name, ref uint pDataSize, IntPtr pData);
+        [PreserveSig] int GetParent(ref Guid riid, out IntPtr ppParent);
+        [PreserveSig] int GetDesc(out DxgiOutputDesc pDesc);
+        [PreserveSig] int GetDisplayModeList(uint enumFormat, uint flags, ref uint pNumModes, IntPtr pDesc);
+        [PreserveSig] int FindClosestMatchingMode(IntPtr pModeToMatch, IntPtr pClosestMatch, IntPtr pConcernedDevice);
+        [PreserveSig] int WaitForVBlank();
+        [PreserveSig] int TakeOwnership([MarshalAs(UnmanagedType.IUnknown)] object pDevice, [MarshalAs(UnmanagedType.Bool)] bool exclusive);
+        void ReleaseOwnership();
+        [PreserveSig] int GetGammaControlCapabilities(IntPtr pGammaCaps);
+        [PreserveSig] int SetGammaControl(IntPtr pArray);
+        [PreserveSig] int GetGammaControl(IntPtr pArray);
+        [PreserveSig] int SetDisplaySurface(IntPtr pScanoutSurface);
+        [PreserveSig] int GetDisplaySurfaceData(IntPtr pDestination);
+        [PreserveSig] int GetFrameStatistics(IntPtr pStats);
         [PreserveSig] int GetDisplayModeList1(uint enumFormat, uint flags, ref uint pNumModes, IntPtr pDesc);
         [PreserveSig] int FindClosestMatchingMode1(IntPtr pModeToMatch, IntPtr pClosestMatch, IntPtr pConcernedDevice);
         [PreserveSig] int GetDisplaySurfaceData1(IntPtr pDestination);
@@ -484,8 +509,8 @@ internal sealed class DxgiScreenCapturer : IDisposable
         public bool RectsCoalesced;
         [MarshalAs(UnmanagedType.Bool)]
         public bool ProtectedContentMaskedOut;
-        public long PointerPositionX;
-        public long PointerPositionY;
+        public int PointerPositionX;
+        public int PointerPositionY;
         [MarshalAs(UnmanagedType.Bool)]
         public bool PointerVisible;
         public uint TotalMetadataBufferSize;

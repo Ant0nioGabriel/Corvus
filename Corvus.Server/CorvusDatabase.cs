@@ -332,6 +332,23 @@ internal sealed class CorvusDatabase
     private static string NormalizeHandleKey(string username) =>
         new string((username ?? "").Trim().ToLowerInvariant().Where(c => !char.IsWhiteSpace(c)).ToArray());
 
+    public async Task UpdateAuthCredentialsAsync(string username, string passwordHash, string userId, string userTag)
+    {
+        await using var cmd = _dataSource.CreateCommand(
+            """
+            UPDATE users
+            SET password_hash = CASE WHEN $2 <> '' THEN $2 ELSE password_hash END,
+                user_id = CASE WHEN user_id = '' THEN $3 ELSE user_id END,
+                user_tag = CASE WHEN user_tag = '' THEN $4 ELSE user_tag END
+            WHERE username_key = lower($1)
+            """);
+        cmd.Parameters.AddWithValue(username);
+        cmd.Parameters.AddWithValue(passwordHash ?? "");
+        cmd.Parameters.AddWithValue(userId ?? "");
+        cmd.Parameters.AddWithValue(userTag ?? "");
+        await cmd.ExecuteNonQueryAsync();
+    }
+
     /// <summary>Atualiza apenas status/avatar, sem tocar em e-mail e senha.</summary>
     public async Task UpdateProfileAsync(string username, string customStatus, string? avatarBase64)
     {
@@ -360,7 +377,6 @@ internal sealed class CorvusDatabase
                 return;
             }
 
-            _lastFriendshipsVersion = version;
             await using var connection = await _dataSource.OpenConnectionAsync();
             await using var transaction = await connection.BeginTransactionAsync();
 
@@ -381,6 +397,7 @@ internal sealed class CorvusDatabase
             }
 
             await transaction.CommitAsync();
+            _lastFriendshipsVersion = version;
         }
         finally
         {
@@ -399,7 +416,6 @@ internal sealed class CorvusDatabase
                 return;
             }
 
-            _lastChannelsVersion = version;
             await using var connection = await _dataSource.OpenConnectionAsync();
             await using var transaction = await connection.BeginTransactionAsync();
 
@@ -424,6 +440,7 @@ internal sealed class CorvusDatabase
             }
 
             await transaction.CommitAsync();
+            _lastChannelsVersion = version;
         }
         finally
         {
@@ -479,40 +496,95 @@ internal sealed class CorvusDatabase
     public async Task UpdateMessageContentAsync(string messageId, string content)
     {
         if (string.IsNullOrWhiteSpace(messageId)) return;
+        var trimmed = messageId.Trim();
+        if (TryParseLegacyDbRowId(trimmed, out var legacyId))
+        {
+            await using var legacyCmd = _dataSource.CreateCommand(
+                "UPDATE chat_messages SET content = $1, is_edited = true WHERE message_id = $2 OR (COALESCE(message_id, '') = '' AND id = $3)");
+            legacyCmd.Parameters.AddWithValue(content ?? "");
+            legacyCmd.Parameters.AddWithValue(trimmed);
+            legacyCmd.Parameters.AddWithValue(legacyId);
+            await legacyCmd.ExecuteNonQueryAsync();
+            return;
+        }
+
         await using var cmd = _dataSource.CreateCommand(
-            "UPDATE chat_messages SET content = $1, is_edited = true WHERE message_id = $2 OR ('db-' || id::text) = $2");
+            "UPDATE chat_messages SET content = $1, is_edited = true WHERE message_id = $2");
         cmd.Parameters.AddWithValue(content ?? "");
-        cmd.Parameters.AddWithValue(messageId.Trim());
+        cmd.Parameters.AddWithValue(trimmed);
         await cmd.ExecuteNonQueryAsync();
     }
 
     public async Task DeleteMessageAsync(string messageId)
     {
         if (string.IsNullOrWhiteSpace(messageId)) return;
+        var trimmed = messageId.Trim();
+        if (TryParseLegacyDbRowId(trimmed, out var legacyId))
+        {
+            await using var legacyCmd = _dataSource.CreateCommand(
+                "DELETE FROM chat_messages WHERE message_id = $1 OR (COALESCE(message_id, '') = '' AND id = $2)");
+            legacyCmd.Parameters.AddWithValue(trimmed);
+            legacyCmd.Parameters.AddWithValue(legacyId);
+            await legacyCmd.ExecuteNonQueryAsync();
+            return;
+        }
+
         await using var cmd = _dataSource.CreateCommand(
-            "DELETE FROM chat_messages WHERE message_id = $1 OR ('db-' || id::text) = $1");
-        cmd.Parameters.AddWithValue(messageId.Trim());
+            "DELETE FROM chat_messages WHERE message_id = $1");
+        cmd.Parameters.AddWithValue(trimmed);
         await cmd.ExecuteNonQueryAsync();
     }
 
     public async Task UpdateMessagePinnedAsync(string messageId, bool isPinned)
     {
         if (string.IsNullOrWhiteSpace(messageId)) return;
+        var trimmed = messageId.Trim();
+        if (TryParseLegacyDbRowId(trimmed, out var legacyId))
+        {
+            await using var legacyCmd = _dataSource.CreateCommand(
+                "UPDATE chat_messages SET is_pinned = $1 WHERE message_id = $2 OR (COALESCE(message_id, '') = '' AND id = $3)");
+            legacyCmd.Parameters.AddWithValue(isPinned);
+            legacyCmd.Parameters.AddWithValue(trimmed);
+            legacyCmd.Parameters.AddWithValue(legacyId);
+            await legacyCmd.ExecuteNonQueryAsync();
+            return;
+        }
+
         await using var cmd = _dataSource.CreateCommand(
-            "UPDATE chat_messages SET is_pinned = $1 WHERE message_id = $2 OR ('db-' || id::text) = $2");
+            "UPDATE chat_messages SET is_pinned = $1 WHERE message_id = $2");
         cmd.Parameters.AddWithValue(isPinned);
-        cmd.Parameters.AddWithValue(messageId.Trim());
+        cmd.Parameters.AddWithValue(trimmed);
         await cmd.ExecuteNonQueryAsync();
     }
 
     public async Task UpdateMessageReactionsAsync(string messageId, string reactionsText)
     {
         if (string.IsNullOrWhiteSpace(messageId)) return;
+        var trimmed = messageId.Trim();
+        if (TryParseLegacyDbRowId(trimmed, out var legacyId))
+        {
+            await using var legacyCmd = _dataSource.CreateCommand(
+                "UPDATE chat_messages SET reactions_text = $1 WHERE message_id = $2 OR (COALESCE(message_id, '') = '' AND id = $3)");
+            legacyCmd.Parameters.AddWithValue(reactionsText ?? "");
+            legacyCmd.Parameters.AddWithValue(trimmed);
+            legacyCmd.Parameters.AddWithValue(legacyId);
+            await legacyCmd.ExecuteNonQueryAsync();
+            return;
+        }
+
         await using var cmd = _dataSource.CreateCommand(
-            "UPDATE chat_messages SET reactions_text = $1 WHERE message_id = $2 OR ('db-' || id::text) = $2");
+            "UPDATE chat_messages SET reactions_text = $1 WHERE message_id = $2");
         cmd.Parameters.AddWithValue(reactionsText ?? "");
-        cmd.Parameters.AddWithValue(messageId.Trim());
+        cmd.Parameters.AddWithValue(trimmed);
         await cmd.ExecuteNonQueryAsync();
+    }
+
+    private static bool TryParseLegacyDbRowId(string messageId, out long id)
+    {
+        id = 0;
+        return messageId.StartsWith("db-", StringComparison.OrdinalIgnoreCase) &&
+               long.TryParse(messageId[3..], out id) &&
+               id > 0;
     }
 
     public async Task UpsertServerMembershipAsync(string serverId, string serverName, string username)
@@ -529,7 +601,11 @@ internal sealed class CorvusDatabase
                          INSERT INTO servers (server_id, name, owner_username)
                          VALUES ($1, $2, $3)
                          ON CONFLICT (server_id) DO UPDATE
-                         SET name = CASE WHEN EXCLUDED.name <> '' THEN EXCLUDED.name ELSE servers.name END
+                         SET name = CASE
+                             WHEN EXCLUDED.name <> '' AND (servers.owner_username = EXCLUDED.owner_username OR servers.name = servers.server_id)
+                             THEN EXCLUDED.name
+                             ELSE servers.name
+                         END
                          """, connection))
         {
             cmdServer.Parameters.AddWithValue(serverId.Trim());
@@ -571,6 +647,17 @@ internal sealed class CorvusDatabase
         foreach (var message in state.ChatHistory)
         {
             await InsertMessageAsync(message);
+        }
+
+        var serverNames = state.Servers.ToDictionary(s => s.ServerId, s => s.Name, StringComparer.OrdinalIgnoreCase);
+        foreach (var srv in state.Servers.Where(s => !string.IsNullOrWhiteSpace(s.ServerId) && !string.IsNullOrWhiteSpace(s.OwnerUsername)))
+        {
+            await UpsertServerMembershipAsync(srv.ServerId, srv.Name, srv.OwnerUsername);
+        }
+        foreach (var member in state.ServerMembers.Where(m => !string.IsNullOrWhiteSpace(m.ServerId) && !string.IsNullOrWhiteSpace(m.Username)))
+        {
+            var srvName = serverNames.TryGetValue(member.ServerId, out var name) ? name : member.ServerId;
+            await UpsertServerMembershipAsync(member.ServerId, srvName, member.Username);
         }
     }
 }

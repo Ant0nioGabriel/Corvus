@@ -12,6 +12,17 @@ public static class PortAudioLifecycle
     private static readonly object Gate = new();
     private static int _refCount;
 
+    public static int ActiveCount
+    {
+        get
+        {
+            lock (Gate)
+            {
+                return _refCount;
+            }
+        }
+    }
+
     public static void Acquire()
     {
         lock (Gate)

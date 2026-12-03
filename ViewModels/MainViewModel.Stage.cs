@@ -139,9 +139,7 @@ public partial class MainViewModel
         ? new Avalonia.Thickness(0)
         : new Avalonia.Thickness(18, 12);
 
-    public Avalonia.Thickness VoiceStageMediaMargin => IsVoiceStageFullscreen || !AreCallControlsVisible
-        ? new Avalonia.Thickness(0)
-        : new Avalonia.Thickness(0, 0, 0, 54);
+    public Avalonia.Thickness VoiceStageMediaMargin => new Avalonia.Thickness(0);
 
     public Avalonia.Thickness StageTileBorderThickness => IsVoiceStageFullscreen
         ? new Avalonia.Thickness(0)
@@ -185,6 +183,12 @@ public partial class MainViewModel
         EnsureCallControlsHideTimer();
     }
 
+    public void StopCallControlsHideTimer()
+    {
+        _callControlsHideTimer?.Stop();
+        _callControlsHideTimer = null;
+    }
+
     private void EnsureCallControlsHideTimer()
     {
         if (_callControlsHideTimer is not null)
@@ -211,7 +215,17 @@ public partial class MainViewModel
                 IsStreamFullscreen ||
                 IsStreamFloating;
 
-            if (!isAnyCallOrStreamActive || IsIncomingDirectCall || IsVoiceStageMenuOpen)
+            if (!isAnyCallOrStreamActive)
+            {
+                if (!AreCallControlsVisible)
+                {
+                    AreCallControlsVisible = true;
+                }
+                _callControlsHideTimer?.Stop();
+                return;
+            }
+
+            if (IsIncomingDirectCall || IsVoiceStageMenuOpen || IsStreamSettingsPopupOpen)
             {
                 if (!AreCallControlsVisible)
                 {
@@ -482,7 +496,8 @@ public partial class MainViewModel
             {
                 var oldFrame = RemoteScreenFrame;
                 RemoteScreenFrame = null;
-                oldFrame?.Dispose();
+                DisposeBitmapDeferred(oldFrame);
+                _streamAudioService.StopViewerPlayback();
 
                 _remoteStreamerName = tile.Username;
                 _forceStageGridView = false;

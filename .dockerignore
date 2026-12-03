@@ -1,0 +1,10 @@
+bin/
+obj/
+publish/
+releases/
+dist/
+tools/
+.git/
+.vs/
+corvus.settings.json
+corvus-server-state.json

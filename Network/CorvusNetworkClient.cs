@@ -16,6 +16,7 @@ using System.Threading.Tasks;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Corvus.Models;
+using Corvus.Services;
 
 namespace Corvus.Network;
 
@@ -28,7 +29,8 @@ public sealed record AuthResult(
     string Email = "",
     string CustomStatus = "",
     string? AvatarBase64 = null,
-    string? Token = null);
+    string? Token = null,
+    bool IsTransientError = false);
 
 /// <summary>O servidor recusou a sessão (token ausente, expirado ou inválido): é preciso entrar de novo.</summary>
 public sealed class SessionExpiredException : Exception
@@ -41,10 +43,14 @@ public sealed class SessionExpiredException : Exception
 
 public sealed class CorvusNetworkClient : IDisposable
 {
-    private static readonly HttpClient AuthHttpClient = new() { Timeout = TimeSpan.FromSeconds(20) };
+    private static readonly HttpClient AuthHttpClient = new() { Timeout = TimeSpan.FromSeconds(12) };
     private ClientWebSocket? _ws;
     private CancellationTokenSource? _cts;
+    private Task? _receiveLoopTask;
+    private long _connectionGeneration;
+    private readonly SemaphoreSlim _lifecycleLock = new(1, 1);
     private readonly SemaphoreSlim _sendLock = new(1, 1);
+    private readonly object _roomMembersLock = new();
     private int _isSendingVideoFrame;
     private int _isSendingCameraFrame;
     private int _isSendingAudioPacket;
@@ -54,10 +60,19 @@ public sealed class CorvusNetworkClient : IDisposable
 
     private string _currentUsername = "";
     private byte[] _currentUsernameBytes = Array.Empty<byte>();
+    private string? _connectedHostKey;
     private string? _lastReceivedMessageId;
     private bool _lastSentSpeakingState;
     private long _lastSpeakingSentTicks;
     private readonly ConcurrentDictionary<string, long> _remoteSpeakingLastTicks = new(StringComparer.OrdinalIgnoreCase);
+
+    // Estado da chamada ativa e espectador para o túnel P2P respeitar isolamento de sala e transmissor
+    private volatile string? _activeCallChannel;
+    private volatile string? _watchingStreamerUsername;
+    private volatile bool _isWatchingRemoteStream;
+    private readonly ConcurrentDictionary<string, byte> _activeCallPeers = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, string> _endpointToPeer = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<(string SenderKey, byte MediaType), (ushort FrameId, long Ticks)> _lastCompletedP2PFrame = new();
 
     // Túnel UDP P2P direto (STUN + UDP Hole Punching com fallback automático para WebSocket)
     private UdpClient? _p2pUdp;
@@ -118,104 +133,102 @@ public sealed class CorvusNetworkClient : IDisposable
 
     public async Task ConnectAsync(string serverAddress, string username)
     {
-        await DisconnectAsync();
-
-        _currentUsername = username.Trim();
-        _currentUsernameBytes = Encoding.UTF8.GetBytes(_currentUsername);
-        _ws = new ClientWebSocket();
-        _cts = new CancellationTokenSource();
-
-        var raw = serverAddress.Trim();
-        var useSecure = raw.StartsWith("wss://", StringComparison.OrdinalIgnoreCase) ||
-                        raw.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
-
-        var cleanAddress = raw
-            .Replace("wss://", "", StringComparison.OrdinalIgnoreCase)
-            .Replace("ws://", "", StringComparison.OrdinalIgnoreCase)
-            .Replace("https://", "", StringComparison.OrdinalIgnoreCase)
-            .Replace("http://", "", StringComparison.OrdinalIgnoreCase)
-            .TrimEnd('/');
-
-        // Se for um domínio de nuvem (sem porta explícita e não for localhost), usa wss:// por padrão
-        if (!useSecure &&
-            !raw.StartsWith("ws://", StringComparison.OrdinalIgnoreCase) &&
-            !raw.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
-            !cleanAddress.Contains(':') &&
-            !cleanAddress.StartsWith("localhost", StringComparison.OrdinalIgnoreCase))
-        {
-            useSecure = true;
-        }
-
-        var scheme = useSecure ? "wss" : "ws";
-        var token = SessionStore.Get(serverAddress);
-        var tokenPart = string.IsNullOrWhiteSpace(token) ? "" : $"&token={Uri.EscapeDataString(token)}";
-        var deltaPart = string.IsNullOrWhiteSpace(_lastReceivedMessageId) ? "" : $"&lastMsgId={Uri.EscapeDataString(_lastReceivedMessageId)}";
-        var uri = new Uri($"{scheme}://{cleanAddress}/ws?user={Uri.EscapeDataString(_currentUsername)}{tokenPart}{deltaPart}");
+        await _lifecycleLock.WaitAsync();
         try
         {
-            using var connectTimeoutCts = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
-            connectTimeoutCts.CancelAfter(TimeSpan.FromSeconds(15));
-            await _ws.ConnectAsync(uri, connectTimeoutCts.Token);
-        }
-        catch (WebSocketException ex) when (ex.Message.Contains("401", StringComparison.Ordinal))
-        {
-            SessionStore.Clear(serverAddress);
-            throw new SessionExpiredException();
-        }
+            await DisconnectInternalAsync();
 
-        ConnectionStatusChanged?.Invoke($"Conectado a {cleanAddress}");
-        StartP2PUdpTunnel(_cts.Token);
-        _ = Task.Run(() => ReceiveLoopAsync(_ws, _cts.Token));
-        _ = Task.Run(() => PingLoopAsync(_cts.Token));
-        _ = Task.Run(() => SpeakingDecayLoopAsync(_cts.Token));
+            var raw = serverAddress.Trim();
+            var useSecure = ShouldUseSecureTransport(raw, out var cleanAddress);
+            var hostKey = cleanAddress.ToLowerInvariant();
+
+            // Ao trocar de servidor de destino, o cursor de histórico anterior não pertence ao novo servidor
+            if (!string.Equals(_connectedHostKey, hostKey, StringComparison.OrdinalIgnoreCase))
+            {
+                _lastReceivedMessageId = null;
+            }
+            _connectedHostKey = hostKey;
+
+            _currentUsername = username.Trim();
+            _currentUsernameBytes = Encoding.UTF8.GetBytes(_currentUsername);
+
+            var ws = new ClientWebSocket();
+            var cts = new CancellationTokenSource();
+            var myGen = Interlocked.Increment(ref _connectionGeneration);
+
+            var scheme = useSecure ? "wss" : "ws";
+            var token = SessionStore.Get(serverAddress);
+            var tokenPart = string.IsNullOrWhiteSpace(token) ? "" : $"&token={Uri.EscapeDataString(token)}";
+            var deltaPart = string.IsNullOrWhiteSpace(_lastReceivedMessageId) ? "" : $"&lastMsgId={Uri.EscapeDataString(_lastReceivedMessageId)}";
+            var uri = new Uri($"{scheme}://{cleanAddress}/ws?user={Uri.EscapeDataString(_currentUsername)}{tokenPart}{deltaPart}");
+
+            try
+            {
+                using var connectTimeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
+                connectTimeoutCts.CancelAfter(TimeSpan.FromSeconds(15));
+                await ws.ConnectAsync(uri, connectTimeoutCts.Token);
+            }
+            catch (WebSocketException ex) when (ex.Message.Contains("401", StringComparison.Ordinal))
+            {
+                cts.Dispose();
+                ws.Dispose();
+                SessionStore.Clear(serverAddress);
+                throw new SessionExpiredException();
+            }
+            catch
+            {
+                cts.Dispose();
+                ws.Dispose();
+                throw;
+            }
+
+            _ws = ws;
+            _cts = cts;
+
+            ConnectionStatusChanged?.Invoke($"Conectado a {cleanAddress}");
+            StartP2PUdpTunnel(cts.Token);
+            _receiveLoopTask = Task.Run(() => ReceiveLoopAsync(ws, cts.Token, myGen));
+            _ = Task.Run(() => PingLoopAsync(cts.Token));
+            _ = Task.Run(() => SpeakingDecayLoopAsync(cts.Token));
+        }
+        finally
+        {
+            _lifecycleLock.Release();
+        }
     }
 
-    private async Task PingLoopAsync(CancellationToken ct)
+    private static bool ShouldUseSecureTransport(string raw, out string cleanAddress)
     {
-        while (!ct.IsCancellationRequested && IsConnected)
-        {
-            try
-            {
-                var ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-                await SendTextAsync(JsonSerializer.Serialize(new { type = "ping", ts }));
-            }
-            catch
-            {
-            }
+        var explicitSecure = raw.StartsWith("wss://", StringComparison.OrdinalIgnoreCase) ||
+                             raw.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+        var explicitInsecure = raw.StartsWith("ws://", StringComparison.OrdinalIgnoreCase) ||
+                               raw.StartsWith("http://", StringComparison.OrdinalIgnoreCase);
 
-            try
-            {
-                await Task.Delay(5000, ct);
-            }
-            catch
-            {
-                break;
-            }
+        cleanAddress = CorvusSettingsService.StripSchemeAndSlash(raw);
+
+        if (explicitSecure) return true;
+        if (explicitInsecure) return false;
+
+        var hostWithoutPort = cleanAddress;
+        var colonIdx = cleanAddress.IndexOf(':');
+        if (colonIdx >= 0)
+        {
+            hostWithoutPort = cleanAddress[..colonIdx];
         }
+
+        // Domínios públicos sem esquema explícito (e sem porta fixa de dev local) usam TLS; IPs locais/LAN e localhost usam http/ws
+        if (CorvusSettingsService.IsLocalOrLanAddress(hostWithoutPort) || cleanAddress.Contains(':'))
+        {
+            return false;
+        }
+
+        return true;
     }
 
     private static string BuildHttpBaseUrl(string serverAddress)
     {
         var raw = serverAddress.Trim();
-        var useSecure = raw.StartsWith("wss://", StringComparison.OrdinalIgnoreCase) ||
-                        raw.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
-
-        var cleanAddress = raw
-            .Replace("wss://", "", StringComparison.OrdinalIgnoreCase)
-            .Replace("ws://", "", StringComparison.OrdinalIgnoreCase)
-            .Replace("https://", "", StringComparison.OrdinalIgnoreCase)
-            .Replace("http://", "", StringComparison.OrdinalIgnoreCase)
-            .TrimEnd('/');
-
-        if (!useSecure &&
-            !raw.StartsWith("ws://", StringComparison.OrdinalIgnoreCase) &&
-            !raw.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
-            !cleanAddress.Contains(':') &&
-            !cleanAddress.StartsWith("localhost", StringComparison.OrdinalIgnoreCase))
-        {
-            useSecure = true;
-        }
-
+        var useSecure = ShouldUseSecureTransport(raw, out var cleanAddress);
         var scheme = useSecure ? "https" : "http";
         return $"{scheme}://{cleanAddress}";
     }
@@ -271,8 +284,8 @@ public sealed class CorvusNetworkClient : IDisposable
         var payload = JsonSerializer.Serialize(bodyObj);
         var lastProblem = "";
 
-        // O plano gratuito da nuvem "dorme": tenta até 3 vezes antes de desistir.
-        for (var attempt = 1; attempt <= 3; attempt++)
+        // O plano gratuito da nuvem "dorme": tenta até 2 vezes antes de seguir para o próximo fallback.
+        for (var attempt = 1; attempt <= 2; attempt++)
         {
             try
             {
@@ -280,7 +293,7 @@ public sealed class CorvusNetworkClient : IDisposable
                 using var response = await AuthHttpClient.PostAsync(url, content);
                 var json = (await response.Content.ReadAsStringAsync()).Trim();
 
-                if (string.IsNullOrWhiteSpace(json) || !json.StartsWith('{'))
+                if ((int)response.StatusCode >= 500 || string.IsNullOrWhiteSpace(json) || !json.StartsWith('{'))
                 {
                     lastProblem = "O servidor ainda está acordando ou respondeu algo inesperado.";
                 }
@@ -305,7 +318,7 @@ public sealed class CorvusNetworkClient : IDisposable
                         SessionStore.Save(serverAddress, token);
                     }
 
-                    return new AuthResult(ok, message, username, email, customStatus, avatarBase64, token);
+                    return new AuthResult(ok, message, username, email, customStatus, avatarBase64, token, IsTransientError: false);
                 }
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
@@ -313,33 +326,93 @@ public sealed class CorvusNetworkClient : IDisposable
                 lastProblem = "Não foi possível falar com o servidor.";
             }
 
-            if (attempt < 3)
+            if (attempt < 2)
             {
-                await Task.Delay(TimeSpan.FromSeconds(4));
+                await Task.Delay(TimeSpan.FromSeconds(2));
             }
         }
 
-        // Falha de verdade: nunca finge que o login deu certo.
-        return new AuthResult(false, $"{lastProblem} Tente novamente em alguns segundos.");
+        // Falha transitória/conexão (permite ao fallback testar o próximo servidor imediatamente).
+        return new AuthResult(false, $"{lastProblem} Tente novamente em alguns segundos.", IsTransientError: true);
     }
 
+    private async Task PingLoopAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested && IsConnected)
+        {
+            try
+            {
+                var ts = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                await SendTextAsync(JsonSerializer.Serialize(new { type = "ping", ts }));
+            }
+            catch
+            {
+            }
+
+            try
+            {
+                await Task.Delay(5000, ct);
+            }
+            catch
+            {
+                break;
+            }
+        }
+    }
+
+    public void ResetMessageSyncState() => _lastReceivedMessageId = null;
+
     /// <summary>Apaga as sessões guardadas (usar ao sair da conta).</summary>
-    public void ClearSessions() => SessionStore.ClearAll();
+    public void ClearSessions()
+    {
+        SessionStore.ClearAll();
+        ResetMessageSyncState();
+        _connectedHostKey = null;
+        _userAvatarByNameCache.Clear();
+    }
 
     public async Task DisconnectAsync()
     {
+        await _lifecycleLock.WaitAsync();
+        try
+        {
+            await DisconnectInternalAsync();
+        }
+        finally
+        {
+            _lifecycleLock.Release();
+        }
+    }
+
+    private async Task DisconnectInternalAsync()
+    {
+        Interlocked.Increment(ref _connectionGeneration);
         var cts = _cts;
         var ws = _ws;
         var udp = _p2pUdp;
+        var receiveTask = _receiveLoopTask;
+
         _cts = null;
         _ws = null;
         _p2pUdp = null;
-        _p2pPeers.Clear();
-        _p2pAssemblies.Clear();
+        _receiveLoopTask = null;
+
+        ResetCallP2PState();
+        _lastSentSpeakingState = false;
+        _lastSpeakingSentTicks = 0;
+        _remoteSpeakingLastTicks.Clear();
+        _userAvatarByNameCache.Clear();
+        lock (_roomMembersLock)
+        {
+            _lastRoomMembers = new List<RoomMember>();
+        }
+        while (_voiceQueue.Reader.TryRead(out _))
+        {
+        }
 
         if (cts is not null)
         {
-            cts.Cancel();
+            try { cts.Cancel(); } catch { }
             cts.Dispose();
         }
 
@@ -350,22 +423,51 @@ public sealed class CorvusNetworkClient : IDisposable
 
         if (ws is not null)
         {
+            var acquired = await _sendLock.WaitAsync(1500);
             try
             {
                 if (ws.State == WebSocketState.Open)
                 {
-                    using var closeCts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                    using var closeCts = new CancellationTokenSource(TimeSpan.FromSeconds(1.5));
                     await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "Saindo", closeCts.Token);
                 }
             }
             catch
             {
+                try { ws.Abort(); } catch { }
             }
             finally
             {
+                if (acquired)
+                {
+                    _sendLock.Release();
+                }
                 ws.Dispose();
             }
         }
+
+        if (receiveTask is not null)
+        {
+            try
+            {
+                await Task.WhenAny(receiveTask, Task.Delay(1200));
+            }
+            catch
+            {
+            }
+        }
+    }
+
+    private void ResetCallP2PState()
+    {
+        _activeCallChannel = null;
+        _watchingStreamerUsername = null;
+        _isWatchingRemoteStream = false;
+        _activeCallPeers.Clear();
+        _p2pPeers.Clear();
+        _endpointToPeer.Clear();
+        _p2pAssemblies.Clear();
+        _lastCompletedP2PFrame.Clear();
     }
 
     public async Task UpdateProfileAsync(string customStatus, string? avatarBase64)
@@ -409,7 +511,8 @@ public sealed class CorvusNetworkClient : IDisposable
 
     public async Task JoinChannelAsync(string channelName)
     {
-        _p2pPeers.Clear();
+        ResetCallP2PState();
+        _activeCallChannel = channelName;
         var payload = JsonSerializer.Serialize(new
         {
             type = "join_channel",
@@ -421,7 +524,7 @@ public sealed class CorvusNetworkClient : IDisposable
 
     public async Task LeaveVoiceCallAsync()
     {
-        _p2pPeers.Clear();
+        ResetCallP2PState();
         var payload = JsonSerializer.Serialize(new
         {
             type = "leave_voice_call"
@@ -458,7 +561,7 @@ public sealed class CorvusNetworkClient : IDisposable
 
     public async Task EndDirectCallAsync(string callId)
     {
-        _p2pPeers.Clear();
+        ResetCallP2PState();
         await SendTextAsync(JsonSerializer.Serialize(new
         {
             type = "direct_call_end",
@@ -478,6 +581,9 @@ public sealed class CorvusNetworkClient : IDisposable
 
     public async Task SetWatchingStreamAsync(bool watching, string? streamerUsername = null)
     {
+        _isWatchingRemoteStream = watching;
+        _watchingStreamerUsername = watching ? streamerUsername : null;
+
         var payload = JsonSerializer.Serialize(new
         {
             type = "watch_stream",
@@ -808,6 +914,18 @@ public sealed class CorvusNetworkClient : IDisposable
         }
     }
 
+    private CancellationToken CaptureActiveTokenSafe()
+    {
+        try
+        {
+            return _cts?.Token ?? CancellationToken.None;
+        }
+        catch (ObjectDisposedException)
+        {
+            return new CancellationToken(canceled: true);
+        }
+    }
+
     private async Task SendTextAsync(string json)
     {
         var ws = _ws;
@@ -816,18 +934,19 @@ public sealed class CorvusNetworkClient : IDisposable
             return;
         }
 
-        var bytes = Encoding.UTF8.GetBytes(json);
-        var ct = _cts?.Token ?? CancellationToken.None;
-        try
-        {
-            await _sendLock.WaitAsync(ct);
-        }
-        catch (OperationCanceledException)
+        var ct = CaptureActiveTokenSafe();
+        if (ct.IsCancellationRequested)
         {
             return;
         }
+
+        var bytes = Encoding.UTF8.GetBytes(json);
+        var entered = false;
         try
         {
+            await _sendLock.WaitAsync(ct);
+            entered = true;
+
             using var sendTimeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             sendTimeoutCts.CancelAfter(TimeSpan.FromSeconds(5));
             await ws.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, sendTimeoutCts.Token);
@@ -837,14 +956,17 @@ public sealed class CorvusNetworkClient : IDisposable
         }
         finally
         {
-            _sendLock.Release();
+            if (entered)
+            {
+                _sendLock.Release();
+            }
         }
     }
 
     private async Task SendBinaryAsync(byte[] payload)
     {
         // Se todos os participantes da chamada ativa têm túnel UDP P2P direto estabelecido,
-        // envia mídia diretamente PC-a-PC (0% de CPU/RAM no servidor Render!)
+        // envia mídia diretamente PC-a-PC (0% de CPU/RAM no servidor!)
         if (await TrySendMediaOverP2PUdpAsync(payload))
         {
             return;
@@ -856,17 +978,44 @@ public sealed class CorvusNetworkClient : IDisposable
             return;
         }
 
-        await _sendLock.WaitAsync();
+        var ct = CaptureActiveTokenSafe();
+        if (ct.IsCancellationRequested)
+        {
+            return;
+        }
+
+        var isVideoFrame = payload.Length > 0 && payload[0] is 1 or 4;
+        var entered = false;
         try
         {
-            await ws.SendAsync(new ArraySegment<byte>(payload), WebSocketMessageType.Binary, true, CancellationToken.None);
+            if (isVideoFrame)
+            {
+                if (!await _sendLock.WaitAsync(0, ct))
+                {
+                    return;
+                }
+            }
+            else
+            {
+                using var lockWaitCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                lockWaitCts.CancelAfter(1200);
+                await _sendLock.WaitAsync(lockWaitCts.Token);
+            }
+            entered = true;
+
+            using var sendTimeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            sendTimeoutCts.CancelAfter(TimeSpan.FromSeconds(2));
+            await ws.SendAsync(new ArraySegment<byte>(payload), WebSocketMessageType.Binary, true, sendTimeoutCts.Token);
         }
         catch
         {
         }
         finally
         {
-            _sendLock.Release();
+            if (entered)
+            {
+                _sendLock.Release();
+            }
         }
     }
 
@@ -877,7 +1026,7 @@ public sealed class CorvusNetworkClient : IDisposable
 
     private void DecodeFrameInBackground(byte[] data, DecodeSlot slot, Action<Bitmap>? handler)
     {
-        // Se ainda decodificando o quadro anterior, descarta este para não travar o recebimento de voz.
+        // Se ainda decodificando/renderizando o quadro anterior, descarta este para não acumular memória nem travar áudio.
         if (handler is null || Interlocked.CompareExchange(ref slot.Busy, 1, 0) != 0)
         {
             return;
@@ -885,23 +1034,38 @@ public sealed class CorvusNetworkClient : IDisposable
 
         _ = Task.Run(() =>
         {
+            var posted = false;
             try
             {
                 using var stream = new MemoryStream(data, 1, data.Length - 1, writable: false);
                 var bitmap = new Bitmap(stream);
-                Dispatcher.UIThread.Post(() => handler(bitmap));
+                posted = true;
+                Dispatcher.UIThread.Post(() =>
+                {
+                    try
+                    {
+                        handler(bitmap);
+                    }
+                    finally
+                    {
+                        Interlocked.Exchange(ref slot.Busy, 0);
+                    }
+                });
             }
             catch
             {
             }
             finally
             {
-                Interlocked.Exchange(ref slot.Busy, 0);
+                if (!posted)
+                {
+                    Interlocked.Exchange(ref slot.Busy, 0);
+                }
             }
         });
     }
 
-    private void DispatchIncomingMediaPacket(byte[] data)
+    private void DispatchIncomingMediaPacket(byte[] data, string? p2pSenderName = null)
     {
         if (data.Length <= 1)
         {
@@ -909,6 +1073,20 @@ public sealed class CorvusNetworkClient : IDisposable
         }
 
         var kind = data[0];
+        var isDirectCall = _activeCallChannel?.StartsWith("direct-call:", StringComparison.Ordinal) == true;
+
+        // Filtra pacotes P2P de tela/áudio da transmissão para impedir mistura quando há 2+ transmissões na sala
+        if (!string.IsNullOrWhiteSpace(p2pSenderName) && kind is 1 or 2 or 8 && !isDirectCall)
+        {
+            var expectedStreamer = _watchingStreamerUsername;
+            if (!_isWatchingRemoteStream ||
+                (!string.IsNullOrWhiteSpace(expectedStreamer) &&
+                 !expectedStreamer.Equals(p2pSenderName, StringComparison.OrdinalIgnoreCase)))
+            {
+                return;
+            }
+        }
+
         if (kind == 1)
         {
             DecodeFrameInBackground(data, _screenDecodeSlot, RemoteScreenFrameReceived);
@@ -959,21 +1137,28 @@ public sealed class CorvusNetworkClient : IDisposable
         }
 
         _remoteSpeakingLastTicks[senderName] = Environment.TickCount64;
-        var snapshot = _lastRoomMembers;
-        for (var i = 0; i < snapshot.Count; i++)
+        List<RoomMember>? updated = null;
+        lock (_roomMembersLock)
         {
-            var m = snapshot[i];
-            if (m.Username.Equals(senderName, StringComparison.OrdinalIgnoreCase))
+            for (var i = 0; i < _lastRoomMembers.Count; i++)
             {
-                if (!m.IsSpeaking)
+                var m = _lastRoomMembers[i];
+                if (m.Username.Equals(senderName, StringComparison.OrdinalIgnoreCase))
                 {
-                    var updated = new List<RoomMember>(snapshot);
-                    updated[i] = m with { IsSpeaking = true };
-                    _lastRoomMembers = updated;
-                    Dispatcher.UIThread.Post(() => RoomStateUpdated?.Invoke(updated));
+                    if (!m.IsSpeaking)
+                    {
+                        updated = new List<RoomMember>(_lastRoomMembers);
+                        updated[i] = m with { IsSpeaking = true };
+                        _lastRoomMembers = updated;
+                    }
+                    break;
                 }
-                break;
             }
+        }
+
+        if (updated is not null)
+        {
+            Dispatcher.UIThread.Post(() => RoomStateUpdated?.Invoke(updated));
         }
     }
 
@@ -997,34 +1182,39 @@ public sealed class CorvusNetworkClient : IDisposable
 
             var now = Environment.TickCount64;
             List<RoomMember>? updated = null;
-            var snapshot = _lastRoomMembers;
-
-            foreach (var kvp in _remoteSpeakingLastTicks)
+            lock (_roomMembersLock)
             {
-                if (now - kvp.Value > 650)
+                foreach (var kvp in _remoteSpeakingLastTicks)
                 {
-                    _remoteSpeakingLastTicks.TryRemove(kvp.Key, out _);
-                    for (var i = 0; i < snapshot.Count; i++)
+                    if (now - kvp.Value > 650)
                     {
-                        if (snapshot[i].Username.Equals(kvp.Key, StringComparison.OrdinalIgnoreCase) &&
-                            snapshot[i].IsSpeaking)
+                        _remoteSpeakingLastTicks.TryRemove(kvp.Key, out _);
+                        for (var i = 0; i < _lastRoomMembers.Count; i++)
                         {
-                            updated ??= new List<RoomMember>(snapshot);
-                            updated[i] = updated[i] with { IsSpeaking = false };
+                            if (_lastRoomMembers[i].Username.Equals(kvp.Key, StringComparison.OrdinalIgnoreCase) &&
+                                _lastRoomMembers[i].IsSpeaking)
+                            {
+                                updated ??= new List<RoomMember>(_lastRoomMembers);
+                                updated[i] = updated[i] with { IsSpeaking = false };
+                            }
                         }
                     }
+                }
+
+                if (updated is not null)
+                {
+                    _lastRoomMembers = updated;
                 }
             }
 
             if (updated is not null)
             {
-                _lastRoomMembers = updated;
                 Dispatcher.UIThread.Post(() => RoomStateUpdated?.Invoke(updated));
             }
         }
     }
 
-    private async Task ReceiveLoopAsync(ClientWebSocket ws, CancellationToken token)
+    private async Task ReceiveLoopAsync(ClientWebSocket ws, CancellationToken token, long generation)
     {
         var rentBuffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
 
@@ -1087,19 +1277,25 @@ public sealed class CorvusNetworkClient : IDisposable
         finally
         {
             ArrayPool<byte>.Shared.Return(rentBuffer);
-            await Dispatcher.UIThread.InvokeAsync(() =>
+            if (generation == Volatile.Read(ref _connectionGeneration))
             {
-                ConnectionStatusChanged?.Invoke("Desconectado do servidor.");
-                RoomStateUpdated?.Invoke(Array.Empty<RoomMember>());
-            });
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    if (generation == Volatile.Read(ref _connectionGeneration))
+                    {
+                        ConnectionStatusChanged?.Invoke("Desconectado do servidor.");
+                        RoomStateUpdated?.Invoke(Array.Empty<RoomMember>());
+                    }
+                });
+            }
         }
     }
 
-    private static readonly ConcurrentDictionary<(int Length, int Hash), Bitmap> AvatarCache = new();
-    private static readonly ConcurrentDictionary<string, Bitmap> UserAvatarByNameCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<(int Length, int Hash), Bitmap> _avatarCache = new();
+    private readonly ConcurrentDictionary<string, Bitmap> _userAvatarByNameCache = new(StringComparer.OrdinalIgnoreCase);
     private List<RoomMember> _lastRoomMembers = new();
 
-    private static Bitmap? TryDecodeAvatar(JsonElement parent, string propertyName, string? usernameKey = null)
+    private static Bitmap? DecodeStandaloneBitmap(JsonElement parent, string propertyName)
     {
         try
         {
@@ -1109,26 +1305,66 @@ public sealed class CorvusNetworkClient : IDisposable
                 var b64 = prop.GetString();
                 if (!string.IsNullOrWhiteSpace(b64))
                 {
-                    var key = (b64.Length, string.GetHashCode(b64));
-                    var bmp = AvatarCache.GetOrAdd(key, _ =>
-                    {
-                        var bytes = Convert.FromBase64String(b64);
-                        using var ms = new MemoryStream(bytes);
-                        return new Bitmap(ms);
-                    });
-
-                    if (!string.IsNullOrWhiteSpace(usernameKey))
-                    {
-                        UserAvatarByNameCache[usernameKey] = bmp;
-                    }
-                    return bmp;
+                    var bytes = Convert.FromBase64String(b64);
+                    using var ms = new MemoryStream(bytes);
+                    return new Bitmap(ms);
                 }
+            }
+        }
+        catch
+        {
+        }
+        return null;
+    }
+
+    private Bitmap? TryDecodeAvatar(JsonElement parent, string propertyName, string? usernameKey = null, bool allowCacheOverwrite = true)
+    {
+        try
+        {
+            if (parent.TryGetProperty(propertyName, out var prop) &&
+                prop.ValueKind == JsonValueKind.String)
+            {
+                var b64 = prop.GetString();
+                if (string.IsNullOrEmpty(b64))
+                {
+                    if (!string.IsNullOrWhiteSpace(usernameKey) && allowCacheOverwrite)
+                    {
+                        _userAvatarByNameCache.TryRemove(usernameKey, out _);
+                    }
+                    return null;
+                }
+
+                var key = (b64.Length, string.GetHashCode(b64));
+                if (_avatarCache.Count > 256)
+                {
+                    _avatarCache.Clear();
+                }
+
+                var bmp = _avatarCache.GetOrAdd(key, _ =>
+                {
+                    var bytes = Convert.FromBase64String(b64);
+                    using var ms = new MemoryStream(bytes);
+                    return new Bitmap(ms);
+                });
+
+                if (!string.IsNullOrWhiteSpace(usernameKey))
+                {
+                    if (allowCacheOverwrite)
+                    {
+                        _userAvatarByNameCache[usernameKey] = bmp;
+                    }
+                    else
+                    {
+                        _userAvatarByNameCache.TryAdd(usernameKey, bmp);
+                    }
+                }
+                return bmp;
             }
 
             // Se o servidor omitiu avatarBase64 para economizar RAM/banda (pois o hash não mudou),
-            // reutiliza o Bitmap já decodificado na memória do próprio cliente!
+            // reutiliza o Bitmap já decodificado na memória deste cliente!
             if (!string.IsNullOrWhiteSpace(usernameKey) &&
-                UserAvatarByNameCache.TryGetValue(usernameKey, out var cachedBmp))
+                _userAvatarByNameCache.TryGetValue(usernameKey, out var cachedBmp))
             {
                 return cachedBmp;
             }
@@ -1163,12 +1399,22 @@ public sealed class CorvusNetworkClient : IDisposable
                 if (!string.IsNullOrWhiteSpace(peerUser) &&
                     !peerUser.Equals(_currentUsername, StringComparison.OrdinalIgnoreCase))
                 {
+                    // Aceita sinalização P2P apenas de participantes ativos da chamada atual
+                    if (!string.IsNullOrWhiteSpace(_activeCallChannel) &&
+                        !_activeCallChannel.StartsWith("direct-call:", StringComparison.Ordinal) &&
+                        !_activeCallPeers.IsEmpty &&
+                        !_activeCallPeers.ContainsKey(peerUser))
+                    {
+                        return;
+                    }
+
                     var pubIp = root.TryGetProperty("publicIp", out var pip) ? pip.GetString() : null;
                     var pubPort = root.TryGetProperty("publicPort", out var pport) && pport.TryGetInt32(out var pp) ? pp : 0;
                     var locIp = root.TryGetProperty("localIp", out var lip) ? lip.GetString() : null;
                     var locPort = root.TryGetProperty("localPort", out var lport) && lport.TryGetInt32(out var lp) ? lp : 0;
                     var isReply = root.TryGetProperty("isReply", out var rep) && rep.ValueKind == JsonValueKind.True;
 
+                    _activeCallPeers.TryAdd(peerUser, 1);
                     var state = _p2pPeers.GetOrAdd(peerUser, _ => new PeerP2PState());
                     if (!string.IsNullOrWhiteSpace(pubIp) && pubPort is > 0 and <= 65535 && IPAddress.TryParse(pubIp, out var parsedPub))
                     {
@@ -1217,12 +1463,22 @@ public sealed class CorvusNetworkClient : IDisposable
             {
                 if (type == "direct_call_connected")
                 {
-                    _p2pPeers.Clear();
+                    ResetCallP2PState();
+                    var dcId = root.TryGetProperty("callId", out var cidP) ? cidP.GetString() ?? "" : "";
+                    var dcPeer = root.TryGetProperty("username", out var duP) ? duP.GetString() ?? "" : "";
+                    if (!string.IsNullOrWhiteSpace(dcId))
+                    {
+                        _activeCallChannel = $"direct-call:{dcId}";
+                    }
+                    if (!string.IsNullOrWhiteSpace(dcPeer))
+                    {
+                        _activeCallPeers.TryAdd(dcPeer, 1);
+                    }
                     _ = Task.Run(() => AnnounceP2PEndpointAsync());
                 }
                 else if (type == "direct_call_ended")
                 {
-                    _p2pPeers.Clear();
+                    ResetCallP2PState();
                 }
 
                 var signal = new DirectCallSignal(
@@ -1315,8 +1571,8 @@ public sealed class CorvusNetworkClient : IDisposable
             if (type == "chat_message")
             {
                 var senderName = root.GetProperty("sender").GetString() ?? "Sombra";
-                Bitmap? attachmentBmp = TryDecodeAvatar(root, "imageBase64");
-                Bitmap? senderAvatarBmp = TryDecodeAvatar(root, "senderAvatarBase64", senderName);
+                Bitmap? attachmentBmp = DecodeStandaloneBitmap(root, "imageBase64");
+                Bitmap? senderAvatarBmp = TryDecodeAvatar(root, "senderAvatarBase64", senderName, allowCacheOverwrite: false);
 
                 byte[]? voiceBytes = null;
                 if (root.TryGetProperty("voiceBase64", out var vbProp) &&
@@ -1394,26 +1650,38 @@ public sealed class CorvusNetworkClient : IDisposable
             {
                 var spkUser = root.TryGetProperty("username", out var uProp) ? uProp.GetString() : null;
                 var spkFlag = root.TryGetProperty("isSpeaking", out var sProp) && sProp.GetBoolean();
-                if (!string.IsNullOrWhiteSpace(spkUser) && _lastRoomMembers.Count > 0)
+                if (!string.IsNullOrWhiteSpace(spkUser))
                 {
-                    var updated = new List<RoomMember>(_lastRoomMembers.Count);
-                    var changed = false;
-                    foreach (var m in _lastRoomMembers)
+                    List<RoomMember>? updated = null;
+                    lock (_roomMembersLock)
                     {
-                        if (m.Username.Equals(spkUser, StringComparison.OrdinalIgnoreCase))
+                        if (_lastRoomMembers.Count > 0)
                         {
-                            updated.Add(m with { IsSpeaking = spkFlag });
-                            changed = true;
-                        }
-                        else
-                        {
-                            updated.Add(m);
+                            var temp = new List<RoomMember>(_lastRoomMembers.Count);
+                            var changed = false;
+                            foreach (var m in _lastRoomMembers)
+                            {
+                                if (m.Username.Equals(spkUser, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    temp.Add(m with { IsSpeaking = spkFlag });
+                                    changed = true;
+                                }
+                                else
+                                {
+                                    temp.Add(m);
+                                }
+                            }
+
+                            if (changed)
+                            {
+                                _lastRoomMembers = temp;
+                                updated = temp;
+                            }
                         }
                     }
 
-                    if (changed)
+                    if (updated is not null)
                     {
-                        _lastRoomMembers = updated;
                         Dispatcher.UIThread.Post(() => RoomStateUpdated?.Invoke(updated));
                     }
                 }
@@ -1464,7 +1732,47 @@ public sealed class CorvusNetworkClient : IDisposable
                     avatarBmp));
             }
 
-            _lastRoomMembers = list;
+            lock (_roomMembersLock)
+            {
+                _lastRoomMembers = list;
+            }
+
+            // Sincroniza _activeCallChannel e _activeCallPeers e remove do P2P quem saiu da chamada atual
+            var selfMember = list.FirstOrDefault(m => m.Username.Equals(_currentUsername, StringComparison.OrdinalIgnoreCase));
+            var serverChannel = selfMember?.Channel ?? "";
+            _activeCallChannel = string.IsNullOrWhiteSpace(serverChannel) ? null : serverChannel;
+
+            if (string.IsNullOrWhiteSpace(serverChannel))
+            {
+                _activeCallPeers.Clear();
+                _p2pPeers.Clear();
+                _endpointToPeer.Clear();
+            }
+            else
+            {
+                var currentPeers = new HashSet<string>(
+                    list.Where(m => !m.Username.Equals(_currentUsername, StringComparison.OrdinalIgnoreCase) &&
+                                    m.Channel.Equals(serverChannel, StringComparison.OrdinalIgnoreCase))
+                        .Select(m => m.Username),
+                    StringComparer.OrdinalIgnoreCase);
+
+                _activeCallPeers.Clear();
+                foreach (var peer in currentPeers)
+                {
+                    _activeCallPeers.TryAdd(peer, 1);
+                }
+
+                foreach (var oldPeer in _p2pPeers.Keys.ToList())
+                {
+                    if (!currentPeers.Contains(oldPeer) && _p2pPeers.TryRemove(oldPeer, out var removed))
+                    {
+                        if (removed.ActiveEndPoint is not null)
+                        {
+                            _endpointToPeer.TryRemove(removed.ActiveEndPoint.ToString(), out _);
+                        }
+                    }
+                }
+            }
 
             Dispatcher.UIThread.Post(() =>
             {
@@ -1513,12 +1821,14 @@ public sealed class CorvusNetworkClient : IDisposable
             var localIp = GetBestLocalIPv4Address();
             var localPort = localEp?.Port ?? 0;
 
-            var publicEp = await QueryGoogleStunAsync(udp);
+            var cachedPublicEp = _discoveredStunPublicEndpoint;
+            await QueryGoogleStunAsync(udp);
+
             await SendTextAsync(JsonSerializer.Serialize(new
             {
                 type = "p2p_endpoint",
-                publicIp = publicEp?.Address.ToString(),
-                publicPort = publicEp?.Port ?? 0,
+                publicIp = cachedPublicEp?.Address.ToString(),
+                publicPort = cachedPublicEp?.Port ?? 0,
                 localIp,
                 localPort,
                 isReply
@@ -1543,7 +1853,10 @@ public sealed class CorvusNetworkClient : IDisposable
         }
     }
 
-    private static async Task<IPEndPoint?> QueryGoogleStunAsync(UdpClient udp)
+    private byte[]? _pendingStunTxId;
+    private IPAddress? _pendingStunServerIp;
+
+    private async Task QueryGoogleStunAsync(UdpClient udp)
     {
         try
         {
@@ -1551,7 +1864,7 @@ public sealed class CorvusNetworkClient : IDisposable
             var stunIp = addresses.FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork);
             if (stunIp is null)
             {
-                return null;
+                return;
             }
 
             var stunEp = new IPEndPoint(stunIp, 19302);
@@ -1563,22 +1876,43 @@ public sealed class CorvusNetworkClient : IDisposable
             req[5] = 0x12;
             req[6] = 0xA4;
             req[7] = 0x42; // Magic Cookie 0x2112A442
-            Random.Shared.NextBytes(req.AsSpan(8, 12));
+            var txId = new byte[12];
+            Random.Shared.NextBytes(txId);
+            Buffer.BlockCopy(txId, 0, req, 8, 12);
+
+            _pendingStunServerIp = stunIp;
+            _pendingStunTxId = txId;
 
             await udp.SendAsync(req, req.Length, stunEp);
-            return null; // A resposta STUN é lida no P2PReceiveLoopAsync
         }
         catch
         {
-            return null;
         }
     }
 
     private IPEndPoint? _discoveredStunPublicEndpoint;
 
-    private static IPEndPoint? TryParseStunBindingResponse(byte[] buf)
+    private IPEndPoint? TryParseStunBindingResponse(byte[] buf, IPAddress sourceAddress)
     {
         if (buf.Length < 20 || buf[0] != 0x01 || buf[1] != 0x01)
+        {
+            return null;
+        }
+
+        // Valida Magic Cookie (0x2112A442), IP do servidor STUN consultado e Transaction ID de 12 bytes
+        if (buf[4] != 0x21 || buf[5] != 0x12 || buf[6] != 0xA4 || buf[7] != 0x42)
+        {
+            return null;
+        }
+
+        var expectedIp = _pendingStunServerIp;
+        var expectedTxId = _pendingStunTxId;
+        if (expectedIp is null || expectedTxId is null || !sourceAddress.Equals(expectedIp))
+        {
+            return null;
+        }
+
+        if (!buf.AsSpan(8, 12).SequenceEqual(expectedTxId))
         {
             return null;
         }
@@ -1698,12 +2032,12 @@ public sealed class CorvusNetworkClient : IDisposable
                 // Resposta STUN (0x0101)
                 if (buf[0] == 0x01 && buf[1] == 0x01)
                 {
-                    var stunEp = TryParseStunBindingResponse(buf);
+                    var stunEp = TryParseStunBindingResponse(buf, res.RemoteEndPoint.Address);
                     if (stunEp is not null)
                     {
                         var prev = _discoveredStunPublicEndpoint;
                         _discoveredStunPublicEndpoint = stunEp;
-                        if (prev is null || !prev.Equals(stunEp))
+                        if ((prev is null || !prev.Equals(stunEp)) && !string.IsNullOrWhiteSpace(_activeCallChannel))
                         {
                             var localEp = (IPEndPoint?)udp.Client.LocalEndPoint;
                             await SendTextAsync(JsonSerializer.Serialize(new
@@ -1726,14 +2060,20 @@ public sealed class CorvusNetworkClient : IDisposable
                 }
 
                 var p2pKind = buf[2];
-                if (p2pKind == 0x01) // P2P Ping -> responde Pong e ativa o endpoint!
+                if (p2pKind == 0x01) // P2P Ping -> valida se o remetente pertence à chamada atual e responde Pong
                 {
                     var nameLen = buf[3];
                     if (4 + nameLen <= buf.Length && nameLen > 0)
                     {
                         var peerName = Encoding.UTF8.GetString(buf, 4, nameLen);
+                        if (string.IsNullOrWhiteSpace(_activeCallChannel) || !_activeCallPeers.ContainsKey(peerName))
+                        {
+                            continue;
+                        }
+
                         var state = _p2pPeers.GetOrAdd(peerName, _ => new PeerP2PState());
                         state.ActiveEndPoint = res.RemoteEndPoint;
+                        _endpointToPeer[res.RemoteEndPoint.ToString()] = peerName;
                         Interlocked.Exchange(ref state.LastPongTicks, Environment.TickCount64);
 
                         var pong = new byte[4 + _currentUsernameBytes.Length];
@@ -1751,27 +2091,45 @@ public sealed class CorvusNetworkClient : IDisposable
                     if (4 + nameLen <= buf.Length && nameLen > 0)
                     {
                         var peerName = Encoding.UTF8.GetString(buf, 4, nameLen);
+                        if (string.IsNullOrWhiteSpace(_activeCallChannel) || !_activeCallPeers.ContainsKey(peerName))
+                        {
+                            continue;
+                        }
+
                         var state = _p2pPeers.GetOrAdd(peerName, _ => new PeerP2PState());
                         state.ActiveEndPoint = res.RemoteEndPoint;
+                        _endpointToPeer[res.RemoteEndPoint.ToString()] = peerName;
                         Interlocked.Exchange(ref state.LastPongTicks, Environment.TickCount64);
                     }
                 }
                 else if (p2pKind == 0x10 && buf.Length > 4) // Pacote de mídia único [0xC0, 0x56, 0x10, ...mediaPayload]
                 {
+                    var senderKey = res.RemoteEndPoint.ToString();
+                    if (!_endpointToPeer.TryGetValue(senderKey, out var peerName) || !_activeCallPeers.ContainsKey(peerName))
+                    {
+                        continue;
+                    }
+
                     var media = new byte[buf.Length - 3];
                     Buffer.BlockCopy(buf, 3, media, 0, media.Length);
-                    DispatchIncomingMediaPacket(media);
+                    DispatchIncomingMediaPacket(media, peerName);
                 }
-                else if (p2pKind == 0x11 && buf.Length > 9) // Pacote de mídia fragmentado (frames de vídeo/tela)
+                else if (p2pKind == 0x11 && buf.Length >= 9) // Pacote de mídia fragmentado (frames de vídeo/tela; mínimo 8 cabeçalho + 1 payload)
                 {
+                    var senderKey = res.RemoteEndPoint.ToString();
+                    if (!_endpointToPeer.TryGetValue(senderKey, out var peerName) || !_activeCallPeers.ContainsKey(peerName))
+                    {
+                        continue;
+                    }
+
                     var frameId = (ushort)((buf[3] << 8) | buf[4]);
                     var chunkIdx = buf[5];
                     var chunkCount = buf[6];
                     var mediaType = buf[7];
-                    if (chunkCount is > 0 and <= 64 && chunkIdx < chunkCount)
+                    if (chunkCount is > 0 and <= 128 && chunkIdx < chunkCount)
                     {
-                        var senderKey = res.RemoteEndPoint.ToString();
-                        var asm = _p2pAssemblies.GetOrAdd((senderKey, frameId), _ => new P2PFrameAssembly
+                        var asmKey = (senderKey, frameId);
+                        var asm = _p2pAssemblies.GetOrAdd(asmKey, _ => new P2PFrameAssembly
                         {
                             MediaType = mediaType,
                             TotalChunks = chunkCount,
@@ -1780,6 +2138,17 @@ public sealed class CorvusNetworkClient : IDisposable
 
                         lock (asm)
                         {
+                            if (asm.TotalChunks != chunkCount || asm.MediaType != mediaType)
+                            {
+                                _p2pAssemblies[asmKey] = new P2PFrameAssembly
+                                {
+                                    MediaType = mediaType,
+                                    TotalChunks = chunkCount,
+                                    Chunks = new byte[chunkCount][]
+                                };
+                                continue;
+                            }
+
                             if (asm.Chunks[chunkIdx] is null)
                             {
                                 var chunkData = new byte[buf.Length - 8];
@@ -1789,7 +2158,19 @@ public sealed class CorvusNetworkClient : IDisposable
 
                                 if (asm.ReceivedChunks == asm.TotalChunks)
                                 {
-                                    _p2pAssemblies.TryRemove((senderKey, frameId), out _);
+                                    _p2pAssemblies.TryRemove(asmKey, out _);
+
+                                    // Descarta frames de vídeo atrasados que chegaram fora de ordem (reseta janela após 3s)
+                                    var orderKey = (senderKey, mediaType);
+                                    var nowTicks = Environment.TickCount64;
+                                    if (_lastCompletedP2PFrame.TryGetValue(orderKey, out var prevInfo) &&
+                                        nowTicks - prevInfo.Ticks < 3000 &&
+                                        (short)(frameId - prevInfo.FrameId) <= 0)
+                                    {
+                                        continue;
+                                    }
+                                    _lastCompletedP2PFrame[orderKey] = (frameId, nowTicks);
+
                                     var totalBytes = 1;
                                     for (var i = 0; i < asm.TotalChunks; i++)
                                     {
@@ -1806,7 +2187,7 @@ public sealed class CorvusNetworkClient : IDisposable
                                         dst += c.Length;
                                     }
 
-                                    DispatchIncomingMediaPacket(fullPacket);
+                                    DispatchIncomingMediaPacket(fullPacket, peerName);
                                 }
                             }
                         }
@@ -1825,22 +2206,20 @@ public sealed class CorvusNetworkClient : IDisposable
 
     private bool AreAllCallPeersP2PConnected()
     {
-        if (_p2pUdp is null || _p2pPeers.IsEmpty)
+        if (_p2pUdp is null || _activeCallPeers.IsEmpty)
         {
             return false;
         }
 
-        var activeCount = 0;
-        foreach (var kvp in _p2pPeers)
+        foreach (var peer in _activeCallPeers.Keys)
         {
-            if (!kvp.Value.IsDirectActive)
+            if (!_p2pPeers.TryGetValue(peer, out var state) || !state.IsDirectActive)
             {
                 return false;
             }
-            activeCount++;
         }
 
-        return activeCount > 0;
+        return true;
     }
 
     private async Task<bool> TrySendMediaOverP2PUdpAsync(byte[] payload)
@@ -1876,7 +2255,7 @@ public sealed class CorvusNetworkClient : IDisposable
             const int maxSlice = 1200;
             var rawBodyLen = payload.Length - 1;
             var chunkCount = (rawBodyLen + maxSlice - 1) / maxSlice;
-            if (chunkCount > 60)
+            if (chunkCount > 120)
             {
                 return false;
             }

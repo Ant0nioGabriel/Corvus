@@ -36,6 +36,9 @@ public sealed class PcmPlayer : IDisposable
     private float[] _scratch = new float[4096];
     private bool _portAudioInitialized;
     private long _nextRetryTicks;
+    private int? _preferredDeviceIndex;
+    private int _activeDeviceIndex = PortAudio.NoDevice;
+    private long _lastWriteTicks;
 
     public PcmPlayer(int sampleRate, int channels, int prebufferMs, int maxBufferMs)
     {
@@ -43,6 +46,38 @@ public sealed class PcmPlayer : IDisposable
         _channels = channels;
         _prebufferSamples = sampleRate * channels * prebufferMs / 1000;
         _ring = new float[sampleRate * channels * maxBufferMs / 1000];
+    }
+
+    public void SetOutputDevice(int? deviceIndex)
+    {
+        bool shouldRestart;
+        lock (_lifecycleLock)
+        {
+            _preferredDeviceIndex = deviceIndex;
+            shouldRestart = _stream is not null && deviceIndex != _activeDeviceIndex;
+        }
+
+        if (shouldRestart)
+        {
+            Stop();
+        }
+    }
+
+    public void ClearBuffer()
+    {
+        lock (_ringLock)
+        {
+            _readPos = 0;
+            _writePos = 0;
+            _count = 0;
+            _totalReadSamples = 0;
+            _speakerCursors.Clear();
+            _primed = false;
+            _lastSampleL = 0f;
+            _lastSampleR = 0f;
+            _emptyCallbacksCount = 0;
+            _wasSilence = true;
+        }
     }
 
     public void Write(byte[] data, int offset, int count, float volume = 1f)
@@ -79,6 +114,7 @@ public sealed class PcmPlayer : IDisposable
             }
 
             _count += samples;
+            Volatile.Write(ref _lastWriteTicks, Environment.TickCount64);
         }
     }
 
@@ -117,7 +153,8 @@ public sealed class PcmPlayer : IDisposable
             var maxEnd = _totalReadSamples + _ring.Length;
             if (cursor + samples > maxEnd)
             {
-                return;
+                cursor = Math.Max(_totalReadSamples, maxEnd - samples);
+                cursor -= (int)((cursor - _totalReadSamples) % _channels);
             }
 
             var startOffset = (int)(cursor - _totalReadSamples);
@@ -142,6 +179,7 @@ public sealed class PcmPlayer : IDisposable
             }
 
             _speakerCursors[key] = cursor + samples;
+            Volatile.Write(ref _lastWriteTicks, Environment.TickCount64);
 
             if (_speakerCursors.Count > 32)
             {
@@ -183,6 +221,7 @@ public sealed class PcmPlayer : IDisposable
         {
             var stream = _stream;
             _stream = null;
+            _activeDeviceIndex = PortAudio.NoDevice;
 
             try
             {
@@ -196,29 +235,38 @@ public sealed class PcmPlayer : IDisposable
             }
             finally
             {
-                stream?.Dispose();
-                _callback = null;
-
-                if (_portAudioInitialized)
+                try
                 {
-                    PortAudioLifecycle.Release();
-                    _portAudioInitialized = false;
+                    stream?.Dispose();
+                }
+                catch
+                {
+                }
+                finally
+                {
+                    _callback = null;
+
+                    if (_portAudioInitialized)
+                    {
+                        PortAudioLifecycle.Release();
+                        _portAudioInitialized = false;
+                    }
                 }
             }
-        }
 
-        lock (_ringLock)
-        {
-            _readPos = 0;
-            _writePos = 0;
-            _count = 0;
-            _totalReadSamples = 0;
-            _speakerCursors.Clear();
-            _primed = false;
-            _lastSampleL = 0f;
-            _lastSampleR = 0f;
-            _emptyCallbacksCount = 0;
-            _wasSilence = true;
+            lock (_ringLock)
+            {
+                _readPos = 0;
+                _writePos = 0;
+                _count = 0;
+                _totalReadSamples = 0;
+                _speakerCursors.Clear();
+                _primed = false;
+                _lastSampleL = 0f;
+                _lastSampleR = 0f;
+                _emptyCallbacksCount = 0;
+                _wasSilence = true;
+            }
         }
     }
 
@@ -226,7 +274,8 @@ public sealed class PcmPlayer : IDisposable
 
     private bool EnsureStarted()
     {
-        if (Volatile.Read(ref _stream) is not null)
+        var existing = Volatile.Read(ref _stream);
+        if (existing is not null && existing.IsActive)
         {
             return true;
         }
@@ -235,7 +284,22 @@ public sealed class PcmPlayer : IDisposable
         {
             if (_stream is not null)
             {
-                return true;
+                if (_stream.IsActive)
+                {
+                    return true;
+                }
+
+                var deadStream = _stream;
+                _stream = null;
+                _activeDeviceIndex = PortAudio.NoDevice;
+                try { deadStream.Stop(); } catch { }
+                try { deadStream.Dispose(); } catch { }
+                _callback = null;
+                if (_portAudioInitialized)
+                {
+                    PortAudioLifecycle.Release();
+                    _portAudioInitialized = false;
+                }
             }
 
             if (Environment.TickCount64 < _nextRetryTicks)
@@ -243,18 +307,42 @@ public sealed class PcmPlayer : IDisposable
                 return false;
             }
 
+            Stream? stream = null;
             try
             {
                 PortAudioLifecycle.Acquire();
                 _portAudioInitialized = true;
 
-                var device = PortAudio.DefaultOutputDevice;
-                if (device == PortAudio.NoDevice)
+                var device = PortAudio.NoDevice;
+                DeviceInfo info = default;
+
+                if (_preferredDeviceIndex is int preferred && preferred >= 0 && preferred < PortAudio.DeviceCount)
                 {
-                    throw new InvalidOperationException("Sem dispositivo de saída.");
+                    try
+                    {
+                        var prefInfo = PortAudio.GetDeviceInfo(preferred);
+                        if (prefInfo.maxOutputChannels >= _channels)
+                        {
+                            device = preferred;
+                            info = prefInfo;
+                        }
+                    }
+                    catch
+                    {
+                    }
                 }
 
-                var info = PortAudio.GetDeviceInfo(device);
+                if (device == PortAudio.NoDevice)
+                {
+                    device = PortAudio.DefaultOutputDevice;
+                    if (device == PortAudio.NoDevice)
+                    {
+                        throw new InvalidOperationException("Sem dispositivo de saída.");
+                    }
+
+                    info = PortAudio.GetDeviceInfo(device);
+                }
+
                 var outParams = new StreamParameters
                 {
                     device = device,
@@ -266,7 +354,7 @@ public sealed class PcmPlayer : IDisposable
                 };
 
                 _callback = OnOutput;
-                var stream = new Stream(
+                stream = new Stream(
                     inParams: null,
                     outParams: outParams,
                     sampleRate: _sampleRate,
@@ -276,13 +364,16 @@ public sealed class PcmPlayer : IDisposable
                     userData: IntPtr.Zero);
 
                 stream.Start();
+                _activeDeviceIndex = device;
                 _stream = stream;
                 return true;
             }
             catch
             {
                 _nextRetryTicks = Environment.TickCount64 + RetryCooldownMs;
+                try { stream?.Dispose(); } catch { }
                 _callback = null;
+                _activeDeviceIndex = PortAudio.NoDevice;
                 if (_portAudioInitialized)
                 {
                     PortAudioLifecycle.Release();
@@ -302,7 +393,17 @@ public sealed class PcmPlayer : IDisposable
         StreamCallbackFlags statusFlags,
         IntPtr userData)
     {
+        if (output == IntPtr.Zero)
+        {
+            return StreamCallbackResult.Abort;
+        }
+
         var wanted = (int)frameCount * _channels;
+        if (wanted <= 0)
+        {
+            return StreamCallbackResult.Continue;
+        }
+
         if (_scratch.Length < wanted)
         {
             _scratch = new float[wanted];
@@ -313,7 +414,8 @@ public sealed class PcmPlayer : IDisposable
 
         lock (_ringLock)
         {
-            if (!_primed && _count >= _prebufferSamples)
+            if (!_primed && _count > 0 &&
+                (_count >= _prebufferSamples || Environment.TickCount64 - Volatile.Read(ref _lastWriteTicks) > 120))
             {
                 _primed = true;
                 _emptyCallbacksCount = 0;

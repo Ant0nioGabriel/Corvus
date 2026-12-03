@@ -37,6 +37,7 @@ public readonly record struct ScreenFrameMetrics(
 public sealed class ScreenShareService : IDisposable
 {
     private const uint PwRenderFullContent = 0x00000002;
+    private readonly object _lifecycleLock = new();
     private CancellationTokenSource? _cts;
     private Task? _captureTask;
 
@@ -46,6 +47,8 @@ public sealed class ScreenShareService : IDisposable
     public event Action<WriteableBitmap, ScreenFrameMetrics>? FrameCaptured;
     public event Action<byte[]>? EncodedJpegPacketReady;
     public event Action<Exception>? CaptureFailed;
+    public event Action? CaptureEnded;
+    public event Action<IntPtr>? SharedWindowHandleChanged;
 
     public void Start(
         int targetFps = 30,
@@ -59,43 +62,49 @@ public sealed class ScreenShareService : IDisposable
                 "A captura de tela está disponível no Windows; no Linux será necessário um backend PipeWire/portal.");
         }
 
-        if (IsSharing)
-        {
-            return;
-        }
-
-        if (_captureTask is { IsCompleted: false })
-        {
-            throw new InvalidOperationException(
-                "A captura anterior ainda está sendo encerrada. Tente novamente em instantes.");
-        }
-
         if (targetFps <= 0)
         {
             throw new ArgumentOutOfRangeException(
                 nameof(targetFps), "O FPS precisa ser positivo.");
         }
 
-        var captureCancellation = new CancellationTokenSource();
-        _cts = captureCancellation;
-        IsSharing = true;
-        _captureTask = StartCaptureTask(
-            captureCancellation,
-            targetFps,
-            captureWidth,
-            captureHeight,
-            source);
+        lock (_lifecycleLock)
+        {
+            if (IsSharing)
+            {
+                return;
+            }
+
+            if (_captureTask is { IsCompleted: false })
+            {
+                throw new InvalidOperationException(
+                    "A captura anterior ainda está sendo encerrada. Tente novamente em instantes.");
+            }
+
+            var captureCancellation = new CancellationTokenSource();
+            _cts = captureCancellation;
+            IsSharing = true;
+            _captureTask = StartCaptureTask(
+                captureCancellation,
+                targetFps,
+                captureWidth,
+                captureHeight,
+                source);
+        }
     }
 
     public void Stop()
     {
-        if (_cts is null)
+        lock (_lifecycleLock)
         {
-            return;
-        }
+            if (_cts is null)
+            {
+                return;
+            }
 
-        IsSharing = false;
-        _cts?.Cancel();
+            IsSharing = false;
+            try { _cts.Cancel(); } catch { }
+        }
     }
 
     public async Task StopAsync()
@@ -142,10 +151,10 @@ public sealed class ScreenShareService : IDisposable
             var isWindowCapture = source is { Kind: CaptureSourceKind.Window } &&
                                   source.WindowHandle != IntPtr.Zero;
             var activeWindowHandle = source?.WindowHandle ?? IntPtr.Zero;
+            var lastReportedHandle = activeWindowHandle;
             var initialWindowTitle = source?.Title ?? string.Empty;
             var initialProcessName = isWindowCapture ? TryGetProcessName(activeWindowHandle) : string.Empty;
             var isLeagueOfLegends = isWindowCapture && (
-                initialWindowTitle.Contains("League of Legends", StringComparison.OrdinalIgnoreCase) ||
                 initialProcessName.Contains("LeagueClient", StringComparison.OrdinalIgnoreCase) ||
                 initialProcessName.Equals("League of Legends", StringComparison.OrdinalIgnoreCase));
 
@@ -162,11 +171,13 @@ public sealed class ScreenShareService : IDisposable
                     initialProcessName,
                     isLeagueOfLegends);
 
-                if (GetWindowRect(activeWindowHandle, out var winRect))
+                if (activeWindowHandle != IntPtr.Zero &&
+                    !IsIconic(activeWindowHandle) &&
+                    GetWindowRect(activeWindowHandle, out var winRect))
                 {
                     var w = winRect.Right - winRect.Left;
                     var h = winRect.Bottom - winRect.Top;
-                    if (w > 0 && h > 0)
+                    if (w >= 100 && h >= 100)
                     {
                         sourceWidth = w;
                         sourceHeight = h;
@@ -200,6 +211,7 @@ public sealed class ScreenShareService : IDisposable
             var resizeGraphics = resizedBitmap is not null
                 ? GdiGraphics.FromImage(resizedBitmap)
                 : null;
+            WriteableBitmap[]? outputBitmaps = null;
 
             try
             {
@@ -219,7 +231,7 @@ public sealed class ScreenShareService : IDisposable
                 var quality = captureWidth >= 1920 ? 48L : 58L;
                 jpegParams.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, quality);
 
-                var outputBitmaps = new[]
+                outputBitmaps = new[]
                 {
                     new WriteableBitmap(
                         new PixelSize(captureWidth, captureHeight),
@@ -264,7 +276,18 @@ public sealed class ScreenShareService : IDisposable
                                 initialProcessName,
                                 isLeagueOfLegends);
 
-                            if (activeWindowHandle != IntPtr.Zero &&
+                            if (activeWindowHandle == IntPtr.Zero || !IsWindow(activeWindowHandle))
+                            {
+                                break;
+                            }
+
+                            if (activeWindowHandle != lastReportedHandle)
+                            {
+                                lastReportedHandle = activeWindowHandle;
+                                SharedWindowHandleChanged?.Invoke(activeWindowHandle);
+                            }
+
+                            if (!IsIconic(activeWindowHandle) &&
                                 GetWindowRect(activeWindowHandle, out var curWinRect))
                             {
                                 var curW = curWinRect.Right - curWinRect.Left;
@@ -293,28 +316,94 @@ public sealed class ScreenShareService : IDisposable
                             }
                         }
 
-                        var hdc = screenGraphics.GetHdc();
+                        if (!IsWindow(activeWindowHandle))
+                        {
+                            break;
+                        }
+
+                        if (IsIconic(activeWindowHandle))
+                        {
+                            frameChanged = false;
+                        }
+                        else
+                        {
+                            var hdc = screenGraphics.GetHdc();
+                            try
+                            {
+                                PrintWindow(activeWindowHandle, hdc, PwRenderFullContent);
+                            }
+                            finally
+                            {
+                                screenGraphics.ReleaseHdc(hdc);
+                            }
+                        }
+                    }
+                    else if (useDxgi && dxgiCapturer is not null)
+                    {
+                        var dxgiStatus = dxgiCapturer.TryCaptureFrame(screenBitmap);
+                        if (dxgiStatus == DxgiScreenCapturer.CaptureStatus.Unchanged)
+                        {
+                            frameChanged = false;
+                        }
+                        else if (dxgiStatus == DxgiScreenCapturer.CaptureStatus.TimeoutNoFrameYet)
+                        {
+                            frameChanged = false;
+                        }
+                        else if (dxgiStatus == DxgiScreenCapturer.CaptureStatus.Failed)
+                        {
+                            // Tenta reinicializar DXGI; se a resolução do monitor mudou, adapta o bitmap.
+                            useDxgi = dxgiCapturer.TryInitialize(sourceX, sourceY, sourceWidth, sourceHeight);
+                            if (useDxgi &&
+                                dxgiCapturer.Width > 0 &&
+                                dxgiCapturer.Height > 0 &&
+                                (dxgiCapturer.Width != sourceWidth || dxgiCapturer.Height != sourceHeight))
+                            {
+                                sourceWidth = dxgiCapturer.Width;
+                                sourceHeight = dxgiCapturer.Height;
+                                screenGraphics.Dispose();
+                                screenBitmap.Dispose();
+                                screenBitmap = new GdiBitmap(sourceWidth, sourceHeight, GdiPixelFormat.Format32bppArgb);
+                                screenGraphics = GdiGraphics.FromImage(screenBitmap);
+
+                                needsResize = sourceWidth != captureWidth || sourceHeight != captureHeight;
+                                if (needsResize && resizedBitmap is null)
+                                {
+                                    resizedBitmap = new GdiBitmap(captureWidth, captureHeight, GdiPixelFormat.Format32bppArgb);
+                                    resizeGraphics = GdiGraphics.FromImage(resizedBitmap);
+                                    resizeGraphics.CompositingMode = GdiCompositingMode.SourceCopy;
+                                    resizeGraphics.CompositingQuality = GdiCompositingQuality.HighSpeed;
+                                    resizeGraphics.InterpolationMode = GdiInterpolationMode.Bilinear;
+                                    resizeGraphics.SmoothingMode = GdiSmoothingMode.None;
+                                    resizeGraphics.PixelOffsetMode = GdiPixelOffsetMode.HighSpeed;
+                                }
+                            }
+
+                            if (!useDxgi)
+                            {
+                                try
+                                {
+                                    screenGraphics.CopyFromScreen(
+                                        sourceX,
+                                        sourceY,
+                                        0,
+                                        0,
+                                        new GdiSize(sourceWidth, sourceHeight),
+                                        GdiCopyPixelOperation.SourceCopy);
+                                }
+                                catch (System.ComponentModel.Win32Exception)
+                                {
+                                    frameChanged = false;
+                                }
+                            }
+                            else
+                            {
+                                frameChanged = false;
+                            }
+                        }
+                    }
+                    else
+                    {
                         try
-                        {
-                            PrintWindow(activeWindowHandle, hdc, PwRenderFullContent);
-                        }
-                        finally
-                        {
-                            screenGraphics.ReleaseHdc(hdc);
-                        }
-                    }
-                else if (useDxgi && dxgiCapturer is not null)
-                {
-                    var dxgiStatus = dxgiCapturer.TryCaptureFrame(screenBitmap);
-                    if (dxgiStatus == DxgiScreenCapturer.CaptureStatus.Unchanged)
-                    {
-                        frameChanged = false;
-                    }
-                    else if (dxgiStatus == DxgiScreenCapturer.CaptureStatus.Failed)
-                    {
-                        // Tenta reinicializar DXGI; se falhar, cai no GDI CopyFromScreen.
-                        useDxgi = dxgiCapturer.TryInitialize(sourceX, sourceY, sourceWidth, sourceHeight);
-                        if (!useDxgi)
                         {
                             screenGraphics.CopyFromScreen(
                                 sourceX,
@@ -324,18 +413,11 @@ public sealed class ScreenShareService : IDisposable
                                 new GdiSize(sourceWidth, sourceHeight),
                                 GdiCopyPixelOperation.SourceCopy);
                         }
+                        catch (System.ComponentModel.Win32Exception)
+                        {
+                            frameChanged = false;
+                        }
                     }
-                }
-                else
-                {
-                    screenGraphics.CopyFromScreen(
-                        sourceX,
-                        sourceY,
-                        0,
-                        0,
-                        new GdiSize(sourceWidth, sourceHeight),
-                        GdiCopyPixelOperation.SourceCopy);
-                }
 
                 var sourceBitmap = screenBitmap;
 
@@ -463,6 +545,16 @@ public sealed class ScreenShareService : IDisposable
                 resizedBitmap?.Dispose();
                 screenGraphics.Dispose();
                 screenBitmap.Dispose();
+                if (outputBitmaps is { Length: > 0 } bitmapsToDispose)
+                {
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        foreach (var bmp in bitmapsToDispose)
+                        {
+                            try { bmp.Dispose(); } catch { }
+                        }
+                    }, DispatcherPriority.Background);
+                }
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -474,14 +566,18 @@ public sealed class ScreenShareService : IDisposable
         }
         finally
         {
-            if (ReferenceEquals(_cts, captureCancellation))
+            lock (_lifecycleLock)
             {
-                _cts = null;
-                _captureTask = null;
-                IsSharing = false;
+                if (ReferenceEquals(_cts, captureCancellation))
+                {
+                    _cts = null;
+                    _captureTask = null;
+                    IsSharing = false;
+                }
             }
 
             captureCancellation.Dispose();
+            await Dispatcher.UIThread.InvokeAsync(() => CaptureEnded?.Invoke());
         }
     }
 
@@ -583,7 +679,7 @@ public sealed class ScreenShareService : IDisposable
             if (lobbyClientHwnd != IntPtr.Zero)
                 return lobbyClientHwnd;
         }
-        else if (!IsWindow(currentHwnd) || !IsWindowVisible(currentHwnd) || IsIconic(currentHwnd))
+        else if (!IsWindow(currentHwnd))
         {
             if (!string.IsNullOrWhiteSpace(initialProcessName))
             {

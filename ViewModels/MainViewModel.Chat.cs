@@ -242,10 +242,18 @@ public partial class MainViewModel
         IsFriendsViewVisible = false;
         IsVoiceChannelStageVisible = false;
         ActiveDmTargetUser = null;
+        EditingMessage = null;
         ActiveTextChannel = channel;
         ChatHeaderTitle = channel;
         ChatPlaceholderText = $"Enviar mensagem em #{channel}...";
 
+        RefreshTextChannelBrushes();
+        RefreshVisibleChatMessages();
+    }
+
+    public void RefreshTextChannelBrushes()
+    {
+        var channel = string.IsNullOrWhiteSpace(ActiveTextChannel) ? "geral" : ActiveTextChannel;
         var activeBrush = CurrentActiveChannelBrush;
         var activeFg = SelectedThemeMode == "Claro" ? "#1f1624" : "#ffffff";
 
@@ -269,7 +277,6 @@ public partial class MainViewModel
         GemiTextChannelForeground = channel == "gemi" ? activeFg : "#9e94a8";
         MungaTextChannelBackground = channel == "munga" ? activeBrush : InactiveChannelBrush;
         MungaTextChannelForeground = channel == "munga" ? activeFg : "#9e94a8";
-        RefreshVisibleChatMessages();
     }
 
     [RelayCommand]
@@ -338,12 +345,35 @@ public partial class MainViewModel
     {
         if (message?.VoiceNoteBytes is { Length: > 0 } bytes)
         {
-            VoiceNoteService.PlayVoiceNote(bytes);
+            VoiceNoteService.PlayVoiceNote(bytes, SelectedOutputDevice?.Index);
         }
     }
 
     public async Task SendAttachmentAsync(string fileName, byte[] fileBytes, bool isImage)
     {
+        const int maxAttachmentBytes = 8 * 1024 * 1024;
+        if (fileBytes.Length == 0 || fileBytes.Length > maxAttachmentBytes)
+        {
+            ServerConnectionStatus = fileBytes.Length == 0
+                ? "O arquivo selecionado está vazio."
+                : "Arquivo muito grande (máximo 8 MB).";
+            return;
+        }
+
+        Bitmap? bmp = null;
+        if (isImage)
+        {
+            try
+            {
+                using var ms = new System.IO.MemoryStream(fileBytes);
+                bmp = new Bitmap(ms);
+            }
+            catch
+            {
+                isImage = false;
+            }
+        }
+
         var sizeText = fileBytes.Length >= 1024 * 1024
             ? $"{fileBytes.Length / (1024.0 * 1024.0):0.00} MB"
             : $"{fileBytes.Length / 1024.0:0.00} KB";
@@ -356,6 +386,7 @@ public partial class MainViewModel
 
         if (_networkClient.IsConnected)
         {
+            bmp?.Dispose();
             await _networkClient.SendChatMessageAsync(
                 content: ChatInputText.Trim(),
                 imageBase64: isImage ? Convert.ToBase64String(fileBytes) : null,
@@ -370,13 +401,6 @@ public partial class MainViewModel
         }
         else
         {
-            Bitmap? bmp = null;
-            if (isImage)
-            {
-                using var ms = new System.IO.MemoryStream(fileBytes);
-                bmp = new Bitmap(ms);
-            }
-
             AddAndFilterMessage(new ChatMessage(
                 Username,
                 CurrentUserRoleText,
@@ -638,6 +662,25 @@ public partial class MainViewModel
     [RelayCommand]
     private void CloseForwardModal() => IsForwardModalOpen = false;
 
+    private string? SerializeBitmapToBase64(Bitmap? bitmap)
+    {
+        if (bitmap is null || !_networkClient.IsConnected)
+        {
+            return null;
+        }
+
+        try
+        {
+            using var ms = new System.IO.MemoryStream();
+            bitmap.Save(ms, Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
+            return Convert.ToBase64String(ms.ToArray());
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     [RelayCommand]
     private async Task ForwardToTextChannel(TextChannelItem? channel)
     {
@@ -654,10 +697,13 @@ public partial class MainViewModel
             ? $"↪️ Mensagem de {msg.Sender}"
             : msg.Content;
 
+        var forwardedImageBase64 = SerializeBitmapToBase64(msg.AttachmentImage);
+
         if (_networkClient.IsConnected)
         {
             await _networkClient.SendChatMessageAsync(
                 content: forwardedText,
+                imageBase64: forwardedImageBase64,
                 fileName: msg.FileName,
                 fileSizeText: msg.FileSizeText,
                 voiceBase64: msg.VoiceNoteBytes is { Length: > 0 } ? Convert.ToBase64String(msg.VoiceNoteBytes) : null,
@@ -701,10 +747,13 @@ public partial class MainViewModel
             ? $"↪️ Mensagem de {msg.Sender}"
             : msg.Content;
 
+        var forwardedImageBase64 = SerializeBitmapToBase64(msg.AttachmentImage);
+
         if (_networkClient.IsConnected)
         {
             await _networkClient.SendChatMessageAsync(
                 content: forwardedText,
+                imageBase64: forwardedImageBase64,
                 fileName: msg.FileName,
                 fileSizeText: msg.FileSizeText,
                 voiceBase64: msg.VoiceNoteBytes is { Length: > 0 } ? Convert.ToBase64String(msg.VoiceNoteBytes) : null,

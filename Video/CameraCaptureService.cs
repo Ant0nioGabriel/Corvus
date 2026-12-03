@@ -40,6 +40,7 @@ public sealed class CameraCaptureService : IDisposable
     private static readonly Guid MfMediaTypeDefaultStride = new("644b4e48-1e02-4516-b0eb-c01ca9d49ac6");
     private static readonly Guid IidImfMediaSource = new("279a808d-aec7-40c8-9c6b-a6b492c78a66");
 
+    private readonly object _lifecycleLock = new();
     private CancellationTokenSource? _cts;
     private Task? _loopTask;
 
@@ -51,31 +52,44 @@ public sealed class CameraCaptureService : IDisposable
 
     public void Start(string username)
     {
-        if (IsRunning)
+        CancellationToken token;
+        lock (_lifecycleLock)
         {
-            return;
-        }
+            if (IsRunning)
+            {
+                return;
+            }
 
-        _cts = new CancellationTokenSource();
-        var token = _cts.Token;
-        _loopTask = Task.Run(() => CaptureLoop(token), token);
+            _cts?.Dispose();
+            _cts = new CancellationTokenSource();
+            token = _cts.Token;
+            _loopTask = Task.Run(() => CaptureLoop(token), token);
+        }
     }
 
     public async Task StopAsync()
     {
-        if (_cts is null)
+        CancellationTokenSource? cts;
+        Task? loopTask;
+        lock (_lifecycleLock)
+        {
+            cts = _cts;
+            loopTask = _loopTask;
+            _cts = null;
+            _loopTask = null;
+        }
+
+        if (cts is null)
         {
             return;
         }
 
-        _cts.Cancel();
-        if (_loopTask is not null)
+        try { cts.Cancel(); } catch { }
+        if (loopTask is not null)
         {
-            try { await _loopTask; } catch { }
+            try { await loopTask; } catch { }
         }
-        _cts.Dispose();
-        _cts = null;
-        _loopTask = null;
+        cts.Dispose();
     }
 
     private void CaptureLoop(CancellationToken token)
@@ -215,6 +229,8 @@ public sealed class CameraCaptureService : IDisposable
                 new WriteableBitmap(new PixelSize(OutputWidth, OutputHeight), new Vector(96, 96), Avalonia.Platform.PixelFormat.Bgra8888, AlphaFormat.Opaque),
                 new WriteableBitmap(new PixelSize(OutputWidth, OutputHeight), new Vector(96, 96), Avalonia.Platform.PixelFormat.Bgra8888, AlphaFormat.Opaque)
             };
+            try
+            {
             var bufferIdx = 0;
             var frameInFlight = 0;
 
@@ -240,6 +256,10 @@ public sealed class CameraCaptureService : IDisposable
 
                 if (readHr < 0 || (flags & MfEof) != 0)
                 {
+                    if (!token.IsCancellationRequested)
+                    {
+                        NotifyUnavailable("A câmera foi desconectada ou o fluxo de vídeo encerrou.");
+                    }
                     break;
                 }
 
@@ -361,6 +381,17 @@ public sealed class CameraCaptureService : IDisposable
 
                 Thread.Sleep(33); // ~30 FPS
             }
+            }
+            finally
+            {
+                Dispatcher.UIThread.Post(() =>
+                {
+                    foreach (var bmp in writeableBitmaps)
+                    {
+                        try { bmp.Dispose(); } catch { }
+                    }
+                }, DispatcherPriority.Background);
+            }
         }
         catch (Exception ex)
         {
@@ -399,7 +430,27 @@ public sealed class CameraCaptureService : IDisposable
 
     public void Dispose()
     {
-        _cts?.Cancel();
+        CancellationTokenSource? cts;
+        Task? loopTask;
+        lock (_lifecycleLock)
+        {
+            cts = _cts;
+            loopTask = _loopTask;
+            _cts = null;
+            _loopTask = null;
+        }
+
+        if (cts is null)
+        {
+            return;
+        }
+
+        try { cts.Cancel(); } catch { }
+        if (loopTask is not null)
+        {
+            try { loopTask.Wait(1500); } catch { }
+        }
+        cts.Dispose();
     }
 
     [DllImport("mfplat.dll")]
@@ -423,38 +474,106 @@ public sealed class CameraCaptureService : IDisposable
     [ComImport, Guid("2cd2d921-c447-44a7-a13c-4adabfc247e3"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IMFAttributes
     {
-        [PreserveSig] int GetItem(ref Guid guidKey, IntPtr pValue);
-        [PreserveSig] int GetItemType(ref Guid guidKey, out int pType);
-        [PreserveSig] int CompareItem(ref Guid guidKey, IntPtr value, out bool pbResult);
-        [PreserveSig] int Compare(IMFAttributes pTheirs, int matchType, out bool pbResult);
+        [PreserveSig] int GetItem([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, IntPtr pValue);
+        [PreserveSig] int GetItemType([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, out int pType);
+        [PreserveSig] int CompareItem([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, IntPtr Value, out bool pbResult);
+        [PreserveSig] int Compare(IMFAttributes pTheirs, int MatchType, out bool pbResult);
         [PreserveSig] int GetUINT32([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, out uint punValue);
         [PreserveSig] int GetUINT64([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, out ulong punValue);
-        [PreserveSig] int GetDouble(ref Guid guidKey, out double pfValue);
-        [PreserveSig] int GetGUID(ref Guid guidKey, out Guid pguidValue);
-        [PreserveSig] int GetStringLength(ref Guid guidKey, out uint pcchLength);
-        [PreserveSig] int GetString(ref Guid guidKey, IntPtr pwszValue, uint cchBufSize, out uint pcchLength);
-        [PreserveSig] int GetAllocatedString(ref Guid guidKey, out IntPtr ppwszValue, out uint pcchLength);
-        [PreserveSig] int GetBlobSize(ref Guid guidKey, out uint pcbBlobSize);
-        [PreserveSig] int GetBlob(ref Guid guidKey, IntPtr pBuf, uint cbBufSize, out uint pcbBlobSize);
-        [PreserveSig] int GetAllocatedBlob(ref Guid guidKey, out IntPtr ppBuf, out uint pcbSize);
-        [PreserveSig] int GetUnknown(ref Guid guidKey, ref Guid riid, out IntPtr ppv);
-        [PreserveSig] int SetItem(ref Guid guidKey, IntPtr value);
-        [PreserveSig] int DeleteItem(ref Guid guidKey);
+        [PreserveSig] int GetDouble([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, out double pfValue);
+        [PreserveSig] int GetGUID([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, out Guid pguidValue);
+        [PreserveSig] int GetStringLength([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, out uint pcchLength);
+        [PreserveSig] int GetString([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, IntPtr pwszValue, uint cchBufSize, out uint pcchLength);
+        [PreserveSig] int GetAllocatedString([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, out IntPtr ppwszValue, out uint pcchLength);
+        [PreserveSig] int GetBlobSize([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, out uint pcbBlobSize);
+        [PreserveSig] int GetBlob([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, IntPtr pBuf, uint cbBufSize, out uint pcbBlobSize);
+        [PreserveSig] int GetAllocatedBlob([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, out IntPtr ppBuf, out uint pcbSize);
+        [PreserveSig] int GetUnknown([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, ref Guid riid, [MarshalAs(UnmanagedType.IUnknown)] out object ppv);
+        [PreserveSig] int SetItem([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, IntPtr Value);
+        [PreserveSig] int DeleteItem([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey);
         [PreserveSig] int DeleteAllItems();
         [PreserveSig] int SetUINT32([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, uint unValue);
         [PreserveSig] int SetUINT64([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, ulong unValue);
-        [PreserveSig] int SetDouble(ref Guid guidKey, double fValue);
+        [PreserveSig] int SetDouble([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, double fValue);
         [PreserveSig] int SetGUID([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, [MarshalAs(UnmanagedType.LPStruct)] Guid guidValue);
+        [PreserveSig] int SetString([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, [MarshalAs(UnmanagedType.LPWStr)] string wszValue);
+        [PreserveSig] int SetBlob([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, IntPtr pBuf, uint cbBufSize);
+        [PreserveSig] int SetUnknown([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, [MarshalAs(UnmanagedType.IUnknown)] object pUnknown);
+        [PreserveSig] int LockStore();
+        [PreserveSig] int UnlockStore();
+        [PreserveSig] int GetCount(out uint pcItems);
+        [PreserveSig] int GetItemByIndex(uint unIndex, out Guid pguidKey, IntPtr pValue);
+        [PreserveSig] int CopyAllItems(IMFAttributes pDest);
     }
 
     [ComImport, Guid("44ae0fa8-ea31-4109-8d2e-4cae4997c555"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IMFMediaType : IMFAttributes
+    private interface IMFMediaType
     {
+        [PreserveSig] int GetItem([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, IntPtr pValue);
+        [PreserveSig] int GetItemType([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, out int pType);
+        [PreserveSig] int CompareItem([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, IntPtr Value, out bool pbResult);
+        [PreserveSig] int Compare(IMFAttributes pTheirs, int MatchType, out bool pbResult);
+        [PreserveSig] int GetUINT32([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, out uint punValue);
+        [PreserveSig] int GetUINT64([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, out ulong punValue);
+        [PreserveSig] int GetDouble([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, out double pfValue);
+        [PreserveSig] int GetGUID([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, out Guid pguidValue);
+        [PreserveSig] int GetStringLength([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, out uint pcchLength);
+        [PreserveSig] int GetString([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, IntPtr pwszValue, uint cchBufSize, out uint pcchLength);
+        [PreserveSig] int GetAllocatedString([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, out IntPtr ppwszValue, out uint pcchLength);
+        [PreserveSig] int GetBlobSize([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, out uint pcbBlobSize);
+        [PreserveSig] int GetBlob([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, IntPtr pBuf, uint cbBufSize, out uint pcbBlobSize);
+        [PreserveSig] int GetAllocatedBlob([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, out IntPtr ppBuf, out uint pcbSize);
+        [PreserveSig] int GetUnknown([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, ref Guid riid, [MarshalAs(UnmanagedType.IUnknown)] out object ppv);
+        [PreserveSig] int SetItem([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, IntPtr Value);
+        [PreserveSig] int DeleteItem([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey);
+        [PreserveSig] int DeleteAllItems();
+        [PreserveSig] int SetUINT32([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, uint unValue);
+        [PreserveSig] int SetUINT64([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, ulong unValue);
+        [PreserveSig] int SetDouble([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, double fValue);
+        [PreserveSig] int SetGUID([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, [MarshalAs(UnmanagedType.LPStruct)] Guid guidValue);
+        [PreserveSig] int SetString([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, [MarshalAs(UnmanagedType.LPWStr)] string wszValue);
+        [PreserveSig] int SetBlob([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, IntPtr pBuf, uint cbBufSize);
+        [PreserveSig] int SetUnknown([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, [MarshalAs(UnmanagedType.IUnknown)] object pUnknown);
+        [PreserveSig] int LockStore();
+        [PreserveSig] int UnlockStore();
+        [PreserveSig] int GetCount(out uint pcItems);
+        [PreserveSig] int GetItemByIndex(uint unIndex, out Guid pguidKey, IntPtr pValue);
+        [PreserveSig] int CopyAllItems(IMFAttributes pDest);
     }
 
     [ComImport, Guid("7fee9e9a-4a89-47a6-899c-b6a53a70fb67"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IMFActivate : IMFAttributes
+    private interface IMFActivate
     {
+        [PreserveSig] int GetItem([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, IntPtr pValue);
+        [PreserveSig] int GetItemType([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, out int pType);
+        [PreserveSig] int CompareItem([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, IntPtr Value, out bool pbResult);
+        [PreserveSig] int Compare(IMFAttributes pTheirs, int MatchType, out bool pbResult);
+        [PreserveSig] int GetUINT32([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, out uint punValue);
+        [PreserveSig] int GetUINT64([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, out ulong punValue);
+        [PreserveSig] int GetDouble([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, out double pfValue);
+        [PreserveSig] int GetGUID([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, out Guid pguidValue);
+        [PreserveSig] int GetStringLength([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, out uint pcchLength);
+        [PreserveSig] int GetString([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, IntPtr pwszValue, uint cchBufSize, out uint pcchLength);
+        [PreserveSig] int GetAllocatedString([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, out IntPtr ppwszValue, out uint pcchLength);
+        [PreserveSig] int GetBlobSize([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, out uint pcbBlobSize);
+        [PreserveSig] int GetBlob([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, IntPtr pBuf, uint cbBufSize, out uint pcbBlobSize);
+        [PreserveSig] int GetAllocatedBlob([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, out IntPtr ppBuf, out uint pcbSize);
+        [PreserveSig] int GetUnknown([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, ref Guid riid, [MarshalAs(UnmanagedType.IUnknown)] out object ppv);
+        [PreserveSig] int SetItem([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, IntPtr Value);
+        [PreserveSig] int DeleteItem([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey);
+        [PreserveSig] int DeleteAllItems();
+        [PreserveSig] int SetUINT32([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, uint unValue);
+        [PreserveSig] int SetUINT64([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, ulong unValue);
+        [PreserveSig] int SetDouble([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, double fValue);
+        [PreserveSig] int SetGUID([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, [MarshalAs(UnmanagedType.LPStruct)] Guid guidValue);
+        [PreserveSig] int SetString([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, [MarshalAs(UnmanagedType.LPWStr)] string wszValue);
+        [PreserveSig] int SetBlob([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, IntPtr pBuf, uint cbBufSize);
+        [PreserveSig] int SetUnknown([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, [MarshalAs(UnmanagedType.IUnknown)] object pUnknown);
+        [PreserveSig] int LockStore();
+        [PreserveSig] int UnlockStore();
+        [PreserveSig] int GetCount(out uint pcItems);
+        [PreserveSig] int GetItemByIndex(uint unIndex, out Guid pguidKey, IntPtr pValue);
+        [PreserveSig] int CopyAllItems(IMFAttributes pDest);
         [PreserveSig] int ActivateObject(ref Guid riid, [MarshalAs(UnmanagedType.IUnknown)] out object ppv);
         [PreserveSig] int ShutdownObject();
         [PreserveSig] int DetachObject();
@@ -488,8 +607,38 @@ public sealed class CameraCaptureService : IDisposable
     }
 
     [ComImport, Guid("c40a00f2-b93a-4d80-ae8c-5a1c634f58e4"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IMFSample : IMFAttributes
+    private interface IMFSample
     {
+        [PreserveSig] int GetItem([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, IntPtr pValue);
+        [PreserveSig] int GetItemType([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, out int pType);
+        [PreserveSig] int CompareItem([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, IntPtr Value, out bool pbResult);
+        [PreserveSig] int Compare(IMFAttributes pTheirs, int MatchType, out bool pbResult);
+        [PreserveSig] int GetUINT32([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, out uint punValue);
+        [PreserveSig] int GetUINT64([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, out ulong punValue);
+        [PreserveSig] int GetDouble([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, out double pfValue);
+        [PreserveSig] int GetGUID([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, out Guid pguidValue);
+        [PreserveSig] int GetStringLength([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, out uint pcchLength);
+        [PreserveSig] int GetString([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, IntPtr pwszValue, uint cchBufSize, out uint pcchLength);
+        [PreserveSig] int GetAllocatedString([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, out IntPtr ppwszValue, out uint pcchLength);
+        [PreserveSig] int GetBlobSize([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, out uint pcbBlobSize);
+        [PreserveSig] int GetBlob([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, IntPtr pBuf, uint cbBufSize, out uint pcbBlobSize);
+        [PreserveSig] int GetAllocatedBlob([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, out IntPtr ppBuf, out uint pcbSize);
+        [PreserveSig] int GetUnknown([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, ref Guid riid, [MarshalAs(UnmanagedType.IUnknown)] out object ppv);
+        [PreserveSig] int SetItem([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, IntPtr Value);
+        [PreserveSig] int DeleteItem([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey);
+        [PreserveSig] int DeleteAllItems();
+        [PreserveSig] int SetUINT32([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, uint unValue);
+        [PreserveSig] int SetUINT64([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, ulong unValue);
+        [PreserveSig] int SetDouble([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, double fValue);
+        [PreserveSig] int SetGUID([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, [MarshalAs(UnmanagedType.LPStruct)] Guid guidValue);
+        [PreserveSig] int SetString([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, [MarshalAs(UnmanagedType.LPWStr)] string wszValue);
+        [PreserveSig] int SetBlob([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, IntPtr pBuf, uint cbBufSize);
+        [PreserveSig] int SetUnknown([MarshalAs(UnmanagedType.LPStruct)] Guid guidKey, [MarshalAs(UnmanagedType.IUnknown)] object pUnknown);
+        [PreserveSig] int LockStore();
+        [PreserveSig] int UnlockStore();
+        [PreserveSig] int GetCount(out uint pcItems);
+        [PreserveSig] int GetItemByIndex(uint unIndex, out Guid pguidKey, IntPtr pValue);
+        [PreserveSig] int CopyAllItems(IMFAttributes pDest);
         [PreserveSig] int GetSampleFlags(out uint pdwSampleFlags);
         [PreserveSig] int SetSampleFlags(uint dwSampleFlags);
         [PreserveSig] int GetSampleTime(out long phnsSampleTime);

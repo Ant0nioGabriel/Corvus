@@ -1726,6 +1726,24 @@
                         </Grid>
 
                         <Grid Grid.Row="1" Margin="{Binding VoiceStageMediaMargin}">
+                            <Border IsVisible="{Binding IsIncomingDirectCall}"
+                                    ZIndex="15"
+                                    HorizontalAlignment="Center" VerticalAlignment="Top"
+                                    Margin="0,8,0,0" Padding="14,10" CornerRadius="10"
+                                    Background="{StaticResource ServerRailBrush}"
+                                    BorderBrush="{StaticResource AccentBrush}" BorderThickness="1.5">
+                                <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding DirectCallStatusText}"
+                                               Foreground="{StaticResource PrimaryTextBrush}" FontWeight="SemiBold" FontSize="12"
+                                               VerticalAlignment="Center"/>
+                                    <Button Content="📞 Atender" Command="{Binding AcceptDirectCallCommand}"
+                                            Background="#16a34a" Foreground="#ffffff" FontWeight="Bold" FontSize="12"
+                                            Padding="12,5" CornerRadius="6"/>
+                                    <Button Content="✕ Recusar" Command="{Binding DeclineDirectCallCommand}"
+                                            Background="#da373c" Foreground="#ffffff" FontWeight="Bold" FontSize="12"
+                                            Padding="12,5" CornerRadius="6"/>
+                                </StackPanel>
+                            </Border>
                             <ItemsControl ItemsSource="{Binding StageTiles}" IsVisible="{Binding IsStageGridView}"
                                           HorizontalAlignment="Center" VerticalAlignment="Center">
                                 <ItemsControl.ItemsPanel>
@@ -1840,9 +1858,10 @@
 
                                     <!-- Controle de Volume da Transmissão com Slider Vertical (abre apenas ao passar o mouse) -->
                                     <Border x:Name="StreamVolumeHoverArea"
-                                            Background="Transparent"
+                                            Background="#01000000"
+                                            Padding="6,6,6,0"
                                             HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                                            Margin="0,0,76,8"
+                                            Margin="0,0,70,8"
                                             IsVisible="{Binding AreCallControlsVisible}">
                                         <Border IsVisible="{Binding IsFocusedTileStream}" Background="Transparent">
                                             <StackPanel IsVisible="{Binding IsWatchingRemoteStream}"
@@ -2035,7 +2054,7 @@
                                     <StackPanel Spacing="8">
                                     <TextBlock Text="Opções da chamada" Foreground="{StaticResource SecondaryTextBrush}"
                                            FontSize="11" FontWeight="Bold"/>
-                                    <Button Content="{Binding VoiceInviteButtonText}" Command="{Binding CopyVoiceInviteCommand}"
+                                    <Button Content="{Binding VoiceInviteButtonText}" Click="CopyVoiceInvite_Click"
                                         Background="{StaticResource RaisedSurfaceBrush}" Foreground="{StaticResource PrimaryTextBrush}"
                                         HorizontalAlignment="Stretch" Padding="9,6"/>
                                     <CheckBox Content="Exibição em grade" IsChecked="{Binding IsStageGridView, Mode=TwoWay}"

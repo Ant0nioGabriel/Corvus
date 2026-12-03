@@ -1,0 +1,7 @@
+{
+  "primary": "corvus-v51b.onrender.com",
+  "fallbacks": [
+    "corvus-v51b.onrender.com",
+    "localhost:5050"
+  ]
+}

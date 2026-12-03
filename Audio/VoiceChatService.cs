@@ -19,13 +19,17 @@ public sealed class VoiceChatService : IDisposable
     private const long SpeakingHoldMs = 500;
 
     private Stream? _inputStream;
+    private Stream.Callback? _captureCallback;
     private Denoiser? _denoiser;
     private IOpusEncoder? _opusEncoder;
     private readonly byte[] _opusEncodeScratch = new byte[1275];
     private readonly ConcurrentDictionary<string, IOpusDecoder> _opusDecoders = new(StringComparer.OrdinalIgnoreCase);
-    private readonly short[] _opusDecodeShorts = new short[2880];
-    private readonly byte[] _opusDecodeBytes = new byte[2880 * 2];
+    private readonly ConcurrentDictionary<string, bool> _decodersPendingReset = new(StringComparer.OrdinalIgnoreCase);
+    private readonly short[] _opusDecodeShorts = new short[5760];
+    private readonly byte[] _opusDecodeBytes = new byte[5760 * 2];
     private readonly object _opusDecodeLock = new();
+    private readonly object _lifecycleLock = new();
+    private readonly object _captureStateLock = new();
     private bool _portAudioInitialized;
 
     // Prebuffer de 140ms absorve variações de ping da nuvem sem cortar a fala
@@ -33,11 +37,18 @@ public sealed class VoiceChatService : IDisposable
     private readonly ConcurrentDictionary<string, float> _participantVolumes = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, bool> _participantMuted = new(StringComparer.OrdinalIgnoreCase);
 
+    public void SetOutputDevice(int? deviceIndex) => _player.SetOutputDevice(deviceIndex);
+
     public void SetParticipantVolume(string username, float volume)
     {
         if (!string.IsNullOrWhiteSpace(username))
         {
-            _participantVolumes[username] = Math.Clamp(volume, 0f, 2f);
+            var clamped = Math.Clamp(volume, 0f, 2f);
+            _participantVolumes[username] = clamped;
+            if (clamped <= 0.001f)
+            {
+                _decodersPendingReset[username] = true;
+            }
         }
     }
 
@@ -49,6 +60,10 @@ public sealed class VoiceChatService : IDisposable
         if (!string.IsNullOrWhiteSpace(username))
         {
             _participantMuted[username] = muted;
+            if (muted)
+            {
+                _decodersPendingReset[username] = true;
+            }
         }
     }
 
@@ -92,6 +107,11 @@ public sealed class VoiceChatService : IDisposable
             if (value)
             {
                 ClearSpeakingState();
+                _player.ClearBuffer();
+                foreach (var key in _opusDecoders.Keys)
+                {
+                    _decodersPendingReset[key] = true;
+                }
             }
         }
     }
@@ -123,195 +143,256 @@ public sealed class VoiceChatService : IDisposable
 
     private void ClearSpeakingState()
     {
-        _accumulatedFramesCount = 0;
-        if (_isCurrentlySpeaking)
+        bool notifyStop;
+        lock (_captureStateLock)
         {
+            _accumulatedFramesCount = 0;
+            _applyFadeInOnNextPacket = false;
+            notifyStop = _isCurrentlySpeaking;
             _isCurrentlySpeaking = false;
+        }
+
+        if (notifyStop)
+        {
             SpeakingStateChanged?.Invoke(false);
         }
     }
 
     public void StartCapture(int? inputDeviceIndex = null)
     {
-        StopCapture();
-
-        try
+        lock (_lifecycleLock)
         {
-            PortAudioLifecycle.Acquire();
-            _portAudioInitialized = true;
+            StopCaptureInternal();
 
-            var deviceIndex = inputDeviceIndex ?? PortAudio.DefaultInputDevice;
-            if (deviceIndex == PortAudio.NoDevice)
+            try
             {
-                return;
-            }
+                PortAudioLifecycle.Acquire();
+                _portAudioInitialized = true;
 
-            var inputInfo = PortAudio.GetDeviceInfo(deviceIndex);
-            if (inputInfo.maxInputChannels < 1)
-            {
-                return;
-            }
-
-            _denoiser = new Denoiser();
-            _opusEncoder = OpusCodecFactory.CreateEncoder(SampleRate, 1, OpusApplication.OPUS_APPLICATION_VOIP);
-            _opusEncoder.Bitrate = 48000;
-            _accumulatedFramesCount = 0;
-
-            var inputParams = new StreamParameters
-            {
-                device = deviceIndex,
-                channelCount = 1,
-                sampleFormat = SampleFormat.Float32,
-                suggestedLatency = Math.Max(0.040, inputInfo.defaultLowInputLatency),
-                hostApiSpecificStreamInfo = IntPtr.Zero
-            };
-
-            var inputSamples = new float[FramesPerBuffer];
-
-            Stream.Callback callback = (
-                IntPtr input,
-                IntPtr _,
-                uint frameCount,
-                ref StreamCallbackTimeInfo _,
-                StreamCallbackFlags _,
-                IntPtr _) =>
-            {
-                if (input == IntPtr.Zero || frameCount != FramesPerBuffer || _denoiser is null)
+                var deviceIndex = inputDeviceIndex ?? PortAudio.DefaultInputDevice;
+                if (deviceIndex == PortAudio.NoDevice || deviceIndex < 0 || deviceIndex >= PortAudio.DeviceCount)
                 {
-                    return StreamCallbackResult.Continue;
+                    StopCaptureInternal();
+                    return;
                 }
 
-                if (IsMuted || IsDeafened)
+                var inputInfo = PortAudio.GetDeviceInfo(deviceIndex);
+                if (inputInfo.maxInputChannels < 1)
                 {
-                    ClearSpeakingState();
-                    return StreamCallbackResult.Continue;
+                    StopCaptureInternal();
+                    return;
                 }
 
-                Marshal.Copy(input, inputSamples, 0, (int)frameCount);
-                if (NoiseSuppressionEnabled)
+                _denoiser = new Denoiser();
+                _opusEncoder = OpusCodecFactory.CreateEncoder(SampleRate, 1, OpusApplication.OPUS_APPLICATION_VOIP);
+                _opusEncoder.Bitrate = 48000;
+                lock (_captureStateLock)
                 {
-                    _denoiser.Denoise(inputSamples.AsSpan(0, (int)frameCount), finish: false);
-                }
-
-                var currentGain = Gain;
-                var peak = 0f;
-
-                for (var i = 0; i < (int)frameCount; i++)
-                {
-                    var s = SoftLimit(inputSamples[i] * currentGain);
-                    inputSamples[i] = s;
-                    var abs = MathF.Abs(s);
-                    if (abs > peak)
-                    {
-                        peak = abs;
-                    }
-                }
-
-                var now = Environment.TickCount64;
-                var justStoppedSpeaking = false;
-
-                if (peak >= VoiceActivityThreshold)
-                {
-                    _lastVoiceActivityTicks = now;
-                    if (!_isCurrentlySpeaking)
-                    {
-                        _isCurrentlySpeaking = true;
-                        _applyFadeInOnNextPacket = true;
-                        SpeakingStateChanged?.Invoke(true);
-                    }
-                }
-                else if (_isCurrentlySpeaking && now - _lastVoiceActivityTicks > SpeakingHoldMs)
-                {
+                    _accumulatedFramesCount = 0;
                     _isCurrentlySpeaking = false;
-                    justStoppedSpeaking = true;
-                    SpeakingStateChanged?.Invoke(false);
-                }
-
-                if (!_isCurrentlySpeaking && !justStoppedSpeaking)
-                {
-                    _accumulatedFramesCount = 0;
-                    return StreamCallbackResult.Continue;
-                }
-
-                // Copia os 10ms processados para o acumulador de 30ms
-                var dstOffset = _accumulatedFramesCount * (int)FramesPerBuffer;
-                Array.Copy(inputSamples, 0, _accumulatedSamples, dstOffset, (int)frameCount);
-                _accumulatedFramesCount++;
-
-                if (_accumulatedFramesCount >= FramesPerNetworkPacket || justStoppedSpeaking)
-                {
-                    var totalSamples = _accumulatedFramesCount * (int)FramesPerBuffer;
-                    _accumulatedFramesCount = 0;
-
-                    var fadeIn = _applyFadeInOnNextPacket;
                     _applyFadeInOnNextPacket = false;
-
-                    for (var i = 0; i < totalSamples; i++)
-                    {
-                        var sample = _accumulatedSamples[i];
-                        if (fadeIn && i < 240)
-                        {
-                            sample *= (i + 1f) / 240f;
-                        }
-                        // Se for o último pacote antes do silêncio, aplica fade-out suave nos últimos 5ms
-                        if (justStoppedSpeaking && i > totalSamples - 240)
-                        {
-                            var fade = (float)(totalSamples - i) / 240f;
-                            sample *= Math.Clamp(fade, 0f, 1f);
-                        }
-                        _accumulatedSamples[i] = sample;
-                    }
-
-                    byte[] packet;
-                    if (_opusEncoder is not null)
-                    {
-                        var encodedLen = _opusEncoder.Encode(
-                            _accumulatedSamples.AsSpan(0, totalSamples),
-                            totalSamples,
-                            _opusEncodeScratch.AsSpan(),
-                            _opusEncodeScratch.Length);
-                        packet = new byte[1 + encodedLen];
-                        packet[0] = 6; // Byte 0 = 6 (Voz Opus comprimida)
-                        Buffer.BlockCopy(_opusEncodeScratch, 0, packet, 1, encodedLen);
-                    }
-                    else
-                    {
-                        packet = new byte[1 + totalSamples * 2];
-                        packet[0] = 3; // Byte 0 = 3 (Fallback PCM16)
-                        for (var i = 0; i < totalSamples; i++)
-                        {
-                            var pcm16 = (short)(_accumulatedSamples[i] * 32767f);
-                            packet[1 + i * 2] = (byte)(pcm16 & 0xFF);
-                            packet[2 + i * 2] = (byte)((pcm16 >> 8) & 0xFF);
-                        }
-                    }
-
-                    VoicePacketCaptured?.Invoke(packet);
                 }
 
-                return StreamCallbackResult.Continue;
-            };
+                var inputParams = new StreamParameters
+                {
+                    device = deviceIndex,
+                    channelCount = 1,
+                    sampleFormat = SampleFormat.Float32,
+                    suggestedLatency = Math.Max(0.040, inputInfo.defaultLowInputLatency),
+                    hostApiSpecificStreamInfo = IntPtr.Zero
+                };
 
-            _inputStream = new Stream(
-                inParams: inputParams,
-                outParams: null,
-                sampleRate: SampleRate,
-                framesPerBuffer: FramesPerBuffer,
-                streamFlags: StreamFlags.ClipOff,
-                callback: callback,
-                userData: IntPtr.Zero);
+                var rawScratch = new float[8192];
+                var chunk480 = new float[FramesPerBuffer];
+                var chunkFill = 0;
 
-            _inputStream.Start();
-        }
-        catch
-        {
-            StopCapture();
+                _captureCallback = (
+                    IntPtr input,
+                    IntPtr _,
+                    uint frameCount,
+                    ref StreamCallbackTimeInfo _,
+                    StreamCallbackFlags _,
+                    IntPtr _) =>
+                {
+                    var denoiser = _denoiser;
+                    var encoder = _opusEncoder;
+                    if (input == IntPtr.Zero || frameCount == 0 || denoiser is null)
+                    {
+                        return StreamCallbackResult.Continue;
+                    }
+
+                    if (IsMuted || IsDeafened)
+                    {
+                        chunkFill = 0;
+                        ClearSpeakingState();
+                        return StreamCallbackResult.Continue;
+                    }
+
+                    var totalInput = (int)frameCount;
+                    if (totalInput > rawScratch.Length)
+                    {
+                        rawScratch = new float[totalInput];
+                    }
+
+                    Marshal.Copy(input, rawScratch, 0, totalInput);
+
+                    var offset = 0;
+                    while (offset < totalInput)
+                    {
+                        var take = Math.Min((int)FramesPerBuffer - chunkFill, totalInput - offset);
+                        Array.Copy(rawScratch, offset, chunk480, chunkFill, take);
+                        chunkFill += take;
+                        offset += take;
+
+                        if (chunkFill < FramesPerBuffer)
+                        {
+                            break;
+                        }
+
+                        chunkFill = 0;
+
+                        if (NoiseSuppressionEnabled)
+                        {
+                            denoiser.Denoise(chunk480.AsSpan(0, (int)FramesPerBuffer), finish: false);
+                        }
+
+                        var currentGain = Gain;
+                        var peak = 0f;
+                        for (var i = 0; i < (int)FramesPerBuffer; i++)
+                        {
+                            var s = SoftLimit(chunk480[i] * currentGain);
+                            chunk480[i] = s;
+                            var abs = MathF.Abs(s);
+                            if (abs > peak) peak = abs;
+                        }
+
+                        byte[]? packetToSend = null;
+                        bool? speakingTransition = null;
+
+                        lock (_captureStateLock)
+                        {
+                            var now = Environment.TickCount64;
+                            var justStoppedSpeaking = false;
+
+                            if (peak >= VoiceActivityThreshold)
+                            {
+                                _lastVoiceActivityTicks = now;
+                                if (!_isCurrentlySpeaking)
+                                {
+                                    _isCurrentlySpeaking = true;
+                                    _applyFadeInOnNextPacket = true;
+                                    speakingTransition = true;
+                                }
+                            }
+                            else if (_isCurrentlySpeaking && now - _lastVoiceActivityTicks > SpeakingHoldMs)
+                            {
+                                _isCurrentlySpeaking = false;
+                                justStoppedSpeaking = true;
+                                speakingTransition = false;
+                            }
+
+                            if (!_isCurrentlySpeaking && !justStoppedSpeaking)
+                            {
+                                _accumulatedFramesCount = 0;
+                            }
+                            else
+                            {
+                                var dstOffset = _accumulatedFramesCount * (int)FramesPerBuffer;
+                                Array.Copy(chunk480, 0, _accumulatedSamples, dstOffset, (int)FramesPerBuffer);
+                                _accumulatedFramesCount++;
+
+                                if (_accumulatedFramesCount >= FramesPerNetworkPacket || justStoppedSpeaking)
+                                {
+                                    var totalSamples = _accumulatedFramesCount * (int)FramesPerBuffer;
+                                    _accumulatedFramesCount = 0;
+
+                                    if (totalSamples > 0)
+                                    {
+                                        var fadeIn = _applyFadeInOnNextPacket;
+                                        _applyFadeInOnNextPacket = false;
+
+                                        for (var i = 0; i < totalSamples; i++)
+                                        {
+                                            var sample = _accumulatedSamples[i];
+                                            if (fadeIn && i < 240)
+                                            {
+                                                sample *= (i + 1f) / 240f;
+                                            }
+
+                                            if (justStoppedSpeaking && i > totalSamples - 240)
+                                            {
+                                                var fade = (float)(totalSamples - i) / 240f;
+                                                sample *= Math.Clamp(fade, 0f, 1f);
+                                            }
+
+                                            _accumulatedSamples[i] = sample;
+                                        }
+
+                                        if (encoder is not null)
+                                        {
+                                            var encodedLen = encoder.Encode(
+                                                _accumulatedSamples.AsSpan(0, totalSamples),
+                                                totalSamples,
+                                                _opusEncodeScratch.AsSpan(),
+                                                _opusEncodeScratch.Length);
+                                            if (encodedLen > 0)
+                                            {
+                                                packetToSend = new byte[1 + encodedLen];
+                                                packetToSend[0] = 6; // Byte 0 = 6 (Voz Opus comprimida)
+                                                Buffer.BlockCopy(_opusEncodeScratch, 0, packetToSend, 1, encodedLen);
+                                            }
+                                        }
+                                        else
+                                        {
+                                            packetToSend = new byte[1 + totalSamples * 2];
+                                            packetToSend[0] = 3; // Byte 0 = 3 (Fallback PCM16)
+                                            for (var i = 0; i < totalSamples; i++)
+                                            {
+                                                var pcm16 = (short)(_accumulatedSamples[i] * 32767f);
+                                                packetToSend[1 + i * 2] = (byte)(pcm16 & 0xFF);
+                                                packetToSend[2 + i * 2] = (byte)((pcm16 >> 8) & 0xFF);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (speakingTransition is bool startedSpeaking)
+                        {
+                            SpeakingStateChanged?.Invoke(startedSpeaking);
+                        }
+
+                        if (packetToSend is not null)
+                        {
+                            VoicePacketCaptured?.Invoke(packetToSend);
+                        }
+                    }
+
+                    return StreamCallbackResult.Continue;
+                };
+
+                _inputStream = new Stream(
+                    inParams: inputParams,
+                    outParams: null,
+                    sampleRate: SampleRate,
+                    framesPerBuffer: FramesPerBuffer,
+                    streamFlags: StreamFlags.ClipOff,
+                    callback: _captureCallback,
+                    userData: IntPtr.Zero);
+
+                _inputStream.Start();
+            }
+            catch
+            {
+                StopCaptureInternal();
+            }
         }
     }
 
     public void PlayIncomingVoicePacket(byte[] packet, int offset, int count, string? senderUsername = null)
     {
-        if (IsDeafened || count <= 0)
+        if (IsDeafened || packet is null || offset < 0 || count <= 0 || offset + count > packet.Length)
         {
             return;
         }
@@ -332,7 +413,7 @@ public sealed class VoiceChatService : IDisposable
 
     public void PlayIncomingOpusPacket(byte[] packet, int offset, int count, string? senderUsername = null)
     {
-        if (IsDeafened || count <= 0)
+        if (IsDeafened || packet is null || offset < 0 || count <= 0 || offset + count > packet.Length)
         {
             return;
         }
@@ -351,21 +432,33 @@ public sealed class VoiceChatService : IDisposable
         var key = string.IsNullOrWhiteSpace(senderUsername) ? "__default__" : senderUsername;
         var decoder = _opusDecoders.GetOrAdd(key, _ => OpusCodecFactory.CreateDecoder(SampleRate, 1));
 
-        int decodedBytes;
         lock (_opusDecodeLock)
         {
-            var decodedSamples = decoder.Decode(
-                packet.AsSpan(offset, count),
-                _opusDecodeShorts.AsSpan(),
-                _opusDecodeShorts.Length,
-                false);
+            if (_decodersPendingReset.TryRemove(key, out _))
+            {
+                decoder.ResetState();
+            }
 
-            if (decodedSamples <= 0)
+            int decodedSamples;
+            try
+            {
+                decodedSamples = decoder.Decode(
+                    packet.AsSpan(offset, count),
+                    _opusDecodeShorts.AsSpan(),
+                    5760,
+                    false);
+            }
+            catch (Concentus.OpusException)
             {
                 return;
             }
 
-            decodedBytes = decodedSamples * 2;
+            if (decodedSamples <= 0 || decodedSamples > _opusDecodeShorts.Length)
+            {
+                return;
+            }
+
+            var decodedBytes = decodedSamples * 2;
             for (var i = 0; i < decodedSamples; i++)
             {
                 var s = _opusDecodeShorts[i];
@@ -379,11 +472,23 @@ public sealed class VoiceChatService : IDisposable
 
     public void StopCapture()
     {
+        lock (_lifecycleLock)
+        {
+            StopCaptureInternal();
+        }
+    }
+
+    private void StopCaptureInternal()
+    {
+        var stream = _inputStream;
+        _inputStream = null;
+        _captureCallback = null;
+
         try
         {
-            if (_inputStream is { IsActive: true })
+            if (stream is { IsActive: true })
             {
-                _inputStream.Stop();
+                stream.Stop();
             }
         }
         catch
@@ -392,9 +497,8 @@ public sealed class VoiceChatService : IDisposable
         finally
         {
             ClearSpeakingState();
-            _inputStream?.Dispose();
-            _inputStream = null;
-            _denoiser?.Dispose();
+            try { stream?.Dispose(); } catch { }
+            try { _denoiser?.Dispose(); } catch { }
             _denoiser = null;
             _opusEncoder = null;
 
@@ -406,7 +510,15 @@ public sealed class VoiceChatService : IDisposable
         }
     }
 
-    public void StopPlayback() => _player.Stop();
+    public void StopPlayback()
+    {
+        _player.Stop();
+        lock (_opusDecodeLock)
+        {
+            _opusDecoders.Clear();
+            _decodersPendingReset.Clear();
+        }
+    }
 
     public void Dispose()
     {

@@ -22,6 +22,7 @@ public sealed class StreamAudioService : IDisposable
     private const uint AudclntStreamFlagsSrcDefaultQuality = 0x08000000;
     private const uint AudclntBufferFlagsSilent = 0x2;
 
+    private readonly object _loopbackLock = new();
     private CancellationTokenSource? _captureCts;
     private Task? _captureTask;
     private bool _muteOutgoingStreamAudio;
@@ -29,13 +30,15 @@ public sealed class StreamAudioService : IDisposable
     // Player WaveOut para quem assiste à transmissão (Jitter buffer mais folgado para absorver frames de vídeo)
     private readonly PcmPlayer _viewerPlayer = new(SampleRate, Channels, prebufferMs: 180, maxBufferMs: 900);
     private readonly IOpusDecoder _opusDecoder = OpusCodecFactory.CreateDecoder(SampleRate, Channels);
-    private readonly short[] _opusDecodeShorts = new short[2880 * Channels];
-    private readonly byte[] _opusDecodeBytes = new byte[2880 * Channels * 2];
+    private readonly short[] _opusDecodeShorts = new short[5760 * Channels];
+    private readonly byte[] _opusDecodeBytes = new byte[5760 * Channels * 2];
     private readonly object _opusDecodeLock = new();
     private float _viewerVolume = 1.0f;
     private bool _viewerMuted;
 
     public event Action<byte[]>? AudioPacketCaptured;
+
+    public void SetOutputDevice(int? deviceIndex) => _viewerPlayer.SetOutputDevice(deviceIndex);
 
     public bool MuteOutgoingStreamAudio
     {
@@ -52,36 +55,90 @@ public sealed class StreamAudioService : IDisposable
     public bool ViewerMuted
     {
         get => Volatile.Read(ref _viewerMuted);
-        set => Volatile.Write(ref _viewerMuted, value);
+        set
+        {
+            Volatile.Write(ref _viewerMuted, value);
+            if (value)
+            {
+                _viewerPlayer.ClearBuffer();
+                lock (_opusDecodeLock)
+                {
+                    _opusDecoder.ResetState();
+                }
+            }
+        }
     }
 
     public void StartLoopbackCapture(IntPtr targetWindowHandle = default)
     {
-        if (!OperatingSystem.IsWindows() || _captureCts is not null)
+        if (!OperatingSystem.IsWindows())
         {
             return;
         }
 
-        _captureCts = new CancellationTokenSource();
-        var token = _captureCts.Token;
-        _captureTask = Task.Run(() =>
+        lock (_loopbackLock)
         {
-            if (OperatingSystem.IsWindows())
+            if (_captureCts is not null)
             {
-                CaptureLoopbackThread(targetWindowHandle, token);
+                return;
             }
-        }, token);
+
+            _captureCts = new CancellationTokenSource();
+            var token = _captureCts.Token;
+            _captureTask = Task.Run(() =>
+            {
+                if (OperatingSystem.IsWindows())
+                {
+                    CaptureLoopbackThread(targetWindowHandle, token);
+                }
+            }, token);
+        }
+    }
+
+    public void RestartLoopbackCapture(IntPtr targetWindowHandle = default)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        lock (_loopbackLock)
+        {
+            StopLoopbackCaptureLocked();
+            _captureCts = new CancellationTokenSource();
+            var token = _captureCts.Token;
+            _captureTask = Task.Run(() =>
+            {
+                if (OperatingSystem.IsWindows())
+                {
+                    CaptureLoopbackThread(targetWindowHandle, token);
+                }
+            }, token);
+        }
     }
 
     public void StopLoopbackCapture()
     {
+        lock (_loopbackLock)
+        {
+            StopLoopbackCaptureLocked();
+        }
+    }
+
+    private void StopLoopbackCaptureLocked()
+    {
         var cts = _captureCts;
+        var task = _captureTask;
         _captureCts = null;
         _captureTask = null;
 
         if (cts is not null)
         {
-            cts.Cancel();
+            try { cts.Cancel(); } catch { }
+            if (task is not null)
+            {
+                try { task.Wait(2500); } catch { }
+            }
             cts.Dispose();
         }
     }
@@ -89,181 +146,238 @@ public sealed class StreamAudioService : IDisposable
     [SupportedOSPlatform("windows")]
     private void CaptureLoopbackThread(IntPtr targetWindowHandle, CancellationToken token)
     {
-        IMMDeviceEnumerator? enumerator = null;
-        IMMDevice? device = null;
-        IAudioClient? audioClient = null;
-        IAudioCaptureClient? captureClient = null;
+        const int AudclntEDeviceInvalidated = unchecked((int)0x88890004);
+        var bytesPerFrame = Channels * (BitsPerSample / 8); // 4 bytes por frame
+        const int opusFrameSamplesPerChannel = 960; // 20ms em 48kHz
+        const int opusFrameShorts = opusFrameSamplesPerChannel * Channels; // 1920 shorts (estéreo)
+        const int targetChunkBytes = opusFrameShorts * 2; // 3840 bytes PCM (20ms estéreo 16-bit)
 
-        try
+        var opusEncoder = OpusCodecFactory.CreateEncoder(SampleRate, Channels, OpusApplication.OPUS_APPLICATION_AUDIO);
+        opusEncoder.Bitrate = 96000;
+        var pcmShorts = new short[opusFrameShorts];
+        var opusScratch = new byte[1275];
+        var rollingBuffer = new byte[targetChunkBytes * 8];
+        var rollingCount = 0;
+
+        while (!token.IsCancellationRequested)
         {
-            var iidAudioClient = new Guid("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2");
+            IMMDeviceEnumerator? enumerator = null;
+            IMMDevice? device = null;
+            IAudioClient? audioClient = null;
+            IAudioCaptureClient? captureClient = null;
+            var deviceLost = false;
 
-            // Tenta primeiro Process Loopback (Windows 10 21H2+ / Windows 11):
-            // - Se uma janela específica está sendo transmitida, captura SOMENTE o áudio do processo dessa janela.
-            // - Se for Tela Inteira, captura o sistema EXCLUINDO o próprio Corvus (para não vazar as vozes da chamada).
-            audioClient = TryCreateProcessLoopbackAudioClient(targetWindowHandle, ref iidAudioClient);
-
-            if (audioClient is null)
+            try
             {
-                var clsidEnumerator = new Guid("BCDE0395-E52F-467C-8E3D-C4579291692E");
-                var type = Type.GetTypeFromCLSID(clsidEnumerator);
-                if (type is null)
+                var iidAudioClient = new Guid("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2");
+                var format = CreatePcmFormat();
+                var flags = AudclntStreamFlagsLoopback |
+                            AudclntStreamFlagsAutoConvertPcm |
+                            AudclntStreamFlagsSrcDefaultQuality;
+
+                // Tenta primeiro Process Loopback (Windows 10 21H2+ / Windows 11):
+                // Se Initialize falhar (ex: processo inválido ou sem sessão), cai no loopback padrão do sistema.
+                audioClient = TryCreateProcessLoopbackAudioClient(targetWindowHandle, ref iidAudioClient);
+                if (audioClient is not null)
                 {
-                    return;
+                    if (audioClient.Initialize(0, flags, 500_000, 0, ref format, IntPtr.Zero) != 0)
+                    {
+                        Marshal.ReleaseComObject(audioClient);
+                        audioClient = null;
+                    }
                 }
 
-                enumerator = (IMMDeviceEnumerator?)Activator.CreateInstance(type);
-                if (enumerator is null)
+                if (audioClient is null)
                 {
-                    return;
+                    var clsidEnumerator = new Guid("BCDE0395-E52F-467C-8E3D-C4579291692E");
+                    var type = Type.GetTypeFromCLSID(clsidEnumerator);
+                    if (type is null)
+                    {
+                        return;
+                    }
+
+                    enumerator = (IMMDeviceEnumerator?)Activator.CreateInstance(type);
+                    if (enumerator is null)
+                    {
+                        return;
+                    }
+
+                    if (enumerator.GetDefaultAudioEndpoint(0, 0, out device) != 0 || device is null)
+                    {
+                        deviceLost = true;
+                        continue;
+                    }
+
+                    if (device.Activate(ref iidAudioClient, 1, IntPtr.Zero, out var audioClientObj) != 0)
+                    {
+                        deviceLost = true;
+                        continue;
+                    }
+
+                    audioClient = (IAudioClient)audioClientObj;
+                    if (audioClient.Initialize(0, flags, 500_000, 0, ref format, IntPtr.Zero) != 0)
+                    {
+                        deviceLost = true;
+                        continue;
+                    }
                 }
 
-                // eRender = 0 (Saída de áudio padrão do Windows), eConsole = 0
-                if (enumerator.GetDefaultAudioEndpoint(0, 0, out device) != 0 || device is null)
+                var iidCaptureClient = new Guid("C8ADBD64-E71E-48a0-A4DE-185C395CD317");
+                if (audioClient.GetService(ref iidCaptureClient, out var captureObj) != 0)
                 {
-                    return;
+                    deviceLost = true;
+                    continue;
+                }
+                captureClient = (IAudioCaptureClient)captureObj;
+
+                if (audioClient.Start() != 0)
+                {
+                    deviceLost = true;
+                    continue;
                 }
 
-                if (device.Activate(ref iidAudioClient, 1, IntPtr.Zero, out var audioClientObj) != 0)
+                rollingCount = 0;
+
+                while (!token.IsCancellationRequested)
                 {
-                    return;
-                }
-                audioClient = (IAudioClient)audioClientObj;
-            }
-
-            var format = CreatePcmFormat();
-            var flags = AudclntStreamFlagsLoopback |
-                        AudclntStreamFlagsAutoConvertPcm |
-                        AudclntStreamFlagsSrcDefaultQuality;
-
-            // Buffer de 50ms (500_000 unidades de 100ns)
-            if (audioClient.Initialize(0, flags, 500_000, 0, ref format, IntPtr.Zero) != 0)
-            {
-                return;
-            }
-
-            var iidCaptureClient = new Guid("C8ADBD64-E71E-48a0-A4DE-185C395CD317");
-            if (audioClient.GetService(ref iidCaptureClient, out var captureObj) != 0)
-            {
-                return;
-            }
-            captureClient = (IAudioCaptureClient)captureObj;
-
-            if (audioClient.Start() != 0)
-            {
-                return;
-            }
-
-            var bytesPerFrame = Channels * (BitsPerSample / 8); // 4 bytes por frame
-            const int opusFrameSamplesPerChannel = 960; // 20ms em 48kHz
-            const int opusFrameShorts = opusFrameSamplesPerChannel * Channels; // 1920 shorts (estéreo)
-            const int targetChunkBytes = opusFrameShorts * 2; // 3840 bytes PCM (20ms estéreo 16-bit)
-
-            var opusEncoder = OpusCodecFactory.CreateEncoder(SampleRate, Channels, OpusApplication.OPUS_APPLICATION_AUDIO);
-            opusEncoder.Bitrate = 96000; // 96 kbps estéreo (~240 bytes por pacote em vez de 3840 bytes!)
-            var pcmShorts = new short[opusFrameShorts];
-            var opusScratch = new byte[1275];
-            var rollingBuffer = new byte[targetChunkBytes * 8];
-            var rollingCount = 0;
-
-            while (!token.IsCancellationRequested)
-            {
-                Thread.Sleep(10);
-
-                while (!token.IsCancellationRequested &&
-                       captureClient.GetNextPacketSize(out var packetFrames) == 0 &&
-                       packetFrames > 0)
-                {
-                    if (captureClient.GetBuffer(
-                            out var dataPtr,
-                            out var framesToRead,
-                            out var bufferFlags,
-                            out _,
-                            out _) != 0)
+                    if (token.WaitHandle.WaitOne(10))
                     {
                         break;
                     }
 
-                    try
+                    while (!token.IsCancellationRequested)
                     {
-                        var byteCount = (int)framesToRead * bytesPerFrame;
-                        if (byteCount > 0 && !MuteOutgoingStreamAudio)
+                        var nextHr = captureClient.GetNextPacketSize(out var packetFrames);
+                        if (nextHr == AudclntEDeviceInvalidated || nextHr != 0)
                         {
-                            if (rollingCount + byteCount > rollingBuffer.Length)
+                            deviceLost = true;
+                            break;
+                        }
+
+                        if (packetFrames == 0)
+                        {
+                            break;
+                        }
+
+                        var bufHr = captureClient.GetBuffer(
+                            out var dataPtr,
+                            out var framesToRead,
+                            out var bufferFlags,
+                            out _,
+                            out _);
+                        if (bufHr != 0)
+                        {
+                            if (bufHr == AudclntEDeviceInvalidated)
                             {
-                                var expanded = new byte[Math.Max(rollingBuffer.Length * 2, rollingCount + byteCount)];
-                                Buffer.BlockCopy(rollingBuffer, 0, expanded, 0, rollingCount);
-                                rollingBuffer = expanded;
+                                deviceLost = true;
+                            }
+                            break;
+                        }
+
+                        try
+                        {
+                            if (MuteOutgoingStreamAudio)
+                            {
+                                rollingCount = 0;
+                                continue;
                             }
 
-                            if ((bufferFlags & AudclntBufferFlagsSilent) != 0)
+                            var byteCount = (int)framesToRead * bytesPerFrame;
+                            if (byteCount > 0)
                             {
-                                Array.Clear(rollingBuffer, rollingCount, byteCount);
-                            }
-                            else
-                            {
-                                Marshal.Copy(dataPtr, rollingBuffer, rollingCount, byteCount);
-                            }
-                            rollingCount += byteCount;
-
-                            while (rollingCount >= targetChunkBytes)
-                            {
-                                for (var i = 0; i < opusFrameShorts; i++)
+                                if (rollingCount + byteCount > rollingBuffer.Length)
                                 {
-                                    pcmShorts[i] = (short)(rollingBuffer[i * 2] | (rollingBuffer[i * 2 + 1] << 8));
+                                    var expanded = new byte[Math.Max(rollingBuffer.Length * 2, rollingCount + byteCount)];
+                                    Buffer.BlockCopy(rollingBuffer, 0, expanded, 0, rollingCount);
+                                    rollingBuffer = expanded;
                                 }
 
-                                var encodedLen = opusEncoder.Encode(
-                                    pcmShorts.AsSpan(0, opusFrameShorts),
-                                    opusFrameSamplesPerChannel,
-                                    opusScratch.AsSpan(),
-                                    opusScratch.Length);
-
-                                if (encodedLen > 0)
+                                if ((bufferFlags & AudclntBufferFlagsSilent) != 0)
                                 {
-                                    var packet = new byte[1 + encodedLen];
-                                    packet[0] = 8; // Byte 0 = 8 (Áudio da transmissão comprimido em Opus estéreo)
-                                    Buffer.BlockCopy(opusScratch, 0, packet, 1, encodedLen);
-                                    AudioPacketCaptured?.Invoke(packet);
+                                    Array.Clear(rollingBuffer, rollingCount, byteCount);
                                 }
-
-                                rollingCount -= targetChunkBytes;
-                                if (rollingCount > 0)
+                                else
                                 {
-                                    Buffer.BlockCopy(rollingBuffer, targetChunkBytes, rollingBuffer, 0, rollingCount);
+                                    Marshal.Copy(dataPtr, rollingBuffer, rollingCount, byteCount);
+                                }
+                                rollingCount += byteCount;
+
+                                while (rollingCount >= targetChunkBytes)
+                                {
+                                    for (var i = 0; i < opusFrameShorts; i++)
+                                    {
+                                        pcmShorts[i] = (short)(rollingBuffer[i * 2] | (rollingBuffer[i * 2 + 1] << 8));
+                                    }
+
+                                    var encodedLen = opusEncoder.Encode(
+                                        pcmShorts.AsSpan(0, opusFrameShorts),
+                                        opusFrameSamplesPerChannel,
+                                        opusScratch.AsSpan(),
+                                        opusScratch.Length);
+
+                                    if (encodedLen > 0)
+                                    {
+                                        var packet = new byte[1 + encodedLen];
+                                        packet[0] = 8; // Byte 0 = 8 (Áudio da transmissão comprimido em Opus estéreo)
+                                        Buffer.BlockCopy(opusScratch, 0, packet, 1, encodedLen);
+                                        AudioPacketCaptured?.Invoke(packet);
+                                    }
+
+                                    rollingCount -= targetChunkBytes;
+                                    if (rollingCount > 0)
+                                    {
+                                        Buffer.BlockCopy(rollingBuffer, targetChunkBytes, rollingBuffer, 0, rollingCount);
+                                    }
                                 }
                             }
                         }
+                        finally
+                        {
+                            captureClient.ReleaseBuffer(framesToRead);
+                        }
                     }
-                    finally
+
+                    if (deviceLost)
                     {
-                        captureClient.ReleaseBuffer(framesToRead);
+                        break;
                     }
                 }
+
+                try { audioClient.Stop(); } catch { }
+            }
+            catch
+            {
+                deviceLost = true;
+            }
+            finally
+            {
+                if (captureClient is not null) Marshal.ReleaseComObject(captureClient);
+                if (audioClient is not null) Marshal.ReleaseComObject(audioClient);
+                if (device is not null) Marshal.ReleaseComObject(device);
+                if (enumerator is not null) Marshal.ReleaseComObject(enumerator);
             }
 
-            audioClient.Stop();
-        }
-        catch
-        {
-        }
-        finally
-        {
-            if (captureClient is not null) Marshal.ReleaseComObject(captureClient);
-            if (audioClient is not null) Marshal.ReleaseComObject(audioClient);
-            if (device is not null) Marshal.ReleaseComObject(device);
-            if (enumerator is not null) Marshal.ReleaseComObject(enumerator);
+            if (!deviceLost || token.IsCancellationRequested)
+            {
+                break;
+            }
+
+            // Aguarda brevemente antes de reabrir o endpoint após desconexão/troca de fone
+            if (token.WaitHandle.WaitOne(400))
+            {
+                break;
+            }
         }
     }
 
     public void PlayReceivedAudioPacket(byte[] packet, int offset, int count)
     {
-        if (!OperatingSystem.IsWindows() || ViewerMuted || count <= 0)
+        if (!OperatingSystem.IsWindows() || ViewerMuted || packet is null || offset < 0 || count <= 0 || offset + count > packet.Length)
         {
             return;
         }
 
-        if (offset >= 1 && packet[0] == 8)
+        if (offset >= 1 && packet[offset - 1] == 8)
         {
             PlayReceivedOpusAudioPacket(packet, offset, count);
             return;
@@ -280,7 +394,7 @@ public sealed class StreamAudioService : IDisposable
 
     public void PlayReceivedOpusAudioPacket(byte[] packet, int offset, int count)
     {
-        if (!OperatingSystem.IsWindows() || ViewerMuted || count <= 0)
+        if (!OperatingSystem.IsWindows() || ViewerMuted || packet is null || offset < 0 || count <= 0 || offset + count > packet.Length)
         {
             return;
         }
@@ -293,11 +407,19 @@ public sealed class StreamAudioService : IDisposable
 
         lock (_opusDecodeLock)
         {
-            var decodedFrames = _opusDecoder.Decode(
-                packet.AsSpan(offset, count),
-                _opusDecodeShorts.AsSpan(),
-                2880,
-                false);
+            int decodedFrames;
+            try
+            {
+                decodedFrames = _opusDecoder.Decode(
+                    packet.AsSpan(offset, count),
+                    _opusDecodeShorts.AsSpan(),
+                    5760,
+                    false);
+            }
+            catch (Concentus.OpusException)
+            {
+                return;
+            }
 
             if (decodedFrames <= 0)
             {
@@ -305,6 +427,11 @@ public sealed class StreamAudioService : IDisposable
             }
 
             var totalShorts = decodedFrames * Channels;
+            if (totalShorts > _opusDecodeShorts.Length)
+            {
+                return;
+            }
+
             var decodedBytes = totalShorts * 2;
             for (var i = 0; i < totalShorts; i++)
             {
@@ -317,7 +444,14 @@ public sealed class StreamAudioService : IDisposable
         }
     }
 
-    public void StopViewerPlayback() => _viewerPlayer.Stop();
+    public void StopViewerPlayback()
+    {
+        _viewerPlayer.Stop();
+        lock (_opusDecodeLock)
+        {
+            _opusDecoder.ResetState();
+        }
+    }
 
     private static WaveFormatEx CreatePcmFormat()
     {
@@ -370,6 +504,7 @@ public sealed class StreamAudioService : IDisposable
         var blobSize = Marshal.SizeOf<AudioClientActivationParams>();
         var blobPtr = Marshal.AllocHGlobal(blobSize);
         var propPtr = Marshal.AllocHGlobal(Marshal.SizeOf<PropVariantBlob>());
+        IActivateAudioInterfaceAsyncOperation? op = null;
         try
         {
             Marshal.StructureToPtr(activationParams, blobPtr, false);
@@ -387,19 +522,21 @@ public sealed class StreamAudioService : IDisposable
                 ref iidAudioClient,
                 propPtr,
                 handler,
-                out var op);
+                out op);
 
             if (hr != 0 || op is null)
             {
                 return null;
             }
 
-            if (!handler.Wait(2000))
+            var completed = handler.Task.Wait(2000);
+            if (!completed)
             {
+                handler.MarkTimedOut();
                 return null;
             }
 
-            return handler.AudioClient;
+            return handler.Task.Result;
         }
         catch
         {
@@ -407,6 +544,7 @@ public sealed class StreamAudioService : IDisposable
         }
         finally
         {
+            if (op is not null) Marshal.ReleaseComObject(op);
             Marshal.FreeHGlobal(propPtr);
             Marshal.FreeHGlobal(blobPtr);
         }
@@ -466,29 +604,56 @@ public sealed class StreamAudioService : IDisposable
     [ComVisible(true)]
     private sealed class ActivateCompletionHandler : IActivateAudioInterfaceCompletionHandler
     {
-        private readonly ManualResetEventSlim _done = new(false);
-        public IAudioClient? AudioClient { get; private set; }
+        private readonly TaskCompletionSource<IAudioClient?> _tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _timedOut;
+        public Task<IAudioClient?> Task => _tcs.Task;
 
+        public void MarkTimedOut()
+        {
+            Interlocked.Exchange(ref _timedOut, 1);
+            _tcs.TrySetResult(null);
+        }
+
+        [SupportedOSPlatform("windows")]
         public int ActivateCompleted(IActivateAudioInterfaceAsyncOperation activateOperation)
         {
+            if (!OperatingSystem.IsWindows())
+            {
+                _tcs.TrySetResult(null);
+                return 0;
+            }
+
+            IAudioClient? client = null;
             try
             {
                 if (activateOperation.GetActivateResult(out var hr, out var activated) == 0 && hr == 0)
                 {
-                    AudioClient = activated as IAudioClient;
+                    client = activated as IAudioClient;
+                    if (client is null && activated is not null && Marshal.IsComObject(activated))
+                    {
+                        Marshal.ReleaseComObject(activated);
+                    }
                 }
             }
             catch
             {
             }
-            finally
+
+            if (Volatile.Read(ref _timedOut) != 0)
             {
-                _done.Set();
+                if (client is not null && Marshal.IsComObject(client))
+                {
+                    try { Marshal.ReleaseComObject(client); } catch { }
+                }
+                _tcs.TrySetResult(null);
             }
+            else
+            {
+                _tcs.TrySetResult(client);
+            }
+
             return 0;
         }
-
-        public bool Wait(int timeoutMs) => _done.Wait(timeoutMs);
     }
 
     [StructLayout(LayoutKind.Sequential)]

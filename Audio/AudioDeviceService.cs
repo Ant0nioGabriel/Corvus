@@ -12,25 +12,51 @@ public static class AudioDeviceService
 
         try
         {
-            var defaultInput = PortAudio.DefaultInputDevice;
-            var defaultOutput = PortAudio.DefaultOutputDevice;
+            var defaultInput = PortAudio.NoDevice;
+            var defaultOutput = PortAudio.NoDevice;
             var defaultHostApis = new HashSet<int>();
 
-            if (defaultInput != PortAudio.NoDevice)
+            try
             {
-                defaultHostApis.Add(PortAudio.GetDeviceInfo(defaultInput).hostApi);
-            }
+                defaultInput = PortAudio.DefaultInputDevice;
+                defaultOutput = PortAudio.DefaultOutputDevice;
 
-            if (defaultOutput != PortAudio.NoDevice)
+                if (defaultInput != PortAudio.NoDevice)
+                {
+                    defaultHostApis.Add(PortAudio.GetDeviceInfo(defaultInput).hostApi);
+                }
+
+                if (defaultOutput != PortAudio.NoDevice)
+                {
+                    defaultHostApis.Add(PortAudio.GetDeviceInfo(defaultOutput).hostApi);
+                }
+            }
+            catch
             {
-                defaultHostApis.Add(PortAudio.GetDeviceInfo(defaultOutput).hostApi);
             }
 
             var devices = new List<AudioDeviceOption>();
-
-            for (var index = 0; index < PortAudio.DeviceCount; index++)
+            var deviceCount = 0;
+            try
             {
-                var info = PortAudio.GetDeviceInfo(index);
+                deviceCount = PortAudio.DeviceCount;
+            }
+            catch
+            {
+                deviceCount = 0;
+            }
+
+            for (var index = 0; index < deviceCount; index++)
+            {
+                DeviceInfo info;
+                try
+                {
+                    info = PortAudio.GetDeviceInfo(index);
+                }
+                catch
+                {
+                    continue;
+                }
 
                 if (info.maxInputChannels == 0 &&
                     info.maxOutputChannels == 0)
